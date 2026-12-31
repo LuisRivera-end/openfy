@@ -113,7 +113,7 @@ El catálogo común solo reúne datos de canciones publicadas. Cada referencia c
 
 - `list:` conserva el orden, las revisiones y la audiencia. Los documentos antiguos con `songs` se leen sin cambios y se convierten al confirmar una edición. No se necesitan cambios de esquema ni un proceso que reescriba las listas existentes.
 - `part:catalog:` guarda bloques de hasta 80 canciones con su número de referencias. Una huella de contenido agiliza las coincidencias, siempre con comparación de los campos completos. `part:directory:` asocia cada vídeo a su bloque. Los grupos se dividen al superar 128 claves. Ambos prefijos entran en el índice de capacidad de D1 y están separados de las partes de una biblioteca personal.
-- Las referencias se liberan al retirar una lista, moderarla o eliminar la cuenta. La última referencia elimina los metadatos y la entrada del directorio. Los nodos de enrutamiento vacíos no contienen canciones. El lote conserva la publicación anterior ante conflictos o falta de espacio. Una edición de lista puede repetir hasta cuatro veces un lote concurrente rechazado, con la misma operación y volviendo a comprobar sesión y versión. Un conflicto de versión del editor se devuelve al cliente.
+- Las referencias se liberan al retirar una lista, moderarla o eliminar la cuenta. La última referencia elimina los metadatos y la entrada del directorio. Los nodos de enrutamiento vacíos no contienen canciones. El lote conserva la publicación anterior ante conflictos o falta de espacio. Una edición de lista puede repetirse hasta cuatro veces si otro autor crea el bloque entre la lectura inicial y la del directorio, o si se rechaza un lote por un cambio simultáneo. Cada intento conserva el identificador de operación y vuelve a comprobar la sesión y la versión de la lista. Un conflicto de versión del editor se devuelve al cliente.
 
 ### Identidad
 
@@ -215,6 +215,10 @@ El 31 de diciembre de 2026 se ejecutaron los dos protocolos en Miniflare y D1 lo
 | Comprobaciones de transporte estimadas | 7 200 | 14 400 | 28 800 |
 | Solicitudes al objeto estimadas para cuota | 4 304 | 6 764 | 11 684 |
 | Suma de tiempos de manejadores locales, s | 19,709 | 37,776 | 73,435 |
+
+En una repetición de una hora con 100 cuentas y `--firebase-google` en ambos casos, la carga útil total pasó de 371 189 143 a 284 858 399 bytes (23,3 % menos). Las altas y lecturas de medios sumaron 271 415 400 bytes en cada caso. Sin esas dos rutas, se pasó de 99 773 743 a 13 442 999 bytes (86,5 % menos). Los banners supusieron el 95,3 % del total final en este arranque con caché fría. Las visitas repetidas a los mismos banners validaron el acceso antes de reutilizar los datos.
+
+El registro `TRAFFIC` suma los cuerpos JSON HTTP de ida y vuelta, los mensajes de aplicación WebSocket medidos y 57 600 bytes estimados para 7 200 pares de ping y pong. Excluye cabeceras, compresión, el intercambio de apertura y el audio. En esta repetición las lecturas de D1 fueron 703 775 y 272 844, incluidas las del objeto. El orden de las publicaciones concurrentes y sus reintentos puede variar levemente entre ejecuciones.
 
 Los mensajes de aplicación y los tiempos se midieron en el ensayo acelerado. Las comprobaciones de transporte se calculan aparte con 100 conexiones a intervalos de 50 s. La estimación para la cuota del objeto suma llamadas al objeto y una solicitud por cada veinte mensajes entrantes, incluidas esas comprobaciones como margen. Las respuestas salientes no se cuentan en esa cuota. Las cifras de HTTP con OPTIONS usan la caché de diez minutos de la comparación anterior y suman las aperturas. No incluyen el audio ni otras aplicaciones de la cuenta.
 

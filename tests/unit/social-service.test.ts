@@ -190,6 +190,25 @@ test('existing inline publications open without a migration and convert only on 
   expect((await call('playlist', undefined, { id: p.id, ifVersion: 2 })).songs).toEqual(songs)
   expect((await call('playlist', undefined, { id: p.id, ifVersion: 4 })).unchanged).toBe(true)
 })
+test('a publication between the catalog page and directory reads cannot lose a reference', async () => {
+  const a = await login('ana'), b = await login('bia')
+  const query = store.storage.query
+  let interleaved = false
+  store.storage.query = async function<T>(sql: string, ...args: (string|number|null)[]) {
+    const rows = await query<T>(sql, ...args)
+    if (!interleaved && args.some(key => String(key).startsWith('part:catalog:'))) {
+      interleaved = true
+      await publish(b)
+    }
+    return rows
+  }
+  const first = await publish(a)
+  expect(interleaved).toBe(true)
+  const count = () => store.db.prepare("SELECT json_extract(t.value,'$.uses') AS uses FROM social_docs d, json_each(d.data) t WHERE d.id GLOB 'part:catalog:*'").all().map(r => r.uses)
+  expect(count()).toEqual([2, 2])
+  await call('playlist/withdraw', a, first)
+  expect(count()).toEqual([1, 1])
+})
 test('parallel publishers can reuse the same catalog without double counting operations or losing an edit', async () => {
   const authors = await Promise.all(['ada', 'bert', 'cora', 'dan', 'eli'].map(h => login(h)))
   const lists = await Promise.all(authors.map(a => publish(a)))

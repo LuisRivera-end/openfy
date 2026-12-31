@@ -218,7 +218,7 @@ test('discarding a saved encounter offline retracts uploaded consent on the next
   } finally { c.destroy() }
 })
 
-test('leaving a private session does not resurrect a track on a heartbeat or resume', async () => {
+test('leaving a private session does not resurrect a track on resume or after 90 seconds', async () => {
   const all = { audience: 'everyone', selected: [] }
   const { version } = await client.send<SelfProfile>('me')
   await client.send('profile/update', { version, privacy: { now: all, last: all, online: all } })
@@ -227,21 +227,28 @@ test('leaving a private session does not resurrect a track on a heartbeat or res
   try {
     await c.signIn({ email: 'aurora@example.test', password: 'testing123' })
     vi.useFakeTimers()
+    const sent = vi.spyOn(c.transport, 'send')
+    async function settleActivity() {
+      // Fake timers run the debounce but do not wait for Web Crypto or SQLite.
+      await vi.advanceTimersByTimeAsync(360)
+      expect(sent.mock.lastCall?.[0]).toBe('activity')
+      await sent.mock.results.at(-1)!.value
+      sent.mockClear()
+      await vi.advanceTimersByTimeAsync(90_000)
+      await c.pulse()
+      expect(sent).not.toHaveBeenCalled()
+    }
     await c.privateSession(true)
     c.updatePlayback({ playing: true, manual: true, song: initial.songs[0] })
     await c.privateSession(false)
     c.updatePlayback({ playing: false, song: initial.songs[0], manual: true })
     c.updatePlayback({ playing: true, song: initial.songs[0], manual: true })
-    await vi.advanceTimersByTimeAsync(360)
-    await vi.advanceTimersByTimeAsync(90_000)
-    await c.pulse()
+    await settleActivity()
     const profile = () => guest.send<SelfProfile>('profile', { id: me.id })
     expect((await profile()).now).toBeUndefined()
     expect((await profile()).last).toBeUndefined()
     c.updatePlayback({ playing: true, song: initial.songs[1], manual: true })
-    await vi.advanceTimersByTimeAsync(360)
-    await vi.advanceTimersByTimeAsync(90_000)
-    await c.pulse()
+    await settleActivity()
     expect((await profile()).now).toMatchObject({ videoId: initial.songs[1]!.videoId })
   } finally { c.destroy(); vi.useRealTimers() }
 })

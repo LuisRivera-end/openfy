@@ -72,6 +72,14 @@ export async function runDay({ simulation, db, provider, operatorUid, fixture, c
   }
   const withMedia = process.argv.includes('--media')
   const media = { calls: 0, cached: 0, bytes: 0, frames: 0 }
+  // Count the serialized application bodies, excluding transport headers,
+  // compression, handshakes and CORS. Media is already part of HTTP.
+  const traffic = { sent: 0, received: 0, media: 0, socket: 0, probes: 0 }
+  simulation.sample = (path, _metrics, sent, received) => {
+    traffic.sent += sent
+    traffic.received += received
+    if (path === 'media' || path === 'media/upload') traffic.media += sent + received
+  }
   const stats = new Map()
   let requests = 0, reads = 0, writes = 0, size = 0, maxQueries = 0
   simulation.time = before
@@ -237,11 +245,16 @@ export async function runDay({ simulation, db, provider, operatorUid, fixture, c
     assert.equal(events.upgrades, 120)
     assert.ok(events.changes >= 100 * 10 * hours * 20)
     const transportChecks = n * Math.floor(hours * 3600 / 50)
+    traffic.socket = events.bytes
+    traffic.probes = transportChecks * Buffer.byteLength('pingpong')
     console.log('TOTAL ' + JSON.stringify({ hours, http: requests + events.upgrades, estimatedWithOptions: requests + events.upgrades + short.requests,
       reads: reads + events.reads, writes: writes + events.writes, transportChecks,
       estimatedDO: events.requests + Math.ceil((events.messages + transportChecks) / 20) }))
     live.close()
   }
+  simulation.sample = null
+  console.log('TRAFFIC ' + JSON.stringify({ ...traffic, hours, requests, reads, writes,
+    total: traffic.sent + traffic.received + traffic.socket + traffic.probes }))
   simulation.collect = null
   simulation.time = 0
   const accounts = await db.prepare("SELECT count(*) AS n FROM social_docs WHERE id >= 'user:' AND id < 'user;'").first('n')

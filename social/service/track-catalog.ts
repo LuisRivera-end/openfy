@@ -4,6 +4,10 @@ import { digest, token, type SharedList } from './model'
 import { conflict, requireThat, type Transaction } from './storage'
 import { findPages, releaseDirectory, updateDirectory } from './track-directory'
 
+// A concurrent publisher can create a missing page between our hint read
+// and the directory read. Restart only that inconsistent snapshot.
+export class CatalogChanged extends Error {}
+
 // A directory maps a video to a small immutable-address page. References are
 // internal: the first 11 characters are the video ID, the rest identify the page.
 // Never resolve arbitrary client-supplied IDs through this directory.
@@ -163,7 +167,7 @@ export async function storeTracks(tx: Transaction, input: unknown[], previous: S
       const key = keys.get(id)
       if (key) {
         const canonical = found.get(key)
-        if (!canonical) throw conflict()
+        if (!canonical) throw new CatalogChanged()
         // A different title, artist or artwork submitted for the same video
         // stays private to this list. Never substitute a stranger's metadata.
         if (same(canonical, item)) {

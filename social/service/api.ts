@@ -10,6 +10,7 @@ import { getMedia, moderation, report, upload } from './media'
 import { digest, getAccount, signed, strictId, type Context, type Settings } from './model'
 import { people, profileUpdate, relationshipUpdate, removeAccountData, self, visibleProfile } from './people'
 import { playlist, publish, subscribe, subscriptions, withdraw } from './playlists'
+import { CatalogChanged } from './track-catalog'
 import { ApiError, conflict, quota, requireThat, Transaction, unavailable, type Storage } from './storage'
 
 async function execute(c: Context): Promise<unknown> {
@@ -153,7 +154,7 @@ export async function serveSocial(request: Request, db: Storage, settings: Setti
     const opKey = idempotent ? 'op:' + c.device!.id + ':' + strictId(op) : ''
     const hash = opKey ? await digest(action + '\n' + raw) : ''
     // Two independent authors can publish the same video concurrently. Retry
-    // only a failed optimistic commit, never a stale client version, quota
+    // only a changed catalog snapshot or commit, never a stale list, quota
     // charge, credential exchange or account deletion. Each attempt validates
     // the session, source, list version and idempotency record again.
     for (let attempt = 0; ; attempt++) {
@@ -169,7 +170,13 @@ export async function serveSocial(request: Request, db: Storage, settings: Setti
           return result(previous.result)
         }
       }
-      const data = await execute(c)
+      let data: unknown
+      try { data = await execute(c) }
+      catch (error) {
+        if (!(error instanceof CatalogChanged) || action !== 'playlist/publish') throw error
+        if (attempt >= 4) throw conflict()
+        continue
+      }
       if (opKey) c.tx.put(opKey, { hash, result: data, expires: now + DAY }, { owner: c.account!.id, expires: now + DAY })
       try { await c.tx.commit() }
       catch (error) {
