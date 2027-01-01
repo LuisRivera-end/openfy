@@ -2,18 +2,23 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-/// Full-screen QR scanner that decodes a valid `PairingPayload` and handles camera permissions
-/// as well as devices without a camera (such as the iOS Simulator).
+/// Full-screen QR scanner that decodes a valid `PairURL` (Mac `openfy://pair?d=...` or PC JSON)
+/// and delivers it for explicit user confirmation. Handles camera permissions and devices without a camera.
 struct QRScannerView: View {
-    let onScanned: (PairingPayload) -> Void
+    let onInvitation: (PairURL) -> Void
 
     @Environment(\.openfyColors) private var colors
+    @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
     @State private var authorizationStatus: AVAuthorizationStatus = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var cameraAvailable: Bool = AVCaptureDevice.default(for: .video) != nil
     @State private var invalidNotice: String?
+
+    init(onInvitation: @escaping (PairURL) -> Void) {
+        self.onInvitation = onInvitation
+    }
 
     var body: some View {
         NavigationStack {
@@ -68,16 +73,16 @@ struct QRScannerView: View {
     private var scannerContent: some View {
         ZStack {
             QRScannerControllerRepresentable(
-                onScanned: { payload in
+                onInvitation: { invitation in
                     invalidNotice = nil
-                    onScanned(payload)
+                    onInvitation(invitation)
                 },
                 onInvalidCode: {
-                    invalidNotice = SyncClientError.qrInvalid.errorDescription ?? "Ese código QR no es de Openfy."
+                    invalidNotice = AppearancePreferences.localized("Ese código QR no es de Openfy.", locale: locale)
                 }
             )
             .ignoresSafeArea()
-            .accessibilityLabel("Visor de cámara para escanear el código QR de Openfy")
+            .accessibilityLabel(Text("Visor de cámara para escanear el código QR de Openfy"))
 
             VStack(spacing: Theme.Spacing.lg) {
                 Spacer()
@@ -88,7 +93,7 @@ struct QRScannerView: View {
                     .accessibilityHidden(true)
 
                 VStack(spacing: Theme.Spacing.xs) {
-                    Text("Apunta al código QR que aparece en Openfy para Windows.")
+                    Text("Apunta al código QR que aparece en Openfy en tu Mac o PC.")
                         .appFont(.rowSubtitle)
                         .foregroundStyle(colors.text)
                         .multilineTextAlignment(.center)
@@ -97,14 +102,14 @@ struct QRScannerView: View {
                         .openfySurface(.raised)
 
                     if let invalidNotice {
-                        Text(invalidNotice)
+                        Text(verbatim: invalidNotice)
                             .appFont(.caption)
                             .foregroundStyle(colors.danger)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, Theme.Spacing.md)
                             .padding(.vertical, Theme.Spacing.xs)
                             .openfySurface(.raised)
-                            .accessibilityLabel("Error: \(invalidNotice)")
+                            .accessibilityLabel(Text(verbatim: PhoneDevicePickerLogic.formatted("Error: %@", locale: locale, invalidNotice)))
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.lg)
@@ -139,7 +144,7 @@ struct QRScannerView: View {
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
-            Text("Permite el acceso a la cámara en Ajustes para escanear el código QR de tu PC, o vuelve atrás para vincular con el código.")
+            Text("Permite el acceso a la cámara en Ajustes para escanear el código QR de tu Mac o PC, o vuelve atrás para vincular con el código.")
                 .appFont(.rowSubtitle)
                 .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
@@ -170,7 +175,7 @@ struct QRScannerView: View {
                 .foregroundStyle(colors.text)
                 .multilineTextAlignment(.center)
 
-            Text("Este dispositivo no tiene cámara disponible para escanear códigos QR. Vuelve atrás para elegir tu PC en la red local o introducir su dirección IP y código.")
+            Text("Este dispositivo no tiene cámara disponible para escanear códigos QR. Vuelve atrás para elegir tu Mac o PC en la red local o introducir su dirección IP y código.")
                 .appFont(.rowSubtitle)
                 .foregroundStyle(colors.textMuted)
                 .multilineTextAlignment(.center)
@@ -191,18 +196,18 @@ struct QRScannerView: View {
 // MARK: - UIKit AVFoundation Bridge
 
 private struct QRScannerControllerRepresentable: UIViewControllerRepresentable {
-    let onScanned: (PairingPayload) -> Void
+    let onInvitation: (PairURL) -> Void
     let onInvalidCode: () -> Void
 
     func makeUIViewController(context: Context) -> QRScannerViewController {
-        QRScannerViewController(onScanned: onScanned, onInvalidCode: onInvalidCode)
+        QRScannerViewController(onInvitation: onInvitation, onInvalidCode: onInvalidCode)
     }
 
     func updateUIViewController(_ uiViewController: QRScannerViewController, context: Context) {}
 }
 
 private final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
-    private let onScanned: (PairingPayload) -> Void
+    private let onInvitation: (PairURL) -> Void
     private let onInvalidCode: () -> Void
 
     private let session = AVCaptureSession()
@@ -212,10 +217,10 @@ private final class QRScannerViewController: UIViewController, AVCaptureMetadata
     private var lastInvalidFeedbackAt: TimeInterval = 0
 
     init(
-        onScanned: @escaping (PairingPayload) -> Void,
+        onInvitation: @escaping (PairURL) -> Void,
         onInvalidCode: @escaping () -> Void
     ) {
-        self.onScanned = onScanned
+        self.onInvitation = onInvitation
         self.onInvalidCode = onInvalidCode
         super.init(nibName: nil, bundle: nil)
     }
@@ -302,7 +307,7 @@ private final class QRScannerViewController: UIViewController, AVCaptureMetadata
             return
         }
 
-        if let payload = PairingPayload.parse(raw) {
+        if let invitation = PairURL.scan(raw) {
             Task { @MainActor [weak self] in
                 guard let self, !self.didFinish else { return }
                 self.didFinish = true
@@ -312,7 +317,7 @@ private final class QRScannerViewController: UIViewController, AVCaptureMetadata
                         captureSession.stopRunning()
                     }
                 }
-                self.onScanned(payload)
+                self.onInvitation(invitation)
             }
         } else {
             Task { @MainActor [weak self] in

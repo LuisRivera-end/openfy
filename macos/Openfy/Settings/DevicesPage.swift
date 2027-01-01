@@ -111,6 +111,7 @@ struct DevicesPage: View {
     @State private var showImportSheet = false
     @State private var peerToUnlink: LinkPeer?
     @State private var showUnpairPCConfirmation = false
+    @State private var syncingPeerIds: Set<String> = []
 
     @State private var selectedServiceId: String?
     @State private var discoveredCode = ""
@@ -253,7 +254,40 @@ struct DevicesPage: View {
     }
 
     private func peerRow(_ peer: LinkPeer) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        let isSyncingPeer = syncingPeerIds.contains(peer.id)
+        let libraryBinding = Binding<Bool>(
+            get: { peer.preferences.syncLibrary },
+            set: { enabled in
+                var updated = peer.preferences
+                let now = Int64(Date().timeIntervalSince1970 * 1000)
+                updated.syncLibrary = enabled
+                updated.preferencesUpdatedAt = SyncPreferences.nextTimestamp(
+                    now: now,
+                    storedPreferencesUpdatedAt: updated.preferencesUpdatedAt
+                )
+                runAction {
+                    await link.setPreferences(updated, for: peer)
+                }
+            }
+        )
+        let historyBinding = Binding<Bool>(
+            get: { peer.preferences.syncTelemetry },
+            set: { enabled in
+                var updated = peer.preferences
+                let now = Int64(Date().timeIntervalSince1970 * 1000)
+                updated.syncTelemetry = enabled
+                updated.telemetryConfirmedAt = max(now, updated.telemetryConfirmedAt + 1)
+                updated.preferencesUpdatedAt = SyncPreferences.nextTimestamp(
+                    now: now,
+                    storedPreferencesUpdatedAt: updated.preferencesUpdatedAt
+                )
+                runAction {
+                    await link.setPreferences(updated, for: peer)
+                }
+            }
+        )
+
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             HStack(spacing: Theme.Spacing.sm) {
                 Image(systemName: Self.systemIcon(for: peer.system))
                     .font(.title3)
@@ -267,16 +301,26 @@ struct DevicesPage: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: Theme.Spacing.xs) {
-                        Text(peer.name)
+                        Text(verbatim: peer.name)
                             .appFont(.rowTitle)
                             .foregroundStyle(colors.text)
                         statusPill(for: peer.status)
                     }
-                    Text(Self.peerPreferencesSummary(peer.preferences, locale: locale))
+                    Text(verbatim: Self.peerPreferencesSummary(peer.preferences, locale: locale))
                         .appFont(.caption)
                         .foregroundStyle(colors.secondaryForeground)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(isSyncingPeer ? "Sincronizando…" : "Sincronizar ahora") {
+                    syncingPeerIds.insert(peer.id)
+                    runAction {
+                        defer { syncingPeerIds.remove(peer.id) }
+                        await link.syncNow(peer)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(isSyncingPeer)
 
                 if peer.system == .iphone && peer.status == .online && link.transfer == nil {
                     Button("Traer todo…") {
@@ -292,6 +336,23 @@ struct DevicesPage: View {
                 .buttonStyle(.bordered)
                 .tint(colors.danger)
             }
+
+            HStack(spacing: Theme.Spacing.lg) {
+                Toggle("Sincronizar biblioteca", isOn: libraryBinding)
+                    .toggleStyle(.switch)
+                    .tint(colors.accent)
+                    .appFont(.caption)
+                    .foregroundStyle(colors.text)
+
+                Toggle("Compartir escuchas", isOn: historyBinding)
+                    .toggleStyle(.switch)
+                    .tint(colors.accent)
+                    .appFont(.caption)
+                    .foregroundStyle(colors.text)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 38)
         }
         .padding(Theme.Spacing.md)
     }

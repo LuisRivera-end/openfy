@@ -31,12 +31,17 @@ struct HomeView: View {
 
     @AppStorage(RecapSeenStore.storageKey) private var seenRecapPeriods = ""
 
+    private struct RecapLoadKey: Equatable {
+        let revision: Int
+        let attempt: Int
+    }
+
     @State private var playlistTarget: SongActionTarget?
-    @State private var actionErrorMessage: String?
     @State private var isImporterPresented = false
     @State private var isImporting = false
     @State private var annualRecap: RecapAnnual?
     @State private var presentedRecap: RecapSummary?
+    @State private var recapRetryToken = 0
 
     init(
         onOpenSearch: @escaping () -> Void = {},
@@ -219,7 +224,7 @@ struct HomeView: View {
             home.setActiveSongId(playback.current?.songId)
             await home.discover(force: false)
         }
-        .task(id: library.listeningRevision) {
+        .task(id: RecapLoadKey(revision: library.listeningRevision, attempt: recapRetryToken)) {
             do {
                 // Coalesce rapid pause/resume sequences outside the transport gesture.
                 if annualRecap != nil { try await Task.sleep(for: .milliseconds(450)) }
@@ -228,7 +233,10 @@ struct HomeView: View {
                 annualRecap = result
             } catch {
                 guard !Task.isCancelled else { return }
-                actionErrorMessage = "No se pudo consultar el historial para tu Recap."
+                let retryToken = $recapRetryToken
+                NoticeCenter.shared.fail("load", Alerts.failure(error)) {
+                    retryToken.wrappedValue &+= 1
+                }
             }
         }
         .onChange(of: playback.current?.songId) { _, newValue in
@@ -240,17 +248,6 @@ struct HomeView: View {
         }
         .sheet(item: $playlistTarget) { target in
             AddToPlaylistSheet(target: target)
-        }
-        .alert(
-            "No se pudo completar",
-            isPresented: Binding(
-                get: { actionErrorMessage != nil },
-                set: { if !$0 { actionErrorMessage = nil } }
-            )
-        ) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(actionErrorMessage ?? "")
         }
     }
 
@@ -356,9 +353,7 @@ struct HomeView: View {
                             onAddToPlaylist: {
                                 playlistTarget = .youtube(song)
                             },
-                            onError: { message in
-                                actionErrorMessage = message
-                            }
+                            onError: { _ in }
                         )
                     }
                 }
@@ -435,7 +430,7 @@ struct HomeView: View {
                             SongActionsMenuContent(
                                 target: .record(song),
                                 onAddToPlaylist: { playlistTarget = .record(song) },
-                                onError: { actionErrorMessage = $0 }
+                                onError: { _ in }
                             )
                         }
                     }

@@ -26,7 +26,6 @@ struct PlaylistDetailView: View {
     @State private var showDownloadConfirmation = false
     @State private var enableKeepDownloadedOnConfirm = false
     @State private var showKeepDownloadedDialog = false
-    @State private var errorMessage: String?
 
     private var playlist: PlaylistRecord? {
         library.playlists.first(where: { $0.id == playlistId })
@@ -183,6 +182,7 @@ struct PlaylistDetailView: View {
             Button("Guardar") {
                 renamePlaylist()
             }
+            .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Button("Cancelar", role: .cancel) {}
         } message: {
             Text("Escribe el nuevo nombre de la lista.")
@@ -237,17 +237,6 @@ struct PlaylistDetailView: View {
                     ? "Las canciones ya descargadas seguirán disponibles sin conexión."
                     : "Descargará automáticamente las canciones nuevas que añadas a esta playlist."
             )
-        }
-        .alert(
-            "No se pudo completar",
-            isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )
-        ) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
         }
     }
 
@@ -501,19 +490,30 @@ struct PlaylistDetailView: View {
             }
             return
         }
-        do {
-            try library.setPlaylistKeepDownloaded(id: playlistId, keepDownloaded: false)
-        } catch {
-            errorMessage = libraryErrorMessage(error)
-        }
+        Self.performSetKeepDownloaded(false, playlistId: playlistId, library: library, downloads: nil)
     }
 
     private func enableKeepDownloadedAndEnqueue() {
+        Self.performSetKeepDownloaded(true, playlistId: playlistId, library: library, downloads: downloads)
+    }
+
+    @MainActor
+    private static func performSetKeepDownloaded(
+        _ keep: Bool,
+        playlistId: String,
+        library: LibraryRepository,
+        downloads: DownloadManager?
+    ) {
         do {
-            try library.setPlaylistKeepDownloaded(id: playlistId, keepDownloaded: true)
-            enqueueDownloadableSongs()
+            try library.setPlaylistKeepDownloaded(id: playlistId, keepDownloaded: keep)
+            if keep, let downloads {
+                downloads.enqueue(songIds: library.pendingKeepDownloadedSongIds(playlistId: playlistId))
+            }
         } catch {
-            errorMessage = libraryErrorMessage(error)
+            NoticeCenter.shared.fail("updatePlaylist", Alerts.failure(error)) { [weak library, weak downloads] in
+                guard let library else { return }
+                Self.performSetKeepDownloaded(keep, playlistId: playlistId, library: library, downloads: downloads)
+            }
         }
     }
 
@@ -534,51 +534,124 @@ struct PlaylistDetailView: View {
         guard let fromVisible = source.first, entries.indices.contains(fromVisible) else { return }
         let toVisible = destination > fromVisible ? destination - 1 : destination
         guard entries.indices.contains(toVisible), fromVisible != toVisible else { return }
-        let fromRaw = entries[fromVisible].index
+        let movedEntry = entries[fromVisible]
+        let fromRaw = movedEntry.index
         let toRaw = entries[toVisible].index
         guard fromRaw != toRaw else { return }
+        Self.performMoveSong(
+            playlistId: playlistId,
+            songId: movedEntry.song.id,
+            from: fromRaw,
+            to: toRaw,
+            library: library
+        )
+        reloadEntries()
+    }
+
+    @MainActor
+    private static func performMoveSong(
+        playlistId: String,
+        songId: String,
+        from: Int,
+        to: Int,
+        library: LibraryRepository
+    ) {
+        guard library.playlistEntries(id: playlistId).contains(where: { $0.index == from && $0.song.id == songId }) else {
+            NoticeCenter.shared.fail("updatePlaylist", AlertFailure(status: 409), retry: nil)
+            return
+        }
         do {
-            try library.movePlaylistEntry(id: playlistId, from: fromRaw, to: toRaw)
-            reloadEntries()
+            try library.movePlaylistEntry(id: playlistId, from: from, to: to)
         } catch {
-            errorMessage = libraryErrorMessage(error)
+            NoticeCenter.shared.fail("updatePlaylist", Alerts.failure(error)) { [weak library] in
+                guard let library else { return }
+                Self.performMoveSong(playlistId: playlistId, songId: songId, from: from, to: to, library: library)
+            }
         }
     }
 
     private func deleteSongs(at offsets: IndexSet) {
-        let rawIndices = offsets
-            .compactMap { entries.indices.contains($0) ? entries[$0].index : nil }
-            .sorted(by: >)
-        do {
-            for rawIndex in rawIndices {
-                try library.removeFromPlaylist(id: playlistId, at: rawIndex)
+        let targets = offsets
+            .compactMap { entries.indices.contains($0) ? (index: entries[$0].index, songId: entries[$0].song.id) : nil }
+            .sorted { $0.index > $1.index }
+        guard !targets.isEmpty else { return }
+        Self.performDeleteSongs(targets, playlistId: playlistId, library: library)
+        reloadEntries()
+    }
+
+    @MainActor
+    private static func performDeleteSongs(
+        _ targets: [(index: Int, songId: String)],
+        playlistId: String,
+        library: LibraryRepository
+    ) {
+        var remaining = targets
+        var removedAny = false
+        while let next = remaining.first {
+            guard library.playlistEntries(id: playlistId).contains(where: {
+                $0.index == next.index && $0.song.id == next.songId
+            }) else {
+                remaining.removeFirst()
+                continue
             }
-            reloadEntries()
-            if !rawIndices.isEmpty { NoticeCenter.shared.show(.removedFromPlaylist) }
-        } catch {
-            errorMessage = libraryErrorMessage(error)
+            do {
+                try library.removeFromPlaylist(id: playlistId, at: next.index)
+                remaining.removeFirst()
+                removedAny = true
+            } catch {
+                let pending = remaining
+                NoticeCenter.shared.fail("updatePlaylist", Alerts.failure(error)) { [weak library] in
+                    guard let library else { return }
+                    Self.performDeleteSongs(pending, playlistId: playlistId, library: library)
+                }
+                return
+            }
         }
+        if removedAny { NoticeCenter.shared.show(.removedFromPlaylist) }
     }
 
     private func renamePlaylist() {
         let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            errorMessage = "Escribe un nombre para la lista."
-            return
-        }
+        guard !trimmed.isEmpty else { return }
+        Self.performRenamePlaylist(id: playlistId, name: trimmed, library: library)
+    }
+
+    @MainActor
+    private static func performRenamePlaylist(id: String, name: String, library: LibraryRepository) {
         do {
-            try library.renamePlaylist(id: playlistId, name: trimmed)
+            try library.renamePlaylist(id: id, name: name)
         } catch {
-            errorMessage = libraryErrorMessage(error)
+            let isInvalid = (error as? LibraryError) == .invalidName
+            NoticeCenter.shared.fail(
+                "updatePlaylist",
+                Alerts.failure(error),
+                retry: isInvalid ? nil : { [weak library] in
+                    guard let library else { return }
+                    Self.performRenamePlaylist(id: id, name: name, library: library)
+                }
+            )
         }
     }
 
     private func deletePlaylist() {
+        let onDeleted = dismiss
+        Self.performDeletePlaylist(id: playlistId, library: library, onDeleted: onDeleted)
+    }
+
+    @MainActor
+    private static func performDeletePlaylist(
+        id: String,
+        library: LibraryRepository,
+        onDeleted: DismissAction
+    ) {
         do {
-            try library.deletePlaylist(id: playlistId)
-            dismiss()
+            try library.deletePlaylist(id: id)
+            onDeleted()
         } catch {
-            errorMessage = libraryErrorMessage(error)
+            NoticeCenter.shared.fail("deletePlaylist", Alerts.failure(error)) { [weak library] in
+                guard let library else { return }
+                Self.performDeletePlaylist(id: id, library: library, onDeleted: onDeleted)
+            }
         }
     }
 }

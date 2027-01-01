@@ -110,6 +110,7 @@ struct RootView: View {
                     }
             }
             .noticeOverlay(inset: dockHeight + Theme.Spacing.xs, failures: !isPlayerPresented)
+            .pairingConfirmationOverlay(isActive: !isPlayerPresented, handlesFirstCopy: true)
         .background { dockColors.bg.ignoresSafeArea(.container, edges: .vertical) }
         .confirmsDownloadRemoval()
         .fullScreenCover(isPresented: $isPlayerPresented) {
@@ -128,11 +129,10 @@ struct RootView: View {
             UIAccessibility.post(notification: .screenChanged, argument: nil)
         }
         // Always alive below the player and Big Picture, so each failure is announced once.
-        .background { PlaybackFailureAnnouncer() }
-        .onChange(of: playback.hasCurrent) { _, hasCurrent in
-            if !hasCurrent {
-                isPlayerPresented = false
-            }
+        .background {
+            PlaybackFailureAnnouncer()
+            LinkFailureObserver()
+            PlayerAutoDismissObserver(isPlayerPresented: $isPlayerPresented)
         }
         .onAppear {
             if ScreenshotFixtures.mixScene != nil {
@@ -371,35 +371,61 @@ private struct OpenfyBottomDock: View {
     let onOpenPlayer: () -> Void
     @State private var expandedWidth: CGFloat = 0
 
+    @Environment(LinkModel.self) private var link: LinkModel?
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let compact = colors.style.hasFloatingDock && state.isCompact(for: selectedTab, atRoot: atRoot)
-        OpenfyGlassGroup(spacing: OpenfyShellMetrics.miniPlayerGap) {
-            OpenfyDockLayout(progress: compact ? 1 : 0) {
-                OpenfyTabBar(
-                    selectedTab: $selectedTab,
-                    isCompact: compact,
-                    expandedWidth: expandedWidth,
-                    onExpand: onExpand,
-                    onReselect: onReselect
-                )
-                if hasPlayer {
-                    MiniPlayerView(isCompact: compact, onTap: onOpenPlayer)
-                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        let showsPlayer = hasPlayer || link?.target != nil
+
+        VStack(spacing: 0) {
+            PhoneContinueBanner()
+
+            OpenfyGlassGroup(spacing: OpenfyShellMetrics.miniPlayerGap) {
+                OpenfyDockLayout(progress: compact ? 1 : 0) {
+                    OpenfyTabBar(
+                        selectedTab: $selectedTab,
+                        isCompact: compact,
+                        expandedWidth: expandedWidth,
+                        onExpand: onExpand,
+                        onReselect: onReselect
+                    )
+                    if showsPlayer {
+                        MiniPlayerView(isCompact: compact, onTap: onOpenPlayer)
+                            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                // The layout keeps its full width even while the capsule shrinks.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { expandedWidth = $0 }
+                .padding(.horizontal, OpenfyShellMetrics.tabBarHorizontalPadding)
+            }
+            .padding(.top, OpenfyShellMetrics.dockTopPadding)
+            .padding(.bottom, OpenfyShellMetrics.tabBarBottomPadding)
+            // A persistent, non-bouncy spring carries velocity through reversals.
+            // Only the timing changes. OpenfyDockLayout still owns the two-axis path.
+            .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: compact)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: showsPlayer)
+        }
+    }
+}
+
+/// Closes the expanded player when neither local playback nor a remote target is active,
+/// without making `RootView.body` observe `LinkModel`.
+private struct PlayerAutoDismissObserver: View {
+    @Binding var isPlayerPresented: Bool
+    @EnvironmentObject private var playback: PlaybackController
+    @Environment(LinkModel.self) private var link: LinkModel?
+
+    var body: some View {
+        let active = playback.hasCurrent || link?.target != nil
+        Color.clear
+            .accessibilityHidden(true)
+            .onChange(of: active) { _, hasAny in
+                if !hasAny {
+                    isPlayerPresented = false
                 }
             }
-            // The layout keeps its full width even while the capsule shrinks.
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { expandedWidth = $0 }
-            .padding(.horizontal, OpenfyShellMetrics.tabBarHorizontalPadding)
-        }
-        .padding(.top, OpenfyShellMetrics.dockTopPadding)
-        .padding(.bottom, OpenfyShellMetrics.tabBarBottomPadding)
-        // A persistent, non-bouncy spring carries velocity through reversals.
-        // Only the timing changes. OpenfyDockLayout still owns the two-axis path.
-        .animation(reduceMotion ? nil : .smooth(duration: 0.32), value: compact)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: hasPlayer)
     }
 }
 

@@ -7,6 +7,7 @@ struct QueueView: View {
 
     @EnvironmentObject private var playback: PlaybackController
     @EnvironmentObject private var settings: MixSettings
+    @Environment(LinkModel.self) private var link: LinkModel?
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -22,10 +23,18 @@ struct QueueView: View {
     }
 
     var body: some View {
+        if let peer = link?.target {
+            RemoteQueueContent(peer: peer, sheetColors: sheetColors)
+        } else {
+            localQueueBody
+        }
+    }
+
+    private var localQueueBody: some View {
         let items = playback.upcoming
         let upcomingRound = playback.nextRound
 
-        List {
+        return List {
             if let track = playback.current {
                 sectionHeading("Ahora suena")
                     .listRowSeparator(.hidden)

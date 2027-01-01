@@ -6,6 +6,8 @@ struct LyricsView: View {
     var embedded = false
     @EnvironmentObject private var lyrics: LyricsModel
     @EnvironmentObject private var playback: PlaybackController
+    @Environment(LinkModel.self) private var link: LinkModel?
+    @Environment(PlaybackIntent.self) private var intent: PlaybackIntent?
     @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -15,6 +17,66 @@ struct LyricsView: View {
     @State private var autoScrollPaused = false
 
     var body: some View {
+        if link?.target != nil {
+            VStack(spacing: 0) {
+                if !embedded {
+                    remoteHeader
+                    OpenfyDivider()
+                }
+                RemoteLyricsContent()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("openfy.player.lyrics")
+            }
+            .background { if !embedded { colors.bg.ignoresSafeArea() } }
+        } else {
+            localBody
+        }
+    }
+
+    private var remoteHeader: some View {
+        let track = intent?.state.track
+        return HStack(alignment: .center, spacing: Theme.Spacing.sm) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                if let title = track?.title {
+                    Text(verbatim: title)
+                        .openfyFont(.titleSmall)
+                        .foregroundStyle(colors.text)
+                        .lineLimit(1)
+                } else {
+                    Text("Letras")
+                        .openfyFont(.titleSmall)
+                        .foregroundStyle(colors.text)
+                        .lineLimit(1)
+                }
+
+                if let artist = track?.artist, !artist.isEmpty {
+                    Text(verbatim: artist)
+                        .openfyFont(.bodySmall)
+                        .foregroundStyle(colors.text.opacity(0.76))
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(colors.text)
+                    .frame(width: Theme.Size.minTouchTarget, height: Theme.Size.minTouchTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Cerrar letras"))
+        }
+        .padding(.horizontal, OpenfyLayout.gutter)
+        .padding(.vertical, Theme.Spacing.xs)
+    }
+
+    private var localBody: some View {
         VStack(spacing: 0) {
             if !embedded {
                 header

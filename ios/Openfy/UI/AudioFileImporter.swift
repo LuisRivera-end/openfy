@@ -8,7 +8,6 @@ private struct AudioFileImporter: ViewModifier {
 
     @EnvironmentObject private var library: LibraryRepository
     @State private var summaryMessage: String?
-    @State private var errorMessage: String?
 
     private static let audioTypes: [UTType] = {
         var types: [UTType] = [.mp3, .mpeg4Audio]
@@ -25,10 +24,6 @@ private struct AudioFileImporter: ViewModifier {
         Binding(get: { summaryMessage != nil }, set: { if !$0 { summaryMessage = nil } })
     }
 
-    private var errorBinding: Binding<Bool> {
-        Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })
-    }
-
     func body(content: Content) -> some View {
         content
             .fileImporter(
@@ -42,11 +37,6 @@ private struct AudioFileImporter: ViewModifier {
                 Button("Aceptar", role: .cancel) {}
             } message: {
                 Text(summaryMessage ?? "")
-            }
-            .alert("No se pudo completar", isPresented: errorBinding) {
-                Button("Aceptar", role: .cancel) {}
-            } message: {
-                Text(errorMessage ?? "")
             }
     }
 
@@ -62,16 +52,18 @@ private struct AudioFileImporter: ViewModifier {
                 let summary = await library.importFiles(urls)
                 #endif
                 isImporting = false
-                if !summary.failed.isEmpty {
-                    errorMessage = Self.message(for: summary)
-                } else if summary.imported > 0 {
+                if !summary.failed.isEmpty && summary.imported == 0 && summary.duplicates == 0 {
+                    // Invalid or unreadable files cannot succeed on retry.
+                    NoticeCenter.shared.fail("import", AlertFailure(cause: "invalidFile"), retry: nil)
+                } else if summary.failed.isEmpty && summary.imported > 0 {
                     NoticeCenter.shared.show(.imported(summary.imported))
                 } else {
                     summaryMessage = Self.message(for: summary)
                 }
             }
         case let .failure(error):
-            errorMessage = libraryErrorMessage(error)
+            // Picker errors carry no selected URLs to replay safely.
+            NoticeCenter.shared.fail("import", Alerts.failure(error), retry: nil)
         }
     }
 

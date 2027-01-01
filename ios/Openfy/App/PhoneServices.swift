@@ -16,6 +16,7 @@ final class PhoneServices {
         self.driver = driver
         self.link = link
         intent = driver.makeIntent(link: link)
+        intent.receiveChoices(from: services.playback)
     }
 
     /// Also runs when CarPlay or a Shortcut opens the app without a window.

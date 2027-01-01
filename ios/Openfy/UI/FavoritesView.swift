@@ -17,7 +17,6 @@ struct FavoritesView: View {
     @State private var showDownloadConfirmation = false
     @State private var enableKeepOnConfirm = false
     @State private var showKeepDownloadedDialog = false
-    @State private var errorMessage: String?
 
     private var activeColors: OpenfyColors {
         colors.isDark ? colors.resolvedFavoritesTintedDark() : colors
@@ -205,17 +204,6 @@ struct FavoritesView: View {
                     ? "Las canciones ya descargadas seguirán disponibles sin conexión."
                     : "Descargará automáticamente las canciones nuevas que marques como favoritas."
             )
-        }
-        .alert(
-            "No se pudo completar",
-            isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )
-        ) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
         }
     }
 

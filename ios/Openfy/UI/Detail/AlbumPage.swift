@@ -31,7 +31,6 @@ struct AlbumDetailPage: View {
     @State private var showDownloadConfirmation = false
     @State private var enableKeepDownloadedOnConfirm = false
     @State private var showKeepDownloadedDialog = false
-    @State private var errorMessage: String?
 
     private var albumId: String {
         if case let .album(id, _) = model.target { return id }
@@ -56,13 +55,22 @@ struct AlbumDetailPage: View {
 
     /// Keeps the whole album in the library, without downloading it or adding loose songs.
     private func toggleSaved() {
+        let detail = YouTubeAlbumDetail(
+            id: albumId, title: model.title, artists: model.albumArtists, artwork: model.artwork,
+            year: model.albumYear, songs: model.songs, description: nil
+        )
+        Self.performToggleSaved(detail, library: library)
+    }
+
+    @MainActor
+    private static func performToggleSaved(_ detail: YouTubeAlbumDetail, library: LibraryRepository) {
         do {
-            try library.toggleSavedAlbum(YouTubeAlbumDetail(
-                id: albumId, title: model.title, artists: model.albumArtists, artwork: model.artwork,
-                year: model.albumYear, songs: model.songs, description: nil
-            ))
+            try library.toggleSavedAlbum(detail)
         } catch {
-            errorMessage = libraryErrorMessage(error)
+            NoticeCenter.shared.fail("saveAlbum", Alerts.failure(error)) { [weak library] in
+                guard let library else { return }
+                Self.performToggleSaved(detail, library: library)
+            }
         }
     }
 
@@ -269,17 +277,6 @@ struct AlbumDetailPage: View {
                     ? "Las canciones ya descargadas seguirán disponibles en tu iPhone."
                     : "Mantendrá este álbum disponible sin conexión aunque cambien sus pistas."
             )
-        }
-        .alert(
-            "No se pudo completar",
-            isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )
-        ) {
-            Button("Aceptar", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
         }
         .task {
             if !model.hasLoaded && !model.isLoading {

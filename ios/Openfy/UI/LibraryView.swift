@@ -49,7 +49,6 @@ struct LibraryView: View {
     @State private var isImporting = false
     @State private var showNewPlaylistAlert = false
     @State private var newPlaylistName = ""
-    @State private var errorMessage: String?
 
     private var hasSearchOrFilters: Bool {
         !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || filters.hasActiveFilters
@@ -62,13 +61,6 @@ struct LibraryView: View {
         }
         let ids = Set(library.playlists.flatMap(\.entryIds))
         return ids.compactMap { library.songsById[$0] }.map(SongFilterOptions.Song.init(record:))
-    }
-
-    private var errorBinding: Binding<Bool> {
-        Binding(
-            get: { errorMessage != nil },
-            set: { if !$0 { errorMessage = nil } }
-        )
     }
 
     private var base: some View {
@@ -175,17 +167,10 @@ struct LibraryView: View {
                 Button("Guardar") {
                     createPlaylist()
                 }
+                .disabled(newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("Cancelar", role: .cancel) {}
             } message: {
                 Text("Escribe un nombre para tu nueva playlist.")
-            }
-            .alert(
-                "No se pudo completar",
-                isPresented: errorBinding
-            ) {
-                Button("Aceptar", role: .cancel) {}
-            } message: {
-                Text(errorMessage ?? "")
             }
     }
 
@@ -708,14 +693,24 @@ struct LibraryView: View {
 
     private func createPlaylist() {
         let trimmed = newPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            errorMessage = "Escribe un nombre para la playlist."
-            return
-        }
+        guard !trimmed.isEmpty else { return }
+        Self.performCreatePlaylist(name: trimmed, library: library)
+    }
+
+    @MainActor
+    private static func performCreatePlaylist(name: String, library: LibraryRepository) {
         do {
-            _ = try library.createPlaylist(name: trimmed)
+            _ = try library.createPlaylist(name: name)
         } catch {
-            errorMessage = libraryErrorMessage(error)
+            let isInvalid = (error as? LibraryError) == .invalidName
+            NoticeCenter.shared.fail(
+                "createPlaylist",
+                Alerts.failure(error),
+                retry: isInvalid ? nil : { [weak library] in
+                    guard let library else { return }
+                    Self.performCreatePlaylist(name: name, library: library)
+                }
+            )
         }
     }
 }

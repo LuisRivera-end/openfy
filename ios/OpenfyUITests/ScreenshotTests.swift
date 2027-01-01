@@ -122,7 +122,8 @@ final class ScreenshotTests: XCTestCase {
         let clip = app.buttons["openfy.artist.video.fixtureW001"]
         var checkedReleases = false
         for _ in 0..<10 {
-            if !checkedReleases, singles.exists, singles.isHittable {
+            // The heading counts as visible only above the floating player, which grows when the tabs expand.
+            if !checkedReleases, singles.exists, singles.isHittable, singles.frame.maxY < app.frame.height * 0.78 {
                 let album = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Horizontes del Norte")).firstMatch
                 if album.exists, album.isHittable {
                     capture("69-artista-discografia")
