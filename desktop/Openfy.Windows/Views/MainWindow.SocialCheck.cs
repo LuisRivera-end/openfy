@@ -212,14 +212,51 @@ public sealed partial class MainWindow
                 }
                 if (target == "account") {
                     await socialCore.ExecuteScriptAsync("button('Cerrar sesión').click()");
-                    await WaitFor("button('Iniciar sesión')", "No se volvió al acceso sin cuenta.");
-                    if (sidebarIdentity != null || profilePhoto != null || profileCover != null || model.SocialSigned)
-                        throw new IOException("El acceso lateral conservó datos tras cerrar sesión.");
+                    await WaitFor("document.querySelector('.of-dialog .of-signout')", "El panel no pidió confirmación para salir.");
+                    if (args.Contains("--social-capture")) {
+                        await Task.Delay(400);
+                        await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "signout-panel.png"));
+                    }
+                    await socialCore.ExecuteScriptAsync("button('Cancelar').click()");
+                    await WaitFor("!document.querySelector('.of-dialog') && button('Cerrar sesión')", "Cancelar no conservó la sesión.");
+                    if (sidebarIdentity == null) throw new IOException("Cancelar cerró la sesión.");
                 }
                 CloseFriends();
                 await WaitFor("!document.querySelector('.of-social')", "No se cerró el destino del perfil.");
                 for (int i = 0; profileCard != null && i < 30; i++) await Task.Delay(50);
             }
+            foreach (var choice in new[] { "CloseButton", "PrimaryButton" })
+            {
+                new ButtonAutomationPeer(profileButton).Invoke();
+                await Task.Delay(450);
+                if (profileCard?.Content is not FrameworkElement { IsLoaded: true } card || FindAction(card, "profile.signout") is not { } leave)
+                    throw new IOException("Falta Cerrar sesión en la tarjeta.");
+                new ButtonAutomationPeer(leave).Invoke();
+                Button? answer = null;
+                for (int i = 0; answer == null && i < 40; i++) {
+                    await Task.Delay(50);
+                    answer = DialogButton(choice);
+                }
+                if (answer == null) throw new IOException("No se pidió confirmación para cerrar sesión.");
+                await Task.Delay(500);
+                if (DialogButton("CloseButton")?.FocusState is null or FocusState.Unfocused)
+                    throw new IOException("El foco inicial no está en Cancelar.");
+                if (choice == "CloseButton" && args.Contains("--social-capture"))
+                    await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "signout-dialog.png"));
+                new ButtonAutomationPeer(answer).Invoke();
+                for (int i = 0; confirmingSignOut && i < 40; i++) await Task.Delay(50);
+                if (choice == "CloseButton") {
+                    await Task.Delay(700);
+                    if (sidebarIdentity == null || !model.SocialSigned) throw new IOException("Cancelar cerró la sesión.");
+                    continue;
+                }
+                for (int i = 0; (sidebarIdentity != null || model.SocialSigned) && i < 100; i++) await Task.Delay(100);
+                if (sidebarIdentity != null || profilePhoto != null || profileCover != null || model.SocialSigned)
+                    throw new IOException("El acceso lateral conservó datos tras cerrar sesión.");
+            }
+            OpenFriends();
+            await WaitFor("button('Iniciar sesión')", "No se volvió al acceso sin cuenta.");
+            CloseFriends();
         }
         return new { passed = true, account, reopened = true, protectedStorage = true, reader, sidebar = account };
     }

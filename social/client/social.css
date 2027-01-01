@@ -85,6 +85,10 @@
 .of-social .of-link {justify-content:flex-start;align-self:flex-start;min-height:35px;font-size:14px;overflow-wrap:anywhere}
 .of-social .of-back {margin-bottom:8px}
 .of-social .of-danger {color:#ff807e}
+.of-social .of-signout {border-color:#e5484d;background:#e5484d24;color:#ff807e}
+.light .of-social .of-signout {color:#b4232a}
+.of-social .of-signout.of-solid {background:#c9353b;border-color:#c9353b;color:#fff}
+.of-social .of-confirm {justify-content:flex-end;margin-top:22px}
 .of-social .of-note,.of-social .of-message {font-size:14px;line-height:1.48;padding:13px 16px;background:var(--of-lift);border-radius:13px;overflow-wrap:anywhere}
 .of-social .of-note>svg {display:inline-block;vertical-align:middle;margin-right:6px}
 .of-social .of-message {margin-bottom:18px;justify-content:space-between;gap:10px;position:sticky;top:0;z-index:6}

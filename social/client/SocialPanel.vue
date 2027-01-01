@@ -4,7 +4,7 @@ import { clipLength, startOf } from '../shared/anthem'
 import { Square } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ChevronRight, UsersRound, Radio, Search, UserRoundPlus, CircleUserRound, ListMusic, LockKeyhole, Play,
-  Ellipsis, Check, X, Flag, ShieldBan, Pencil, Settings2, ShieldCheck, Cloud, RefreshCw, Headphones, UserCheck, RadioTower, Shield, AudioLines } from '@lucide/vue'
+  Ellipsis, Check, X, Flag, ShieldBan, Pencil, Settings2, ShieldCheck, Cloud, RefreshCw, Headphones, UserCheck, RadioTower, Shield, AudioLines, LogOut } from '@lucide/vue'
 import type { SocialController } from './controller'
 import { liveProfile, type VisibleProfile, type Publication, type MediaKind } from '../shared/policy'
 import { patchPresence } from './live'
@@ -17,6 +17,7 @@ import { fallbackTheme, sampleBanner, type ProfilePalette } from './profile-them
 import Portrait from './Portrait.vue'
 import AuthPanel from './AuthPanel.vue'
 import SettingsPanel from './SettingsPanel.vue'
+import SignOutDialog from './SignOutDialog.vue'
 import NearPanel from './NearPanel.vue'
 import ModerationPanel from './ModerationPanel.vue'
 import SocialDialog from './SocialDialog.vue'
@@ -109,6 +110,7 @@ function sharePlaylist(event: MouseEvent) {
   sharing.value = true
 }
 const menu = ref(false)
+const leaving = ref(false)
 const report = ref<{owner: string, kind: string, id?: string}>()
 const reason = ref(''), block = ref<VisibleProfile>()
 const focused = ref<HTMLElement>()
@@ -124,7 +126,7 @@ function go(next: View, refresh = true) {
   serial++
   if (view.value !== next) previous.value = view.value
   view.value = next
-  sharing.value = menu.value = false
+  sharing.value = menu.value = leaving.value = false
   block.value = report.value = undefined
   s.error = s.notice = ''
   if (drawer.value) focused.value?.scrollTo(0, 0)
@@ -337,7 +339,8 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('h
         <button class="of-chip" :disabled="s.pending" @click="privateAction"><LockKeyhole :size="16"/> {{ s.pending ? 'Sesión privada pendiente de conexión' : 'Activar sesión privada' }}</button>
         <button class="of-primary" @click="c.run(() => c.pulse(true))">Reintentar</button>
         <button class="of-chip" @click="go('near')"><Radio :size="20"/> Conectar cerca</button>
-        <button class="of-link" @click="c.run(() => c.logout())">Cerrar sesión</button>
+        <button class="of-outline of-signout" :disabled="s.busy" @click="leaving = true"><LogOut :size="18"/> Cerrar sesión</button>
+        <SignOutDialog v-if="leaving" :client="c" @close="leaving = false"/>
       </div>
       <div v-if="!me && !s.returning && view === 'friends'" class="of-welcome">
         <svg class="of-cover" viewBox="0 0 780 305" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -451,6 +454,8 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('h
         <button class="of-chip" @click="go('backup')"><Cloud :size="16"/> Biblioteca privada</button>
         <button class="of-chip" @click="go('account')"><Settings2 :size="16"/> Cuenta</button>
         <button v-if="me?.moderator" class="of-chip" @click="go('moderation')"><Flag :size="16"/> Revisar denuncias</button>
+        <button class="of-outline of-signout" :disabled="s.busy" @click="leaving = true"><LogOut :size="16"/> Cerrar sesión</button>
+        <SignOutDialog v-if="leaving" :client="c" @close="leaving = false"/>
       </div>
       <div v-if="!profile.rel.approved" class="of-empty"><LockKeyhole/><h3>Esta cuenta es privada</h3><p>Solicita seguirla para ver la música que comparte con sus seguidores.</p></div>
       <template v-else>

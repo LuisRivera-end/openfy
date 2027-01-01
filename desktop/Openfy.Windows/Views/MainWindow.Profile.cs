@@ -22,6 +22,7 @@ public sealed partial class MainWindow
     private Flyout? profileCard;
     private Action? paintProfileShortcut, paintProfileCard;
     private string? profileShortcut;
+    private bool confirmingSignOut;
 
     private void SetProfileIdentity(SidebarIdentity? value)
     {
@@ -139,6 +140,56 @@ public sealed partial class MainWindow
         return button;
     }
 
+    private const string SignOutRed = "#E5484D";
+
+    private Button? DialogButton(string name)
+    {
+        static Button? Find(DependencyObject parent, string name)
+        {
+            if (parent is Button button && button.Name == name) return button;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                if (Find(VisualTreeHelper.GetChild(parent, i), name) is { } found) return found;
+            return null;
+        }
+        return VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+            .Select(popup => popup.Child == null ? null : Find(popup.Child, name)).FirstOrDefault(found => found != null);
+    }
+
+    private async Task ConfirmSignOutAsync()
+    {
+        if (confirmingSignOut || released || sidebarIdentity?.Owner is not { } owner) return;
+        confirmingSignOut = true;
+        try
+        {
+            profileCard?.Hide();
+            // Keep this text in step with social/client/SignOutDialog.vue.
+            var dialog = new ContentDialog
+            {
+                XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme,
+                Title = "¿Cerrar sesión?",
+                Content = "Tu música y tus descargas seguirán en este dispositivo. Para volver a usar tu cuenta tendrás que iniciar sesión.",
+                PrimaryButtonText = "Cerrar sesión", CloseButtonText = "Cancelar",
+                // A default button would also take the red accent, so neither is marked.
+                DefaultButton = ContentDialogButton.None,
+                PrimaryButtonStyle = (Style)Application.Current.Resources["AccentButtonStyle"]
+            };
+            foreach (var (state, fill) in new[] { ("", "#C9353B"), ("PointerOver", "#D6454B"), ("Pressed", "#B02C32") })
+            {
+                dialog.Resources["AccentButtonBackground" + state] = Ui.Brush(fill);
+                dialog.Resources["AccentButtonBorderBrush" + state] = Ui.Brush(fill);
+                dialog.Resources["AccentButtonForeground" + state] = Ui.Brush("#FFFFFF");
+            }
+            ClayVisuals.StyleDialog(dialog);
+            // Enter must not sign out by accident.
+            dialog.Opened += (_, _) => DialogButton("CloseButton")?.Focus(FocusState.Programmatic);
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && !released && sidebarIdentity?.Owner == owner)
+                PostSocial(new { v = 1, action = "signout", owner });
+        }
+        catch (Exception) { /* Another open dialog or a closing window leaves the session untouched. */ }
+        finally { confirmingSignOut = false; }
+        if (!released) profileButton?.Focus(FocusState.Programmatic);
+    }
+
     private void ShowProfileCard()
     {
         if (profileButton == null || profileCard != null || released) return;
@@ -245,7 +296,27 @@ public sealed partial class MainWindow
         Add("Ver mi perfil", "mine", "\uE77B");
         Add("Privacidad", "privacy", "\uE72E");
         Add("Cuenta y dispositivos", "account", "\uE772");
+        actions.Margin = new(8, 0, 8, 10);
         panel.Children.Add(actions);
+        var danger = Ui.Brush(Ui.P.Danger);
+        var leave = Ui.Button("Cerrar sesión", () => _ = ConfirmSignOutAsync());
+        AutomationProperties.SetAutomationId(leave, "profile.signout");
+        var leaveLabel = Ui.Text("Cerrar sesión", 13, true);
+        leaveLabel.Foreground = danger;
+        leave.Content = Ui.Row(new FontIcon { Glyph = "\uF3B1", FontSize = 14, Foreground = danger }, leaveLabel);
+        leave.Foreground = danger;
+        leave.Background = Ui.Brush(SignOutRed + "24");
+        leave.BorderBrush = Ui.Brush(SignOutRed);
+        leave.Resources["ButtonBorderBrushPointerOver"] = leave.Resources["ButtonBorderBrushPressed"] = leave.BorderBrush;
+        leave.Resources["ButtonForegroundPointerOver"] = leave.Resources["ButtonForegroundPressed"] = danger;
+        leave.Resources["ButtonBackgroundPointerOver"] = Ui.Brush(SignOutRed + "40");
+        leave.Resources["ButtonBackgroundPressed"] = Ui.Brush(SignOutRed + "58");
+        leave.BorderThickness = new(1);
+        leave.Margin = new(16, 0, 16, 16);
+        leave.HorizontalAlignment = HorizontalAlignment.Stretch;
+        leave.MinHeight = 36;
+        leave.Padding = new(10, 6, 10, 6);
+        panel.Children.Add(leave);
         paintProfileCard = () => {
             if (sidebarIdentity is not { } me) return;
             paintAvatar();

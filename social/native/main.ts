@@ -3,7 +3,7 @@ import type { ProfilePalette } from '../client/profile-theme'
 import SocialPanel from '../client/SocialPanel.vue'
 import { SocialController } from '../client/controller'
 import type { YouTubeSong } from '../../shared/types/music'
-import type { Host, Playback } from '../client/host'
+import { errorMessage, type Host, type Playback } from '../client/host'
 import { catalog, record, type Catalog } from '../shared/catalog'
 import { randomId } from '../shared/vault'
 import { parseReference } from '../shared/links'
@@ -123,6 +123,11 @@ function receive(input: unknown) {
       }
       break
     case 'card': if (card) card.value = m.expanded === true; break
+    case 'signout':
+      // The shell already asked for confirmation. Ignore it if the account changed meanwhile.
+      if (card && client.state.me && client.state.me.id === m.owner)
+        void client.logout().catch(e => { client.state.error = errorMessage(e) })
+      break
     case 'visibility': {
       if (card && typeof m.visit === 'number') visit.value = m.visit
       shortcut.value = card && (m.shortcut === 'mine' || m.shortcut === 'edit' || m.shortcut === 'privacy' || m.shortcut === 'account')

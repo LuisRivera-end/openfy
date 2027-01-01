@@ -103,6 +103,8 @@ class SocialDeviceTest {
                 script("button('Cuenta').click()")
                 waitForSocial("button('Cerrar sesión')")
                 script("button('Cerrar sesión').click()")
+                waitForSocial("document.querySelector('.of-dialog .of-signout')")
+                script("document.querySelector('.of-dialog .of-signout').click()")
                 waitForSocial("button('Iniciar sesión')")
             }
             script("localStorage.setItem('openfy-social-origin','http://127.0.0.1:$port'); button('Iniciar sesión').click()")
@@ -171,6 +173,8 @@ class SocialDeviceTest {
             script("button('Cuenta').click()")
             waitForSocial("button('Cerrar sesión')")
             script("button('Cerrar sesión').click()")
+            waitForSocial("document.querySelector('.of-dialog .of-signout')")
+            script("document.querySelector('.of-dialog .of-signout').click()")
             waitForSocial("button('Iniciar sesión')")
         }
     }

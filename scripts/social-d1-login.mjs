@@ -124,6 +124,7 @@ export async function verifyBrowserIdentity({ service, origin, provider, mobile 
       await expect(button(page, 'Vincular Google')).toHaveCount(0)
       await expect(page.getByText('Google vinculado', { exact: true })).toBeVisible()
       await click('Cerrar sesión')
+      await page.getByRole('dialog').getByRole('button', { name: 'Cerrar sesión' }).click()
       await click('Iniciar sesión')
       await click('Continuar con Google')
       await expect(button(page, 'Mi perfil')).toBeVisible({ timeout: 15000 })

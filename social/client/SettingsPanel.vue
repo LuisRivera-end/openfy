@@ -9,6 +9,7 @@ import { encodeFile, rememberUpload, validateMedia } from './media'
 import type { Crop } from './crop'
 import MediaCropper from './MediaCropper.vue'
 import SocialDialog from './SocialDialog.vue'
+import SignOutDialog from './SignOutDialog.vue'
 import './editor.css'
 import { errorMessage } from './host'
 import type { ConflictChoice } from '../shared/catalog'
@@ -33,6 +34,7 @@ const names = ref<Record<string, string>>({})
 const stale = ref(false)
 const followers = ref<VisibleProfile[]>([])
 const reviewingFollowers = ref(false)
+const leaving = ref(false)
 function identify(id: string, handle: string) { names.value[id] = handle }
 async function reviewFollowers() {
   if (!reviewingFollowers.value) followers.value = await c.group('followers')
@@ -434,7 +436,8 @@ function back() {
       </div>
       <div v-if="s.config?.google && me.googleLinked" class="of-line">Google vinculado <Check class="of-success" :size="19"/></div>
       <button v-else-if="s.config?.google && me.googleLinked === false" class="of-line" :disabled="s.busy || requiresAuth" @click="confirmAccess(true, true)">Vincular Google <ChevronRight :size="18"/></button>
-      <button class="of-line" :disabled="s.busy" @click="c.run(async () => { await c.logout(); emit('signout') })">Cerrar sesión <LogOut :size="18"/></button>
+      <button class="of-outline of-signout" :disabled="s.busy" @click="leaving = true"><LogOut :size="18"/> Cerrar sesión</button>
+      <SignOutDialog v-if="leaving" :client="c" @close="leaving = false"/>
       <button class="of-line of-danger" :disabled="s.busy" @click="page = 'delete'">Eliminar cuenta <Trash2 :size="18"/></button>
     </template>
     <template v-else-if="page === 'delete'">

@@ -251,6 +251,12 @@ final class SocialTests: XCTestCase {
         _ = try await web.evaluateJavaScript("button('Cuenta').click();true")
         try await waitFor("button('Cerrar sesión')", in: web)
         _ = try await web.evaluateJavaScript("button('Cerrar sesión').click();true")
+        try await waitFor("document.querySelector('.of-dialog .of-signout')", in: web)
+        _ = try await web.evaluateJavaScript("button('Cancelar').click();true")
+        try await waitFor("!document.querySelector('.of-dialog') && button('Cerrar sesión')", in: web)
+        _ = try await web.evaluateJavaScript("button('Cerrar sesión').click();true")
+        try await waitFor("document.querySelector('.of-dialog .of-signout')", in: web)
+        _ = try await web.evaluateJavaScript("document.querySelector('.of-dialog .of-signout').click();true")
         try await waitFor("button('Iniciar sesión')", in: web)
         _ = try await web.evaluateJavaScript("localStorage.removeItem('openfy-social-origin');true")
         #endif
