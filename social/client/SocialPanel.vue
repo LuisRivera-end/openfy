@@ -9,7 +9,8 @@ import { randomId } from '../shared/vault'
 import { errorMessage, parseInvite } from './host'
 import { parseReference, type SocialTarget } from '../shared/links'
 import ShareLink from './ShareLink.vue'
-import PlaylistArt from './PlaylistArt.vue'
+import CatalogCover from './CatalogCover.vue'
+import { fallbackTheme, sampleBanner, type ProfilePalette } from './profile-theme'
 import Portrait from './Portrait.vue'
 import AuthPanel from './AuthPanel.vue'
 import SettingsPanel from './SettingsPanel.vue'
@@ -17,6 +18,7 @@ import NearPanel from './NearPanel.vue'
 import ModerationPanel from './ModerationPanel.vue'
 import CollectionPanel from './CollectionPanel.vue'
 import './social.css'
+import './profile.css'
 const props = defineProps<{ client: SocialController, source?: string, target?: SocialTarget, shortcut?: 'mine'|'edit'|'privacy'|'account' }>()
 const c = props.client, s = c.state
 type View = 'friends'|'search'|'mine'|'profile'|'collection'|'playlist'|'edit'|'privacy'|'account'|'backup'|'near'|'auth'|'moderation'
@@ -30,6 +32,26 @@ const profile = computed(() => {
   const row = view.value === 'mine' ? s.me : detail.value
   return row && liveProfile(row, s.now)
 })
+const profileOpen = computed(() => (view.value === 'mine' || view.value === 'profile') && !!profile.value)
+const poster = ref<ReturnType<typeof sampleBanner>>()
+watch(() => profileOpen.value && [profile.value?.id, profile.value?.banner?.id].join(':'), () => { poster.value = undefined })
+const emit = defineEmits<{ palette: [value: ProfilePalette | undefined] }>()
+const bannerColor = computed(() => profile.value?.mood?.color || '#30343b')
+const palette = computed(() => profileOpen.value
+  ? poster.value ?? fallbackTheme(bannerColor.value) : undefined)
+watch(palette, value => emit('palette', value), { immediate: true })
+function playAnthem(p: VisibleProfile) {
+  const id = p.anthem?.videoId
+  if (!id) return
+  const key = serial
+  void c.run(async () => {
+    const fresh = p.rel.self ? s.me : await c.profile(p.id)
+    if (key !== serial || !s.foreground || s.lost) return
+    if (!p.rel.self) detail.value = fresh
+    if (!fresh?.rel.approved || fresh.anthem?.videoId !== id) throw Error('La canción de perfil ha cambiado.')
+    c.host.play([fresh.anthem], 0)
+  })
+}
 const list = ref(''), source = ref('')
 const collectionKey = ref(0)
 const menu = ref(false)
@@ -216,13 +238,15 @@ onMounted(async () => {
   }
   if (props.target) await openTarget(props.target)
 })
-onBeforeUnmount(() => { s.active = false; serial++; s.watched = []; s.opened = '' })
+onBeforeUnmount(() => { emit('palette', undefined); s.active = false; serial++; s.watched = []; s.opened = '' })
 </script>
 
 <template>
-  <div ref="focused" class="of-social" :class="{ 'of-native': c.host.platform !== 'Web' }">
+  <div ref="focused" class="of-social" :class="{ 'of-native': c.host.platform !== 'Web', 'of-windows': c.host.platform === 'Windows',
+    'of-profile': profileOpen, 'of-bright': palette?.colorScheme === 'light', 'of-publication': view === 'playlist' }" :style="palette">
     <header class="of-head">
-      <button v-if="c.host.close" class="of-icon" aria-label="Cerrar Amigos" @click="c.host.close()"><ArrowLeft :size="23"/></button>
+      <button v-if="profileOpen" class="of-icon" aria-label="Volver" @click="go(previous === 'search' ? 'search' : 'friends')"><ArrowLeft :size="21"/></button>
+      <button v-else-if="c.host.close" class="of-icon" aria-label="Cerrar Amigos" @click="c.host.close()"><ArrowLeft :size="23"/></button>
       <button class="of-title" :disabled="s.busy && view === 'auth'" @click="go('friends')">Amigos</button>
       <div v-if="view !== 'auth' || !s.busy" class="of-actions">
         <button class="of-icon" :aria-pressed="view === 'search'" aria-label="Buscar personas" title="Buscar personas" @click="go('search')"><Search :size="21"/></button>
@@ -326,9 +350,8 @@ onBeforeUnmount(() => { s.active = false; serial++; s.watched = []; s.opened = '
       </template>
     </template>
     <template v-else-if="(view === 'mine' || view === 'profile') && profile">
-      <button class="of-link of-back" @click="go(previous === 'search' ? 'search' : 'friends')"><ArrowLeft :size="17"/> Volver</button>
       <div class="of-hero">
-        <Portrait :client="c" :owner="profile.id" :name="profile.name" :media="profile.banner" :mood="profile.mood" banner/>
+        <Portrait :client="c" :owner="profile.id" :name="profile.name" :key="profile.banner?.id || profile.id" :media="profile.banner" :mood="profile.mood" banner @poster="poster = sampleBanner($event)"/>
         <div class="of-id">
           <Portrait :client="c" :owner="profile.id" :name="profile.name" :media="profile.avatar" :mood="profile.mood"/>
           <div class="of-grow"><h2>{{ profile.name }}</h2><p>@{{ profile.handle }} <LockKeyhole v-if="profile.visibility === 'private'" :size="14"/></p></div>
@@ -348,7 +371,13 @@ onBeforeUnmount(() => { s.active = false; serial++; s.watched = []; s.opened = '
         <button v-if="profile.banner" class="of-chip" @click="openReport(profile,'banner')">Denunciar banner</button>
         <button v-if="me" class="of-chip of-danger" @click="block = profile"><ShieldBan :size="16"/> Bloquear</button>
       </div>
-      <p class="of-bio">{{ profile.bio }}</p>
+      <p v-if="profile.bio" class="of-bio">{{ profile.bio }}</p>
+      <button v-if="profile.anthem && profile.rel.approved" class="of-anthem" :disabled="s.busy || s.lost"
+        :aria-label="'Reproducir canción de perfil: ' + profile.anthem.title" @click="playAnthem(profile)">
+        <CatalogCover :id="profile.anthem.videoId" :video="profile.anthem.videoId" :artwork="profile.anthem.artwork"/>
+        <span class="of-grow"><strong>{{ profile.anthem.title }}</strong><small>{{ profile.anthem.artists.join(', ') }}</small></span>
+        <span class="of-listen"><Play :size="16" fill="currentColor"/></span>
+      </button>
       <div class="of-metrics">
         <span><b>{{ profile.followerCount }}</b> {{ profile.followerCount === 1 ? 'seguidor' : 'seguidores' }}</span><span><b>{{ profile.followingCount }}</b> siguiendo</span>
         <span v-if="profile.rel.friend" class="of-friend"><UserCheck :size="16"/> Amigos</span><span v-if="profile.online" class="of-friend">En línea</span>
@@ -365,8 +394,8 @@ onBeforeUnmount(() => { s.active = false; serial++; s.watched = []; s.opened = '
         <button v-if="profile.last && profile.last.song.videoId !== profile.now?.videoId" class="of-row" @click="listen(profile, true)"><Headphones :size="22"/><span class="of-grow"><small>Última canción escuchada</small><strong>{{ profile.last.song.title }} · {{ profile.last.song.artists.join(', ') }}</strong></span><Play :size="17"/></button>
         <div class="of-line"><h3>Playlists compartidas</h3><button v-if="profile.rel.self" class="of-link" @click="go('collection')">Compartir playlist</button></div>
         <p v-if="!profile.lists?.length" class="of-hint">Todavía no hay playlists para mostrar.</p>
-        <div v-for="p in profile.lists" :key="p.id" class="of-list-entry">
-          <button class="of-row" @click="openList(p.id)"><PlaylistArt :id="p.source || p.id"/><span class="of-grow"><strong>{{ p.name }}</strong><small>{{ p.count }} {{ p.count === 1 ? 'canción' : 'canciones' }}</small></span><ChevronRight :size="18"/></button>
+        <div v-for="p in profile.lists" :key="p.id" class="of-list-entry of-profile-list">
+          <button class="of-row" @click="openList(p.id)"><CatalogCover :id="p.id" :video="p.firstVideo"/><span class="of-grow"><strong>{{ p.name }}</strong><small>{{ p.count }} {{ p.count === 1 ? 'canción' : 'canciones' }}</small></span><ChevronRight :size="18"/></button>
           <ShareLink :client="c" :item="p" kind="playlist" quick compact/>
         </div>
       </template>

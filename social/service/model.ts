@@ -9,6 +9,7 @@ const HOUR = 3_600_000
 export const retention = (until: number) => Math.ceil(until / HOUR) * HOUR
 
 export interface Account extends Owner {
+  anthem?: YouTubeSong
   handle: string, name: string, bio: string, version: number, epoch: number,
   search: SearchMode, discover: boolean, home: boolean, privacy: Privacy, mood: Mood,
   avatar?: MediaRef, banner?: MediaRef, pending: Partial<Record<MediaKind, string>>,
@@ -34,7 +35,7 @@ export interface SharedList {
   contentVersion?: number
   compactSince?: number
 }
-export type ListMetadata = Omit<SharedList, 'songs'|'tracks'|'changed'> & { count: number }
+export type ListMetadata = Omit<SharedList, 'songs'|'tracks'|'changed'> & { count: number, firstVideo?: string }
 export interface Invitation {
   owner: string, id: string, type: 'near'|'invite', expires: number, opened: number, redeemed?: boolean
 }
