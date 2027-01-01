@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { X } from '@lucide/vue'
-const props = defineProps<{ title: string, size?: 'wide'|'crop', locked?: boolean }>()
+const props = defineProps<{ title: string, size?: 'wide'|'crop'|'song', locked?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const sheet = ref<HTMLDialogElement>()
 const previous = document.activeElement as HTMLElement | null

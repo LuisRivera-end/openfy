@@ -62,7 +62,7 @@ export type MediaKind = 'avatar'|'banner'
 export type MediaMode = 'full'|'light'|'tap'|'poster'|'none'
 export type MediaRef = { id: string, frames: number, fps: number, width: number, height: number, bytes: number }
 export type ProfileBase = {
-  anthem?: YouTubeSong
+  anthem?: import('../shared/anthem').Anthem
   id: string, handle: string, name: string, bio: string, visibility: Visibility,
   avatar?: MediaRef, banner?: MediaRef, mood?: Mood, followerCount: number, followingCount: number,
 }

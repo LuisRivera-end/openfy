@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useProfilePreview } from './profile-preview'
+import { clipLength, startOf } from '../shared/anthem'
+import { Square } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ChevronRight, UsersRound, Radio, Search, UserRoundPlus, CircleUserRound, ListMusic, LockKeyhole, Play,
   Ellipsis, Check, X, Flag, ShieldBan, Pencil, Settings2, ShieldCheck, Cloud, RefreshCw, Headphones, UserCheck, RadioTower, Shield, AudioLines } from '@lucide/vue'
@@ -64,7 +67,11 @@ const bannerColor = computed(() => profile.value?.mood?.color || '#30343b')
 const palette = computed(() => profileOpen.value
   ? poster.value ?? fallbackTheme(bannerColor.value) : undefined)
 watch(palette, value => emit('palette', value), { immediate: true })
+const preview = useProfilePreview(c)
+watch(() => [profileOpen.value, profile.value?.id, profile.value?.rel.approved, profile.value?.anthem?.videoId, profile.value?.anthem?.start].join(':'), preview.stop)
+watch(preview.failure, message => { if (message) s.error = message })
 function playAnthem(p: VisibleProfile) {
+  if (preview.active.value) return preview.stop()
   const id = p.anthem?.videoId
   if (!id) return
   const key = serial
@@ -72,8 +79,8 @@ function playAnthem(p: VisibleProfile) {
     const fresh = p.rel.self ? s.me : await c.profile(p.id)
     if (key !== serial || !s.foreground || s.lost) return
     if (!p.rel.self) detail.value = fresh
-    if (!fresh?.rel.approved || fresh.anthem?.videoId !== id) throw Error('La canción de perfil ha cambiado.')
-    c.host.play([fresh.anthem], 0)
+    if (!fresh?.rel.approved || fresh.anthem?.videoId !== id || startOf(fresh.anthem) !== startOf(p.anthem!)) throw Error('La canción de perfil ha cambiado.')
+    preview.toggle(fresh.anthem)
   })
 }
 const list = ref(''), source = ref('')
@@ -273,7 +280,7 @@ onBeforeUnmount(() => { emit('heading', undefined); emit('palette', undefined); 
       <button v-else-if="!profileOpen && c.host.close" class="of-icon" aria-label="Cerrar Amigos" @click="c.host.close()"><ArrowLeft :size="23"/></button>
       <button v-if="!profileOpen" class="of-title" :disabled="s.busy && view === 'auth'" @click="go('friends')">Amigos</button>
       <template v-else-if="compact && !embeddedBar && profile">
-        <button v-if="profile.anthem" class="of-icon" aria-label="Reproducir canción" :disabled="s.busy || s.lost" @click="playProfile"><Play :size="16" fill="currentColor"/></button>
+        <button v-if="profile.anthem" class="of-icon" aria-label="Reproducir canción" :disabled="s.busy || s.lost" @click="playProfile"><Square v-if="preview.active.value" :size="14" fill="currentColor"/><Play v-else :size="16" fill="currentColor"/></button>
         <strong class="of-mini-name">{{ profile.name }}</strong>
       </template>
       <div v-if="view !== 'auth' || !s.busy" class="of-actions">
@@ -402,10 +409,10 @@ onBeforeUnmount(() => { emit('heading', undefined); emit('palette', undefined); 
       </div>
       <p v-if="profile.bio" class="of-bio">{{ profile.bio }}</p>
       <button v-if="profile.anthem && profile.rel.approved" class="of-anthem" :disabled="s.busy || s.lost"
-        :aria-label="'Reproducir canción de perfil: ' + profile.anthem.title" @click="playAnthem(profile)">
+        :aria-label="(preview.active.value ? 'Detener fragmento: ' : 'Reproducir canción de perfil: ') + profile.anthem.title" @click="playAnthem(profile)">
         <CatalogCover :id="profile.anthem.videoId" :video="profile.anthem.videoId" :artwork="profile.anthem.artwork"/>
-        <span class="of-grow"><strong>{{ profile.anthem.title }}</strong><small>{{ profile.anthem.artists.join(', ') }}</small></span>
-        <span class="of-listen"><Play :size="16" fill="currentColor"/></span>
+        <span class="of-grow"><strong>{{ profile.anthem.title }}</strong><small>{{ profile.anthem.artists.join(', ') }} · {{ clipLength(profile.anthem) }} s</small></span>
+        <span class="of-listen"><Square v-if="preview.active.value" :size="14" fill="currentColor"/><Play v-else :size="16" fill="currentColor"/></span>
       </button>
       <div class="of-metrics">
         <span><b>{{ profile.followerCount }}</b> {{ profile.followerCount === 1 ? 'seguidor' : 'seguidores' }}</span><span><b>{{ profile.followingCount }}</b> siguiendo</span>

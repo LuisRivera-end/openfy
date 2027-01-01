@@ -11,7 +11,7 @@ export function windowsProfile(client: SocialController, send: (action: string, 
     const me = s.me
     return JSON.stringify(me ? {
       owner: me.id, name: me.name, handle: me.handle, bio: me.bio, visibility: me.visibility,
-      anthem: me.anthem, color: me.mood?.color, avatar: me.avatar?.id, banner: me.banner?.id,
+      anthem: me.anthem, anthemStart: me.anthem?.start ?? 0, color: me.mood?.color, avatar: me.avatar?.id, banner: me.banner?.id,
       connected: s.online && !s.lost,
     } : {})
   }, value => send('identity', JSON.parse(value)), { immediate: true })

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "profileSong": {"autoplay":false,"videoId":"cat11111111","cover":"https://i.ytimg.com/vi/cat11111111/hqdefault.jpg","blocked":"https://i.ytimg.com.example.org/photo.jpg"},
+  "profileSong": {"autoplay":false,"clipSeconds":30,"start":42,"maxCue":86370,"replaceQueue":false,"videoId":"cat11111111","cover":"https://i.ytimg.com/vi/cat11111111/hqdefault.jpg","blocked":"https://i.ytimg.com.example.org/photo.jpg"},
   "sharing": {
     "origin": "https://openfy-social.openfy.workers.dev",
     "copyTimeoutMs": 1500,

@@ -7,6 +7,8 @@ export interface Host {
   platform: 'Android'|'iPhone'|'Windows'|'Web'
   export(): Promise<Catalog>
   save(c: Catalog): Promise<void>
+  searchSongs?(query: string, cursor?: string): Promise<{ songs: YouTubeSong[], nextCursor?: string | null }>
+  preview?(song: YouTubeSong, start: number, done: (failed?: boolean) => void): () => void
   play(songs: YouTubeSong[], start: number): void
   external(url: string): void
   status(state: NativeStatus): void

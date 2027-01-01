@@ -1,4 +1,5 @@
 #if os(iOS)
+import AVFoundation
 import Combine
 import SwiftUI
 import UniformTypeIdentifiers
@@ -93,6 +94,7 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
     }
 
     func reload() {
+        endPreview()
         initialized = false
         failed = false
         loaded = false
@@ -133,7 +135,7 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
     private var canFind: Bool { presented && foreground && !scanning && initialized }
 
     private func visibility() {
-        if !canFind { nearby.stop() }
+        if !canFind { nearby.stop(); endPreview() }
         guard let colors else { return }
         let tokens: [String: Color] = ["bg": colors.bg, "text": colors.text, "surface": colors.surface,
             "raised": colors.raised, "text-muted": colors.textMuted, "on-accent": colors.onAccent, "accent": colors.accent]
@@ -148,6 +150,7 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
 
     private func sendPlayback() {
         guard initialized, let playback else { return }
+        if playback.status == .playing { endPreview(restore: false) }
         let manual = playback.socialManual != lastManual
         lastManual = playback.socialManual
         let song = SocialWire.song(playback.current)
@@ -158,6 +161,74 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
         var body: [String: Any] = ["playing": playback.status == .playing, "manual": manual, "position": playback.position, "event": entry]
         if let song, let data = try? JSONEncoder().encode(song) { body["song"] = try? SocialWire.object(data) }
         send("playback", body)
+    }
+
+    private lazy var songCatalog = Catalog(runtime: ProviderRuntime())
+    private lazy var previewLoader = YouTubeResourceLoader(catalog: songCatalog)
+    private var preview: AVPlayer?
+    private var previewToken = ""
+    private var previewRequest = ""
+    private var previewResume: (() -> Void)?
+    private var previewObservers = Set<AnyCancellable>()
+    private var previewTimeout: Task<Void, Never>?
+
+    private func endPreview(restore: Bool = true, failed: Bool = false) {
+        guard let player = preview else { return }
+        preview = nil
+        previewObservers.removeAll()
+        previewTimeout?.cancel()
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        let resume = previewResume
+        previewResume = nil
+        reply(previewRequest, error: failed ? "No se pudo escuchar el fragmento." : nil)
+        if restore { resume?() }
+    }
+
+    private func listen(_ video: String, start: Int, token: String, request: String) throws {
+        guard canFind, let playback, SocialWire.video(video), SocialWire.validCue(start),
+              SocialWire.token(token) != nil, let url = YouTubeResourceLoader.checkedURL(for: video) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        endPreview()
+        let asset: AVURLAsset
+        if let file = playback.downloadedPreviewURL(video) {
+            asset = AVURLAsset(url: file)
+        } else {
+            asset = AVURLAsset(url: url)
+            asset.resourceLoader.setDelegate(previewLoader, queue: previewLoader.queue)
+        }
+        let item = AVPlayerItem(asset: asset)
+        item.forwardPlaybackEndTime = CMTime(seconds: Double(start + SocialWire.clipSeconds), preferredTimescale: 600)
+        item.preferredForwardBufferDuration = 5
+        let player = AVPlayer(playerItem: item)
+        preview = player
+        previewToken = token
+        previewRequest = request
+        previewResume = playback.pauseForRecognition()
+        let center = NotificationCenter.default
+        for event in [AVPlayerItem.didPlayToEndTimeNotification, AVPlayerItem.failedToPlayToEndTimeNotification] {
+            center.publisher(for: event, object: item).receive(on: RunLoop.main).sink { [weak self] _ in
+                guard self?.previewToken == token else { return }
+                self?.endPreview(failed: event == AVPlayerItem.failedToPlayToEndTimeNotification)
+            }.store(in: &previewObservers)
+        }
+        item.publisher(for: \.status).receive(on: RunLoop.main).sink { [weak self] status in
+            guard self?.previewToken == token, status == .failed else { return }
+            self?.endPreview(failed: true)
+        }.store(in: &previewObservers)
+        previewTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(50))
+            guard !Task.isCancelled, self?.previewToken == token else { return }
+            self?.endPreview(failed: true)
+        }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        player.seek(to: CMTime(seconds: Double(start), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] ok in
+            Task { @MainActor in
+                guard let self, self.previewToken == token, let current = self.preview else { return }
+                if ok { current.play() } else { self.endPreview(failed: true) }
+            }
+        }
     }
 
     private func reply(_ id: String, error: String? = nil, value: Any? = nil) {
@@ -190,7 +261,7 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
               let input = try? SocialWire.object(Data(text.utf8)) as? [String: Any], input["v"] as? Int == 1,
               let action = input["action"] as? String else { return }
         let id = input["id"] as? String ?? ""
-        if ["catalog", "save", "export", "installationKey"].contains(action), SocialWire.token(id) == nil { return }
+        if ["catalog", "save", "export", "installationKey", "searchSongs", "preview"].contains(action), SocialWire.token(id) == nil { return }
         if !presented && !["ready", "catalog", "status", "near", "installationKey"].contains(action) { return }
         do {
             switch action {
@@ -234,7 +305,23 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
                     document = LibraryDocument(data: bytes)
                     exporting = true
                 }
+            case "searchSongs":
+                guard let q = input["query"] as? String, (2...120).contains(q.utf16.count) else { return }
+                let cursor = input["cursor"] as? String
+                guard (cursor?.utf8.count ?? 0) <= 8192 else { return }
+                Task {
+                    do {
+                        let result = try await songCatalog.searchSongs(q, cursor: cursor)
+                        reply(id, value: try SocialWire.object(JSONEncoder().encode(result)))
+                    } catch { reply(id, error: "No se pudo consultar el catálogo.") }
+                }
+            case "preview":
+                try listen(input["videoId"] as? String ?? "", start: input["start"] as? Int ?? -1,
+                           token: input["token"] as? String ?? "", request: id)
+            case "stopPreview":
+                if input["token"] as? String == previewToken { endPreview() }
             case "play":
+                endPreview(restore: false)
                 guard let json = input["songs"] as? [[String: Any]], json.count <= 5000,
                       let index = input["start"] as? Int, json.indices.contains(index) else { return }
                 let songs = try JSONDecoder().decode([YouTubeSong].self, from: JSONSerialization.data(withJSONObject: json))

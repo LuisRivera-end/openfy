@@ -2,6 +2,7 @@ import { createApp, h, ref } from 'vue'
 import type { ProfilePalette } from '../client/profile-theme'
 import SocialPanel from '../client/SocialPanel.vue'
 import { SocialController } from '../client/controller'
+import type { YouTubeSong } from '../../shared/types/music'
 import type { Host, Playback } from '../client/host'
 import { catalog, record, type Catalog } from '../shared/catalog'
 import { randomId } from '../shared/vault'
@@ -35,7 +36,7 @@ function request(action: string, payload: object = {}) {
     const timer = window.setTimeout(() => {
       requests.delete(id)
       reject(new Error('El reproductor no respondió. Vuelve a intentarlo.'))
-    }, action === 'export' ? 180000 : 30000)
+    }, action === 'export' ? 180000 : action === 'preview' ? 56000 : 30000)
     requests.set(id, { accept, reject, timer })
     send(action, { id, ...payload })
   })
@@ -51,6 +52,17 @@ const host: Host = {
   platform, async export() { return catalog(await request('catalog')) },
   async save(value: Catalog) { await request('save', { library: catalog(value) }) },
   async exportFile(value: Catalog) { await request('export', { library: catalog(value) }) },
+  async searchSongs(query, cursor) {
+    return await request('searchSongs', { query, cursor }) as { songs: YouTubeSong[], nextCursor?: string }
+  },
+  preview(song, start, done) {
+    const token = randomId()
+    void request('preview', { videoId: song.videoId, start, token }).then(() => done(), () => {
+      send('stopPreview', { token })
+      done(true)
+    })
+    return () => send('stopPreview', { token })
+  },
   play(songs, start) { send('play', { songs, start }) },
   external(url) { send('external', { url }) },
   status(value) { send('status', value) },
