@@ -1,6 +1,6 @@
 # Openfy Social · Amigos, privacidad y biblioteca
 
-> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** 1.0.0 pre-release con eventos activos en el piloto, Firebase Spark, Workers Free y D1. Perfil musical en validación local | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
+> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** 1.0.0 pre-release con eventos activos en el piloto, Firebase Spark, Workers Free y D1. Perfil musical activo en el piloto | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
 
 ## Acceso al piloto
 
@@ -32,7 +32,7 @@ Un tema de catálogo que también se haya descargado conserva su referencia del 
 
 En **Editar perfil → Elegir canción** se puede buscar por título, artista o álbum entre la música disponible en la biblioteca y la canción actual del catálogo. Se puede cambiar o quitar antes de guardar. La canción se muestra debajo de la biografía y en la tarjeta de Windows. Solo se reproduce al pulsar el botón. Al escuchar la de otra persona se vuelven a comprobar el acceso y la selección. Es una elección del perfil independiente de la actividad de escucha.
 
-El campo opcional `anthem` admite una referencia de catálogo validada, se elimina con `null` y se conserva si el cliente anterior lo omite. No requiere migrar D1. Para persistirlo hay que actualizar el Worker. El cliente comprueba la respuesta al guardar y avisa si el servicio aún no lo admite.
+El campo opcional `anthem` admite una referencia de catálogo validada, se elimina con `null` y se conserva si el cliente anterior lo omite. No requiere migrar D1. El Worker del piloto admite su guardado desde la versión `6b064aca`. El cliente comprueba la respuesta al guardar y avisa si el servicio aún no lo admite.
 
 El dispositivo extrae una paleta de una muestra de 16 × 16 del primer fotograma del banner. Si falta, usa el color del fondo. Un 60 % o más de píxeles claros con luminancia ponderada de al menos 200 sobre 255 activa texto oscuro. El tinte abarca el marco visible de la aplicación y se retira al dejar el perfil. La barra superior se superpone al banner y muestra el nombre al desplazarlo fuera de la vista. Si hay canción, la cabecera compacta conserva un control de reproducción manual. No se envía el muestreo al servidor.
 
@@ -380,9 +380,15 @@ El Worker nuevo falla al guardar si falta `social_usage`, por lo que el primer p
 
 El 31 de diciembre de 2026 se ensayó este orden con los dos paquetes generados por `wrangler deploy --dry-run` sobre una misma base D1 local. Se conservaron la sesión, la biblioteca y la playlist. Sin migrar, el Worker nuevo rechazó el guardado y mantuvo la copia anterior. Tras retirar el índice, el Worker anterior no pudo guardar hasta recrearlo.
 
+### Perfil musical del piloto verificado el 1 de enero de 2027
+
+El Worker `openfy-social` atiende el 100 % del tráfico con la versión `6b064aca-67c2-44fe-8f00-3a0470c428b4`, compilada desde `fdaa9760` con Wrangler y minificación. Incorpora la canción de perfil y la primera referencia de catálogo para las portadas. La actualización conserva los nueve enlaces de configuración, el canal de eventos y la limpieza cada 15 minutos. No necesita una migración de D1. Para revertir este cambio se puede restaurar la versión `21093d91` sin modificar el esquema.
+
+Se comprobó que el código servido coincide con el paquete local, que la configuración pública responde a `configure-social.mjs --verify` y que `/v1/me` rechaza las solicitudes sin sesión. El WebSocket respondió a `ping` y completó el cierre con código 1000. El panel de Cloudflare mostró Workers Free activo y sin método de pago antes y después del despliegue.
+
 ### Canal del piloto verificado el 31 de diciembre de 2026
 
-El Worker `openfy-social` sirve la versión `21093d91-c96d-4c97-9a70-c2a276b12d59`, generada desde el commit `200c7aa5`, al 100 % del tráfico. Sustituye a `59fb9185-28c4-40f6-9e66-ddfc20d34471`. Se aplicaron en orden `schema.sql`, el Worker, el recuento y la retirada de `social_payload`. La base conservó sus documentos y `social_usage` coincidió con la suma real. Después se comprobaron los dos formatos de petición, el rechazo sin sesión, la apertura y el cierre del canal y `configure-social.mjs --verify`. Para volver a la versión anterior hay que recrear antes `social_payload`.
+El Worker `openfy-social` pasó a la versión `21093d91-c96d-4c97-9a70-c2a276b12d59`, generada desde el commit `200c7aa5`, al 100 % del tráfico. Sustituyó a `59fb9185-28c4-40f6-9e66-ddfc20d34471`. Se aplicaron en orden `schema.sql`, el Worker, el recuento y la retirada de `social_payload`. La base conservó sus documentos y `social_usage` coincidió con la suma real. Después se comprobaron los dos formatos de petición, el rechazo sin sesión, la apertura y el cierre del canal y `configure-social.mjs --verify`. Para volver a la versión anterior hay que recrear antes `social_payload`.
 
 Los párrafos siguientes describen la primera activación de los eventos, ese mismo día, con la versión `59fb9185`.
 
