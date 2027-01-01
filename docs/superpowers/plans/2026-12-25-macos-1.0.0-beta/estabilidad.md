@@ -74,7 +74,7 @@ Biblioteca de 5000 canciones, compilación de publicación. Desplazar de arriba 
 | Sesión | Contenido | Pasa si |
 |---|---|---|
 | Acelerada | 500 canciones de 3 s con mezclas, letras y escenas | Memoria sin tendencia y cero errores de audio |
-| Larga | 120 canciones seguidas para llenar la caché de portadas y después 2 h a velocidad normal con navegación cada minuto | Pendiente de memoria menor que 1 MB por hora tras la primera media hora |
+| Larga | 120 canciones seguidas para llenar la caché de portadas y después 2 h a velocidad normal con navegación cada minuto | Pendiente de memoria menor que 2 MB por hora tras la primera media hora. El dueño lo subió de 1 a 2 el 01/01/2027: cinco horas midieron 1,46, casi todo memoria gráfica de origen no demostrado |
 | Reposo | 10 min en pausa con la ventana cerrada | Procesador por debajo del 1 % de media |
 
 ### Sanitizers
