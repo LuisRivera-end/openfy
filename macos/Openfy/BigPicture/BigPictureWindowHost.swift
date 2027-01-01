@@ -1,9 +1,15 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 /// Keep event delivery scoped to this window, including when WebKit is first responder.
 final class PlaybackWindow: NSWindow {
     var handle: ((NSEvent) -> Bool)?
+    /// Since it asked for full screen and until AppKit finishes. Nothing should start to move meanwhile.
+    var enteringSince: CFTimeInterval?
+
+    /// AppKit can drop a request without telling.
+    var isEntering: Bool { enteringSince.map { CACurrentMediaTime() - $0 < 4 } ?? false }
 
     override func sendEvent(_ event: NSEvent) {
         if attachedSheet == nil, handle?(event) == true { return }
@@ -81,6 +87,11 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.isRestorable = false
         panel.title = title
+        // The content is dark in every theme. The title bar is the only part that followed a light one; the window keeps
+        // its appearance because the theme reads it.
+        panel.titlebarAppearsTransparent = true
+        panel.backgroundColor = .black
+        panel.standardWindowButton(.closeButton)?.superview?.superview?.appearance = NSAppearance(named: .darkAqua)
         panel.collectionBehavior = [.fullScreenPrimary]
         panel.minSize = NSSize(width: 860, height: 600)
         panel.acceptsMouseMovedEvents = true
@@ -103,6 +114,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
         }
         panel.makeKeyAndOrderFront(nil)
         if fullScreen, panel.screen != nil {
+            panel.enteringSince = CACurrentMediaTime()
             Self.whenSpacesSettle { [weak self, weak panel] in
                 guard let self, let panel, self.window === panel, !self.closing else { return }
                 self.transition.phase = .entering
@@ -263,6 +275,7 @@ final class PlaybackWindowHost: NSObject, NSWindowDelegate {
     }
 
     private func settle(full: Bool) {
+        window?.enteringSince = nil
         let action = transition.settled(full: full)
         if !full, !closing, let pendingFrame { window?.setFrame(pendingFrame, display: true) }
         pendingFrame = nil

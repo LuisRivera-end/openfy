@@ -222,14 +222,18 @@ private final class AmbientCanvas: MTKView {
         }
     }
 
+    /// One step for each picture drawn. An animation of the layer runs on its own clock: it showed the whole picture
+    /// for one frame before starting, and it skipped ahead or stopped halfway while the window entered full screen.
     private func appear() {
-        alphaValue = 1
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.duration = 0.35
-        layer?.add(fade, forKey: "appear")
+        guard alphaValue < 1 else { return }
+        if (window as? PlaybackWindow)?.isEntering != true {
+            alphaValue = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : min(1, alphaValue + 0.1)
+        }
+        guard isPaused, alphaValue < 1 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 30) { [weak self] in
+            guard let self, self.active, self.isPaused else { return }
+            self.setNeedsDisplay()
+        }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -259,7 +263,6 @@ private final class AmbientCanvas: MTKView {
         previousScrim = 0
         // The layer still holds the last frame. Nothing shows until the next one.
         alphaValue = 0
-        layer?.removeAnimation(forKey: "appear")
         Self.idle = self
     }
     #else
@@ -388,7 +391,7 @@ private final class AmbientCanvas: MTKView {
         command.present(drawable)
         command.commit()
         #if os(macOS)
-        if alphaValue == 0 { appear() }
+        appear()
         #endif
         if fade >= 1 { previous = nil }
     }

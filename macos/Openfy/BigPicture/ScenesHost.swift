@@ -275,6 +275,7 @@ private struct SceneCover: View {
                 SceneInfo(track: track, mac: mac)
                     .frame(width: max(320, side))
                     .opacity(showsInfo ? 1 : 0)
+                    .animation(reduced ? nil : .easeOut(duration: 0.15), value: showsInfo)
                     .accessibilityHidden(!showsInfo)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
