@@ -533,7 +533,8 @@ jobs:
 
   ecosistema:
     # Both apps linked for real on one machine: pairing, copy, sync, handoff and control. The iPhone test directs
-    # and the Mac test obeys; they share a folder (ios/OpenfyTests/EcosystemWire.swift).
+    # and the Mac test obeys; they share a folder (ios/OpenfyTests/EcosystemWire.swift). The iPhone app is signed
+    # because the keychain of the simulator rejects an unsigned one and the link could not be saved.
     name: Mac y simulador
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.ecosistema }}
     runs-on: macos-26
@@ -555,7 +556,7 @@ jobs:
           xcodebuild build-for-testing -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS \
             -derivedDataPath build/dd > build-mac.log 2>&1 || { grep -E 'error:' build-mac.log | head -100; exit 1; }
           xcodebuild build-for-testing -project ios/Openfy.xcodeproj -scheme Openfy -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build/dd-ios ARCHS=arm64 CODE_SIGNING_ALLOWED=NO > build-ios.log 2>&1 || { grep -E 'error:' build-ios.log | head -100; exit 1; }
+            -derivedDataPath build/dd-ios ARCHS=arm64 CODE_SIGN_IDENTITY=- > build-ios.log 2>&1 || { grep -E 'error:' build-ios.log | head -100; exit 1; }
       - name: Las dos a la vez
         timeout-minutes: 30
         run: |
@@ -573,15 +574,19 @@ jobs:
           xcodebuild test-without-building -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS \
             -derivedDataPath build/dd -only-testing:OpenfyMacTests/EcosystemMacTests > "$out/mac.log" 2>&1 &
           mac=$!
+          dns-sd -B _openfy._tcp > "$out/bonjour.txt" 2>&1 &
+          browser=$!
           phone=0
           xcodebuild test-without-building -project ios/Openfy.xcodeproj -scheme Openfy -destination "id=$udid" \
             -derivedDataPath build/dd-ios -only-testing:OpenfyTests/EcosystemPhoneTests > "$out/iphone.log" 2>&1 || phone=$?
           xcrun simctl io "$udid" screenshot "$out/iphone.png" || true
           screencapture -x "$out/mac.png" || true
+          kill "$browser" || true
           [ "$phone" = 0 ] || kill "$mac" 2> /dev/null || true
           both=0
           wait "$mac" || both=$?
-          { echo "### Mac e iPhone conectados"; echo; cat "$out/informe.md" 2> /dev/null || echo "Sin informe."; } | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo "### Mac e iPhone conectados"; echo; cat "$out/informe.md" 2> /dev/null || echo "Sin informe."
+            echo; echo "Anuncios de la Mac:"; cat "$out/bonjour.txt"; } | tee -a "$GITHUB_STEP_SUMMARY"
           # A skipped test also ends well: the report says that it ran to the end.
           if [ "$phone" != 0 ] || [ "$both" != 0 ] || ! grep -q "✅ Desvincular" "$out/informe.md"; then
             grep -hE "error:|failed|Fatal" "$out/iphone.log" "$out/mac.log" | head -40 || true

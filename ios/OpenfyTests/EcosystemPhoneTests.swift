@@ -1,5 +1,6 @@
 #if os(iOS)
 import AVFoundation
+import Network
 import XCTest
 @testable import Openfy
 
@@ -79,6 +80,8 @@ final class EcosystemPhoneTests: XCTestCase {
         } catch {
             // The rest is still worth checking, but this part must not pass for verified.
             report.append("- ⚠️ Bonjour: el iPhone no encontró la Mac; se usó su dirección. El descubrimiento NO queda comprobado.")
+            report.append("  - Permiso denegado: \(services.lanDiscovery.localNetworkDenied), buscando: \(services.lanDiscovery.isSearching), vistos: \(services.sync.discoveredPCs)")
+            report.append("  - Sin filtros: \(await rawBrowse())")
             service = DiscoveredPC(serviceName: "Openfy", serviceId: try XCTUnwrap(offer.serviceId), name: "Mac",
                                    host: try XCTUnwrap(offer.host), port: try XCTUnwrap(offer.port),
                                    kind: .mac, supportsLink: true)
@@ -97,10 +100,32 @@ final class EcosystemPhoneTests: XCTestCase {
         try await compare(mac)
         _ = try await order("aceptar")
         link.acceptPairing()
-        try await EcosystemWire.wait("vínculo aceptado", seconds: 60) { link.pairing == .done }
+        try await EcosystemWire.wait("vínculo aceptado", seconds: 60) {
+            if case .failed(let reason) = link.pairing {
+                throw EcosystemWire.Timeout(what: "vínculo aceptado: \(reason), \(services.sync.lastError ?? "sin detalle")")
+            }
+            return link.pairing == .done
+        }
         link.endPairing()
         _ = try await order("cerrar-vinculo")
         try await connected()
+    }
+
+    /// Everything Bonjour shows and the address each service opens with, to tell a silent Mac from a rejected one.
+    private func rawBrowse() async -> String {
+        let browser = NWBrowser(for: .bonjour(type: SyncProtocol.serviceType, domain: "local."), using: NWParameters())
+        browser.start(queue: .main)
+        try? await Task.sleep(for: .seconds(4))
+        var lines = ["estado \(browser.state)"]
+        for result in browser.browseResults {
+            let connection = NWConnection(to: result.endpoint, using: .tcp)
+            connection.start(queue: .main)
+            try? await Task.sleep(for: .seconds(2))
+            lines.append("\(result.endpoint) \(connection.state) \(String(describing: connection.currentPath?.remoteEndpoint))")
+            connection.cancel()
+        }
+        browser.cancel()
+        return lines.joined(separator: " · ")
     }
 
     /// Both devices must show the same number.
