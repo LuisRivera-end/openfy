@@ -3,6 +3,7 @@
   position:fixed; inset:0 0 0 auto; z-index:44; margin:0; max-width:408px; width:100%;
   overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; isolation:isolate;
   padding:0 18px max(24px,env(safe-area-inset-bottom)); background:var(--of-surface);
+  background-image:linear-gradient(165deg,var(--of-top,var(--of-surface)),var(--of-drawer-end,var(--of-surface)) 76%);
   border-left:1px solid var(--of-hair); box-shadow:-10px 0 35px #0002;
   animation:of-enter-side .18s ease-out
 }
