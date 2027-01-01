@@ -353,7 +353,7 @@ La opción `--browser` requiere la web compilada y los navegadores Chromium y We
 
 En ambos modos, la prueba de D1 verifica que el primer acceso con Google no crea un perfil por sí solo. Tras crear un perfil de prueba, el operador puede consultar la cola de moderación. Otro usuario recibe 404 y un invitado recibe 401. Se comprueba que ninguno de los dos ve el correo, el UID de Firebase ni el permiso de moderación en el perfil público.
 
-El 31 de diciembre de 2026, con el panel que reduce peticiones, el diagnóstico `--social-check` de Windows completó el registro, el perfil, el menú de imágenes y la reapertura contra el servicio local. `SocialDeviceTest` pasó en los emuladores de Android 10 y API 37 con `socialPort=4188`. En iOS solo se generó el paquete. Sus pruebas necesitan GitHub Actions.
+El 31 de diciembre de 2026, con el panel que reduce peticiones, el diagnóstico `--social-check` de Windows completó el registro, el perfil, el menú de imágenes y la reapertura contra el servicio local. `SocialDeviceTest` pasó en los emuladores de Android 10 y API 37 con `socialPort=4188`. En iOS, la [ejecución 53069682411](https://github.com/LuisRivera-end/openfy/actions/runs/53069682411) del commit `6718a46a` pasó las 529 pruebas al segundo intento, incluidas las tres de `SocialTests`. En el primero fallaron una de Recap y otra de Escenas (`testBundledPlayerRendersAndExportsOnWebKit` y `testLocalStudioOpensAndPersistsAnEdit`), las dos al iniciar contenido web en el simulador. Con el mismo código pasaron después, sin causa confirmada. No cubre un iPhone físico.
 
 ## Activación del servicio público
 
