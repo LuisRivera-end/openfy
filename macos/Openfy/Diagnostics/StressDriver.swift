@@ -631,9 +631,14 @@ final class StressDriver {
         try await pause(3_000)
         try await checkpoint("warm")
         let pages: [SidebarItem] = [.home, .library, .favorites, .mostPlayed, .downloads, .search]
+        // Without visits, what grows comes from playing or from time.
+        let visits = ScreenshotFixtures.argument("-openfyVisits") != "0"
         for minute in 0..<minutes {
-            mac.navigation.select(pages[minute % pages.count])
-            mac.navigation.expanded = minute % 5 == 4
+            if minute == minutes / 2 { try await checkpoint("mid") }
+            if visits {
+                mac.navigation.select(pages[minute % pages.count])
+                mac.navigation.expanded = minute % 5 == 4
+            }
             try await pause(60_000)
             countAudioErrors()
         }

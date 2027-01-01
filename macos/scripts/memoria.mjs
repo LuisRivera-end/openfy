@@ -165,8 +165,8 @@ if (warm && end) {
     if (sample) lines.push(`| ${label} | ${mb(sample.appBytes)} | ${mb(sample.webKitBytes)} (${sample.webKitProcesses}) | ${mb(total(sample))} |`)
   }
   if (group === 'larga') {
-    // Least squares after the first half hour.
-    const points = samples.filter(item => item.at >= warm.at + 30 * 60_000)
+    // Least squares after the first half hour. The control window opens after the end and is not part of the session.
+    const points = samples.filter(item => item.at >= warm.at + 30 * 60_000 && item.at <= end.at)
       .map(item => [(item.at - warm.at) / 3_600_000, total(item) / MB])
     if (points.length < 60) failures.push('La sesión larga no tiene muestras después de la primera media hora.')
     else {

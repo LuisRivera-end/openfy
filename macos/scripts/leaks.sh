@@ -69,6 +69,8 @@ while kill -0 "$pid" 2> /dev/null; do
         done > "$out/transiciones.txt"
       fi
     fi
+    # Counting objects stops the app for a moment, which the long session can afford: it tells what grew.
+    if [ "$LEAKS" = 0 ] && [ "$group" = larga ]; then heap "$pid" > "$out/heap-$name.txt" 2>&1; fi
     # The stacks of the blocks are addresses, and only the live process can name those of the system.
     if [ "$LEAKS" = 0 ] && [ "$name" = end ]; then
       grep -o '"stacks":\[[^]]*\]' "$out/hangs.jsonl" | grep -oE '[0-9a-f]{9,12}' | sort -u | sed 's/^/0x/' > "$out/direcciones.txt"
