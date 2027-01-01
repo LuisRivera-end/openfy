@@ -315,6 +315,18 @@ extension OutboxTests {
         XCTAssertEqual(after.map(\.kind), [.playlist])
         let saved = await store.link("mac")
         XCTAssertEqual(saved?.syncTelemetry, false)
+        await store.acknowledge(after.map { .init(operationId: $0.operationId, entityId: $0.entityId, revision: 1) },
+                                sent: after, for: "mac")
+
+        // A later copy brings only what was left out.
+        try await PhoneImport.select([.favorites, .playlists, .history], link: mac, database: db)
+        let later = await store.pendingOperations(for: "mac", limit: 100)
+        XCTAssertEqual(later.map(\.kind), [.playlist])
+        guard case .playlist(let old)? = later.first?.payload else { return XCTFail("Missing playlist") }
+        XCTAssertEqual(old.name, "Old")
+        let both = await store.link("mac")
+        XCTAssertEqual(both?.syncTelemetry, true)
+        XCTAssertEqual(both?.syncLibrary, true)
     }
     #endif
 }

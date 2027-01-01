@@ -238,13 +238,13 @@ describe('Android private synchronization', () => {
   it('splits changes by size so that a phone can always read the answer', () => {
     const db = libraryConnection()
     const start = (db.prepare('SELECT MAX(cursor) AS cursor FROM sync_changes').get() as { cursor: number }).cursor
-    const insert = db.prepare("INSERT INTO sync_changes(kind,entity_id,revision,deleted,payload) VALUES('playlist',?,1,0,?)")
+    const insert = db.prepare("INSERT INTO sync_changes(kind,entity_id,revision,deleted,payload,device_id) VALUES('playlist',?,1,0,?,'pc')")
     const ids = Array.from({ length: 4 }, () => randomUUID())
     for (const entity of ids) insert.run(entity, JSON.stringify({ name: 'x'.repeat(1_500_000), trackIds: [], songs: [] }))
-    const first = exchangeSync(deviceId, start, [])
+    const first = exchangeSync(deviceId, token, start, [])
     expect(first.changes).toHaveLength(2)
     expect(first.hasMore).toBe(true)
-    const second = exchangeSync(deviceId, first.cursor, [])
+    const second = exchangeSync(deviceId, token, first.cursor, [])
     expect(second.changes.map(change => change.entityId)).toEqual(ids.slice(2))
     expect(second.hasMore).toBe(false)
     for (const entity of ids) db.prepare('DELETE FROM sync_changes WHERE entity_id=?').run(entity)
