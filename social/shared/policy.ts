@@ -62,6 +62,7 @@ export type MediaKind = 'avatar'|'banner'
 export type MediaMode = 'full'|'light'|'tap'|'poster'|'none'
 export type MediaRef = { id: string, frames: number, fps: number, width: number, height: number, bytes: number }
 export type ProfileBase = {
+  anthem?: YouTubeSong
   id: string, handle: string, name: string, bio: string, visibility: Visibility,
   avatar?: MediaRef, banner?: MediaRef, mood?: Mood, followerCount: number, followingCount: number,
 }
@@ -79,6 +80,7 @@ export function liveProfile(p: VisibleProfile, now: number): VisibleProfile {
     ...(expired && { last: undefined }) }
 }
 export type PublicationSummary = {
+  firstVideo?: string
   id: string, name: string, owner: string, version: number, count: number,
   following: boolean, canCopy: boolean, canFollow: boolean, source?: string, fingerprint?: string, rule?: ListPolicy
   compact?: boolean

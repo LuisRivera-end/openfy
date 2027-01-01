@@ -17,6 +17,7 @@ import PermissionPreview from './PermissionPreview.vue'
 import { SocialError } from './transport'
 import { useGoogleAccess } from './google'
 import Portrait from './Portrait.vue'
+import ProfileSong from './ProfileSong.vue'
 const props = defineProps<{ client: SocialController, start: 'edit'|'privacy'|'account'|'backup' }>()
 const emit = defineEmits<{ back: [], open: [id: string], signout: [], saved: [] }>()
 const c = props.client, s = c.state
@@ -45,6 +46,7 @@ async function removeFollower(p: VisibleProfile) {
 }
 async function reloadDraft() {
   await c.refresh()
+  delete draft.anthem
   Object.assign(draft, JSON.parse(JSON.stringify(me.value)))
   reviewingFollowers.value = stale.value = false
   if (page.value === 'review') page.value = 'privacy'
@@ -92,11 +94,15 @@ async function update(data: object) {
     throw e
   })
   await c.refresh(next)
+  if ('anthem' in data && draft.anthem?.videoId !== next.anthem?.videoId) {
+    draft.version = next.version
+    throw new Error('El servicio aún no admite la canción de perfil. Los demás cambios se guardaron.')
+  }
   s.notice = 'Cambios guardados.'
   emit('saved')
 }
 function edit() {
-  void c.run(() => update({ handle: draft.handle, name: draft.name, bio: draft.bio, mood: draft.mood }))
+  void c.run(() => update({ handle: draft.handle, name: draft.name, bio: draft.bio, mood: draft.mood, anthem: draft.anthem ?? null }))
 }
 function privacy() {
   void c.run(async () => {
@@ -314,6 +320,7 @@ function back() {
         <label>Nombre visible<input v-model="draft.name" maxlength="48" required></label>
         <label>Nombre de usuario<input v-model="draft.handle" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" required></label>
         <label>Biografía<textarea v-model="draft.bio" maxlength="240" rows="3" placeholder="Lo que te mueve…"/></label>
+        <ProfileSong :client="c" :song="draft.anthem" @select="draft.anthem = $event"/>
         <template v-if="draft.mood && !draft.banner">
           <h3>Fondo del perfil</h3>
           <label class="of-line">Color del perfil<input v-model="draft.mood.color" type="color"></label>
@@ -325,6 +332,7 @@ function back() {
       </form>
     </template>
     <template v-else-if="page === 'privacy' || page === 'review'">
+      <p v-if="page === 'review' && draft.anthem" class="of-note">Tu canción «{{ draft.anthem.title }}» también aparecerá en el perfil público.</p>
       <template v-if="page === 'privacy'">
         <div class="of-choice">
           <button :aria-pressed="draft.visibility === 'private'" @click="draft.visibility = 'private'"><LockKeyhole :size="16"/> Privada</button>

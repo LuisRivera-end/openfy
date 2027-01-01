@@ -47,6 +47,11 @@ final class SocialTests: XCTestCase {
         let order = try XCTUnwrap(cache["order"] as? [String])
         XCTAssertEqual(lists.first?["trackIds"] as? [String], order.map { "youtube:" + $0 })
         XCTAssertEqual(cache["accessCheckMs"] as? Int, 0)
+        let anthem = try XCTUnwrap(contract["profileSong"] as? [String: Any])
+        XCTAssertEqual(anthem["autoplay"] as? Bool, false)
+        let candidate = Track(videoId: try XCTUnwrap(anthem["videoId"] as? String), title: "Río",
+                              artists: ["Eva"], album: nil, artwork: anthem["cover"] as? String, duration: 194, source: "youtube")
+        XCTAssertEqual(SocialWire.song(candidate)?.videoId, "cat11111111")
         let events = try XCTUnwrap(contract["events"] as? [String: Any])
         XCTAssertEqual(events["protocol"] as? Int, 1)
         XCTAssertEqual(events["maxTrackMs"] as? Int, 3600000)

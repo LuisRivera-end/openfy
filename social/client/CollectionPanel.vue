@@ -8,7 +8,8 @@ import type { SocialController } from './controller'
 import type { YouTubeSong } from '../../shared/types/music'
 import { errorMessage } from './host'
 import ShareLink from './ShareLink.vue'
-import PlaylistArt from './PlaylistArt.vue'
+import CatalogCover from './CatalogCover.vue'
+import { Search, Shuffle } from '@lucide/vue'
 import './collection.css'
 import { SocialError } from './transport'
 import AudiencePicker from './AudiencePicker.vue'
@@ -208,6 +209,37 @@ function copy(p: Publication) {
     s.notice = 'Copia privada guardada en tu biblioteca.'
   })
 }
+const filter = ref('')
+const rows = computed(() => {
+  const term = filter.value.trim().toLowerCase()
+  return tracks.value.map((song, index) => ({ song, index })).filter(({ song }) =>
+    !term || [song.title, ...song.artists, song.album].join(' ').toLowerCase().includes(term))
+})
+watch(() => source.value?.id || selected.value?.id, () => { filter.value = '' })
+function clock(value: number | null) {
+  if (!value) return '—'
+  const seconds = Math.round(value)
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+}
+const total = computed(() => {
+  if (tracks.value.some(t => !t.duration)) return ''
+  const mins = Math.round(tracks.value.reduce((sum, t) => sum + (t.duration || 0), 0) / 60)
+  return mins ? ' · ' + (mins >= 60 ? Math.floor(mins / 60) + ' h ' : '') + mins % 60 + ' min' : ''
+})
+function shuffle() {
+  void c.run(async () => {
+    const p = await live()
+    if (!p?.songs.length) return
+    const order = p.songs.slice()
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const item = order[i]!
+      order[i] = order[j]!
+      order[j] = item
+    }
+    c.host.play(order, 0)
+  })
+}
 function play(items: YouTubeSong[], index = 0) {
   if (!props.list || source.value) { c.host.play(items, index); return }
   void c.run(async () => {
@@ -258,7 +290,7 @@ function savePrivate(remove = false) {
     <button class="of-link" @click="back"><ArrowLeft :size="17"/> {{ source && !list && !props.source && !(permissions && linked) ? 'Mis playlists' : 'Volver' }}</button>
     <template v-if="source">
       <div class="of-share-heading">
-        <PlaylistArt :id="source.id"/>
+        <CatalogCover :id="source.id" :video="tracks[0]?.videoId" :artwork="tracks[0]?.artwork"/>
         <div class="of-grow">
           <span class="of-kicker">{{ editing ? 'Biblioteca privada' : permissions ? linked ? 'Editar permisos' : 'Compartir playlist' : audience(linked) }}</span>
           <h2>{{ source.name }}</h2>
@@ -316,16 +348,16 @@ function savePrivate(remove = false) {
       </template>
     </template>
     <template v-else-if="selected">
-      <div class="of-share-heading">
-        <PlaylistArt :id="selected.id"/>
+      <div class="of-share-heading of-album-head">
+        <CatalogCover :id="selected.id" :video="tracks[0]?.videoId" :artwork="tracks[0]?.artwork"/>
         <div class="of-grow">
           <span class="of-kicker">{{ self ? audience(selected) : 'Playlist compartida' }}</span>
           <h2>{{ selected.name }}</h2>
-          <p class="of-hint">{{ selected.count }} {{ selected.count === 1 ? 'canción' : 'canciones' }} · Actualización automática</p>
+          <p class="of-hint">{{ selected.count }} {{ selected.count === 1 ? 'canción' : 'canciones' }}{{ total }} · Actualización automática</p>
         </div>
-      </div>
       <div class="of-actions">
         <button class="of-primary" @click="play(tracks)"><Play :size="16" fill="currentColor"/> Reproducir</button>
+        <button v-if="tracks.length > 1" class="of-chip" :disabled="s.busy" @click="shuffle"><Shuffle :size="17"/> Aleatorio</button>
         <button v-if="self" class="of-chip" @click="manage(selected)"><Pencil :size="16"/> Permisos</button>
         <button v-if="selected.canFollow || selected.following" class="of-chip" @click="subscribe(selected)"><Bookmark :size="16"/>{{ selected.following ? 'Dejar de seguir' : 'Seguir playlist' }}</button>
         <button v-if="selected.canCopy && !self" class="of-chip" @click="confirm = 'copy'"><Copy :size="16"/> Guardar copia</button>
@@ -333,6 +365,7 @@ function savePrivate(remove = false) {
         <ShareLink :client="c" kind="playlist" :item="selected" compact/>
         <button v-if="!self" class="of-icon" aria-label="Denunciar playlist" @click="emit('report',selected)"><Flag :size="18"/></button>
         <button v-else class="of-link of-danger" @click="confirm = 'remove'">Retirar</button>
+      </div>
       </div>
     </template>
     <section v-else-if="list && lastFailure" class="of-empty">
@@ -352,9 +385,23 @@ function savePrivate(remove = false) {
       <ListMusic :size="19"/><span class="of-grow">{{ showTracks ? 'Ocultar canciones' : 'Revisar canciones' }}</span><ChevronDown :size="17"/>
     </button>
     <div v-if="(selected || source) && !editing && (!source || !permissions || showTracks || offline)">
-      <button v-for="(t, i) in tracks" :key="t.videoId" class="of-row of-track" @click="play(tracks, i)">
-        <span class="of-number">{{ i + 1 }}</span><span class="of-grow"><strong>{{ t.title }}</strong><small>{{ t.artists.join(', ') }}</small></span><Play :size="17"/>
+      <div v-if="selected && !source" class="of-track-tools">
+        <label class="of-filter"><Search :size="17"/><input v-model="filter" type="search" aria-label="Buscar en esta colección" placeholder="Buscar en esta colección"></label>
+        <small>{{ rows.length }} {{ rows.length === 1 ? 'canción' : 'canciones' }}</small>
+      </div>
+      <div class="of-track-grid of-track-labels" aria-hidden="true">
+        <span>#</span><span>Título</span><span>Duración</span><span>Artista</span><span>Álbum</span>
+      </div>
+      <button v-for="{ song: t, index: i } in rows" :key="t.videoId" class="of-row of-track of-track-grid" @click="play(tracks, i)">
+        <span class="of-number">{{ i + 1 }}</span>
+        <span class="of-track-title">
+          <CatalogCover :id="t.videoId" :video="t.videoId" :artwork="t.artwork"/>
+          <span class="of-grow"><strong>{{ t.title }}</strong><small>{{ t.artists.join(', ') }}</small></span>
+        </span>
+        <span>{{ clock(t.duration) }}</span><span class="of-artist">{{ t.artists.join(', ') || '—' }}</span><span class="of-album">{{ t.album || '—' }}</span>
+        <Play :size="16"/>
       </button>
+      <p v-if="filter && !rows.length" class="of-hint">No hay coincidencias en esta playlist.</p>
     </div>
     <template v-else-if="!list && !source">
       <h2>Tu música</h2>
@@ -369,13 +416,13 @@ function savePrivate(remove = false) {
       <template v-if="tab === 'lists'">
         <template v-if="subscriptions.length && !offline">
           <h3>Playlists que sigues</h3>
-          <button v-for="p in subscriptions" :key="p.id" class="of-row" @click="emit('open', p.id)"><Bookmark :size="19"/><span class="of-grow">{{ p.name }}</span><small>{{ p.count }} canciones</small></button>
+          <button v-for="p in subscriptions" :key="p.id" class="of-row" @click="emit('open', p.id)"><CatalogCover :id="p.id" :video="p.firstVideo"/><span class="of-grow">{{ p.name }}</span><small>{{ p.count }} canciones</small></button>
         </template>
         <h3 v-if="s.me && !s.otherLibrary">En este dispositivo</h3>
         <p v-if="s.me && !s.otherLibrary && !offline" class="of-hint">Elige una playlist para compartirla o cambiar quién puede abrirla.</p>
         <div v-for="p in s.local.playlists" :key="p.id" class="of-list-entry">
           <button class="of-row" @click="configure(p, true)">
-            <PlaylistArt :id="p.id"/><span class="of-grow"><strong>{{ p.name }}</strong><small>{{ p.trackIds.length }} {{ p.trackIds.length === 1 ? 'canción' : 'canciones' }} · {{ audience(publication(p.id)) }}</small></span>
+            <CatalogCover :id="p.id" :video="p.trackIds[0]?.slice(8)"/><span class="of-grow"><strong>{{ p.name }}</strong><small>{{ p.trackIds.length }} {{ p.trackIds.length === 1 ? 'canción' : 'canciones' }} · {{ audience(publication(p.id)) }}</small></span>
             <span v-if="!offline && !publication(p.id)" class="of-list-invite"><Share2 :size="16"/> Compartir</span>
             <ChevronRight v-else :size="17"/>
           </button>

@@ -5,6 +5,13 @@ import type { MediaRef, Mood } from '../shared/policy'
 import type { SocialController } from './controller'
 import { dataUrl, fetchFrames, type Frames } from './media'
 const props = defineProps<{ client: SocialController, owner: string, name: string, media?: MediaRef, banner?: boolean, mood?: Mood, preview?: Frames }>()
+const emit = defineEmits<{ poster: [image: HTMLImageElement] }>()
+let sampled = ''
+function loaded(e: Event) {
+  if (!props.banner || !file.value || sampled === file.value.id) return
+  sampled = file.value.id
+  emit('poster', e.target as HTMLImageElement)
+}
 const file = ref<Frames>()
 const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const lowData = () => (navigator as Navigator & { connection?: {saveData?: boolean} }).connection?.saveData === true
@@ -50,7 +57,7 @@ onBeforeUnmount(() => { request++; clearInterval(timer); motion.removeEventListe
 <template>
   <div class="of-portrait" :class="[banner ? 'of-art' : 'of-avatar', generated && 'of-' + (mood?.effect || 'still'), { 'of-paused': !playing || !client.state.foreground }]"
     :style="{ '--of-color': color, '--of-intensity': (mood?.intensity ?? 65) / 100, '--of-speed': 5 / (mood?.speed || 1) + 's' }">
-    <img v-if="image" :src="dataUrl(image)" alt="" draggable="false">
+    <img v-if="image" :src="dataUrl(image)" @load="loaded" alt="" draggable="false">
     <template v-if="banner">
       <div v-if="generated" class="of-art-light"></div>
       <svg v-if="generated" class="of-orbits" aria-hidden="true" viewBox="0 0 800 250" preserveAspectRatio="xMidYMid slice">

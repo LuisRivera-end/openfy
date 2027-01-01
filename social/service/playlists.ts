@@ -6,7 +6,9 @@ import { itemsOf, releaseTracks, resolveTracks, storeTracks, video } from './tra
 import { status } from './activity'
 
 export function summary(p: SharedList | ListMetadata, owner: Account, viewer?: Account): PublicationSummary {
-  return { id: p.id, name: p.name, owner: owner.id, version: p.version, count: 'count' in p ? p.count : itemsOf(p).length,
+  const first = 'count' in p ? undefined : itemsOf(p)[0]
+  const firstVideo = 'count' in p ? p.firstVideo : first && video(first)
+  return { firstVideo, id: p.id, name: p.name, owner: owner.id, version: p.version, count: 'count' in p ? p.count : itemsOf(p).length,
     ...(viewer?.id === owner.id && { source: p.source, fingerprint: p.fingerprint, rule: p.rule, compact: true }),
     following: viewer?.subscriptions.includes(p.id) ?? false, canCopy: canCopy(owner, viewer?.id, p.rule),
     canFollow: !!viewer && viewer.id !== p.owner && p.rule.follow }

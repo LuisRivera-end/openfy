@@ -1,4 +1,4 @@
-/* The host supplies the active Openfy palette. Profile colors are confined to the portrait. */
+/* The host supplies the active Openfy palette. Profile colours are scoped to the open profile. */
 .of-social {
   color:var(--text,#f4f4f5); --of-muted:var(--text-muted,#a1a1aa); --of-pad:clamp(14px,3vw,36px);
   --of-ink:var(--on-accent,#07160b); --of-hair:var(--line,#ffffff15); --of-bg:var(--bg,#09090b);
