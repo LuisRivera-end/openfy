@@ -4,7 +4,7 @@
 
 ## Acceso al piloto
 
-En **Amigos** se puede explorar o iniciar sesión sin introducir una dirección. El reproductor funciona sin cuenta. La web abre la interfaz en `/friends`. Para que dos personas puedan encontrarse y para aplicar permisos, las cuentas comparten una API que puede responder aunque el equipo del propietario esté apagado.
+En **Amigos** se puede explorar o iniciar sesión sin introducir una dirección. El reproductor funciona sin cuenta. La web abre la interfaz en `/friends`. En [Windows](../platforms/windows/windows-native.md) el acceso bajo Ajustes reutiliza la misma sesión y la caché de imágenes para abrir el perfil, editarlo o gestionar la cuenta. Para que dos personas puedan encontrarse y para aplicar permisos, las cuentas comparten una API que puede responder aunque el equipo del propietario esté apagado.
 
 La dirección predeterminada es `https://openfy-social.openfy.workers.dev`. El valor que configura el operador tiene prioridad. Si falta, se respeta el origen de una instalación anterior y, en una instalación nueva, se usa el oficial. Nunca se toma la dirección de un enlace recibido ni se entrega una sesión a otro origen. Sin sesión guardada, el arranque del reproductor no solicita la configuración remota. La consulta empieza al usar las funciones en línea.
 

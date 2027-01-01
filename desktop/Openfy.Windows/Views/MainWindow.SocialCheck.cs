@@ -1,3 +1,8 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
 
 namespace Openfy.Windows.Views;
@@ -7,7 +12,9 @@ public sealed partial class MainWindow
     internal async Task<object> CheckFriendsAsync()
     {
         if (socialEntry == null || !socialEntry.IsLoaded) throw new IOException("Falta el acceso a Amigos.");
-        OpenFriends();
+        if (profileButton?.IsLoaded != true || sidebarIdentity != null)
+            throw new IOException("Falta el acceso local al perfil.");
+        new ButtonAutomationPeer(profileButton).Invoke();
         async Task WaitFor(string expression, string failure)
         {
             for (int attempt = 0; attempt < 140; attempt++) {
@@ -103,6 +110,48 @@ public sealed partial class MainWindow
         await WaitFor("window.keyReady && document.querySelector('.of-native .of-title')", "No se conservó la sesión local.");
         if (account) await WaitFor("document.body.innerText.includes('Tu actividad está oculta')", "La sesión privada terminó al ocultar el panel.");
         CloseFriends();
-        return new { passed = true, account, reopened = true, protectedStorage = true, reader };
+        if (account) {
+            await WaitFor("!document.querySelector('.of-social')", "No se cerró Amigos.");
+            if (sidebarIdentity == null || !AutomationProperties.GetName(profileButton).Contains("@" + sidebarIdentity.Handle))
+                throw new IOException("Falta la identidad en la barra lateral.");
+            static Button? FindAction(DependencyObject parent, string id) {
+                if (parent is Button b && AutomationProperties.GetAutomationId(b) == id) return b;
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                    if (FindAction(VisualTreeHelper.GetChild(parent, i), id) is { } found) return found;
+                return null;
+            }
+            foreach (var (target, expected) in new[] {
+                ("mine", "button('Editar perfil')"), ("edit", "document.querySelector('.of-edit-banner')"),
+                ("privacy", "button('Guardar privacidad')"), ("account", "button('Cerrar sesión')")
+            }) {
+                if (target == "mine" && args.Contains("--social-capture")) {
+                    await Task.Delay(500);
+                    if (await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "profile-shortcut.png")) == null)
+                        throw new IOException("No se pudo capturar el acceso al perfil.");
+                }
+                new ButtonAutomationPeer(profileButton).Invoke();
+                await Task.Delay(450);
+                if (profileCard?.Content is not FrameworkElement { IsLoaded: true } card || socialOpen ||
+                    FindAction(card, "profile." + target) is not { } action)
+                    throw new IOException("No se encontró la acción del perfil: " + target);
+                if (target == "mine" && args.Contains("--social-capture")) {
+                    await Task.Delay(550);
+                    if (await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "profile-card.png")) == null)
+                        throw new IOException("No se pudo capturar la tarjeta de perfil.");
+                }
+                new ButtonAutomationPeer(action).Invoke();
+                await WaitFor(expected, "Destino del perfil incorrecto: " + target);
+                if (target == "account") {
+                    await socialCore.ExecuteScriptAsync("button('Cerrar sesión').click()");
+                    await WaitFor("button('Iniciar sesión')", "No se volvió al acceso sin cuenta.");
+                    if (sidebarIdentity != null || profilePhoto != null || profileCover != null || model.SocialSigned)
+                        throw new IOException("El acceso lateral conservó datos tras cerrar sesión.");
+                }
+                CloseFriends();
+                await WaitFor("!document.querySelector('.of-social')", "No se cerró el destino del perfil.");
+                for (int i = 0; profileCard != null && i < 30; i++) await Task.Delay(50);
+            }
+        }
+        return new { passed = true, account, reopened = true, protectedStorage = true, reader, sidebar = account };
     }
 }

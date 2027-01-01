@@ -17,7 +17,7 @@ import NearPanel from './NearPanel.vue'
 import ModerationPanel from './ModerationPanel.vue'
 import CollectionPanel from './CollectionPanel.vue'
 import './social.css'
-const props = defineProps<{ client: SocialController, source?: string, target?: SocialTarget }>()
+const props = defineProps<{ client: SocialController, source?: string, target?: SocialTarget, shortcut?: 'mine'|'edit'|'privacy'|'account' }>()
 const c = props.client, s = c.state
 type View = 'friends'|'search'|'mine'|'profile'|'collection'|'playlist'|'edit'|'privacy'|'account'|'backup'|'near'|'auth'|'moderation'
 type Group = 'friends'|'incoming'|'followers'|'following'
@@ -205,10 +205,12 @@ watch(() => s.frame, frame => {
 })
 onMounted(async () => {
   s.active = true
-  s.showFriends = true
+  s.showFriends = !props.shortcut
+  if (me.value && props.shortcut) go(props.shortcut, false)
   await c.init()
   if (!s.active) return
   if (me.value) {
+    if (props.shortcut && view.value === 'friends') go(props.shortcut, false)
     await c.resume()
     if (props.source) { go('collection'); source.value = props.source }
   }

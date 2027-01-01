@@ -986,32 +986,15 @@ public sealed partial class MainWindow
         collection.Children.Add(playlists);
         var collections = new ScrollViewer { Content = collection, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }; Grid.SetRow(collections, 2); grid.Children.Add(collections);
         // Ajustes is a navigation destination like the others: same box, same hover, same selected state.
-        var footer = new StackPanel { Padding = new(12, 10, 12, 18), Spacing = 8 }; var settings = NavButton("settings", I18n.T("nav.settings"), () => _ = model.RunAsync(SettingsAsync)); navButtons["settings"] = settings; footer.Children.Add(settings);
-        var status = Ui.Muted(model.Status, 10); status.Foreground = frameMuted; status.MaxLines = 2; var dot = new Border { Width = 5, Height = 5, CornerRadius = new(3), Background = Ui.Brush(Ui.P.StatusOffline), VerticalAlignment = VerticalAlignment.Center }; var connection = Ui.Row(dot, status); connection.Margin = new(16, 0, 0, 0); footer.Children.Add(connection);
-        void PaintConnectionDot(bool tinted)
-        {
-            var palette = Ui.IsClay ? ClayVisuals.EffectivePalette(tinted) : Ui.P;
-            dot.Background = Ui.Brush(model.Host.Connected && model.InternetAvailable ? palette.Accent : palette.StatusOffline);
-        }
-        void UpdateConnection()
-        {
-            status.Text = !model.Host.Connected ? model.Status
-                : I18n.T(model.InternetAvailable ? "connection.pcConnected" : "lyrics.offlineTag");
-            PaintConnectionDot(AlbumSurfacePage || ArtistSurfacePage);
-            ToolTipService.SetToolTip(connection, model.Status);
-        }
-        UpdateConnection();
-        System.ComponentModel.PropertyChangedEventHandler connectionChanged = (_, args) => {
-            if (args.PropertyName is nameof(model.Status) or nameof(model.Library) or nameof(model.InternetAvailable)) UpdateConnection();
-        };
-        model.PropertyChanged += connectionChanged; Ui.OnRelease(connection, () => model.PropertyChanged -= connectionChanged);
+        var footer = new StackPanel { Padding = new(12, 6, 12, 12), Spacing = 4 }; var settings = NavButton("settings", I18n.T("nav.settings"), () => _ = model.RunAsync(SettingsAsync)); navButtons["settings"] = settings; footer.Children.Add(settings);
+        footer.Children.Add(ProfileShortcut());
         var footerBorder = new Border { Child = footer, BorderBrush = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D)), BorderThickness = new(0, 1, 0, 0) }; Grid.SetRow(footerBorder, 3); grid.Children.Add(footerBorder);
         if (Ui.IsClay)
         {
             updateClayNavigationTint = tinted => {
                 var p = ClayVisuals.EffectivePalette(tinted);
                 brandDot.Foreground = Ui.Brush(p.Accent);
-                PaintConnectionDot(tinted);
+                paintProfileShortcut?.Invoke();
                 var lineBrush = Ui.Brush(tinted ? p.Line : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0D));
                 navBorder.BorderBrush = lineBrush;
                 footerBorder.BorderBrush = lineBrush;

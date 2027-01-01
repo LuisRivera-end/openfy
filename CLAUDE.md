@@ -24,6 +24,8 @@ Spanish is the source language for UI strings, error messages and everything in 
 
 In `scripts/configure-social.mjs`, `--check` and `--write` run offline. Only `--verify` calls a configured instance. Run `scripts/test-social-d1.mjs <miniflare> --browser` with Node to exercise the local Worker and simulated identity providers. Also run with `--firebase-google --browser` for the pilot's managed flow (`GOOGLE_AUTH_MODE = "firebase"`). Keep the public support email separate from the verified moderator UID. Keep local tests off the public service.
 
+On Windows, run `--social-check --social-test-port 4188` with isolated directories and the local test service to check the sidebar profile actions and sign-out. Add `--social-capture` to save both views in the test state directory. Choose a free backend `--port` when the installed app is running.
+
 After building the web app, run `node scripts/preview-social.mjs --test --check` to verify access and a playlist rename across two temporary libraries. Drop `--check` for an interactive preview with two fictitious accounts.
 
 Share the event protocol in `social/client/live.ts`, `social/service/live.ts` and the `events` fixture. Keep the SQLite migration and LIVE binding. Run `node scripts/test-social-d1.mjs <miniflare> --firebase-google --events --playlists` and `--events --day --media --hours=1` locally. Add `--previous-client` to check older apps against the current service and `--extended` to measure app returns, library changes and photos. Keep the session in the `text/plain` body to avoid preflights and never log bodies. Apply `schema.sql` before deploying a Worker that reads `social_usage`. Do not add HTTP polling as fallback or send credentials in URLs or cross-tab messages.

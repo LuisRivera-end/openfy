@@ -1,6 +1,6 @@
 # Openfy nativo para Windows 11
 
-> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Arquitectura, desarrollo y uso | **Estado:** Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, Motion UI, editor social y playlists por versión | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/Motion/`, `scripts/*-desktop.ps1`
+> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Arquitectura, desarrollo y uso | **Estado:** Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, Motion UI, perfil lateral y playlists por versión | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/Motion/`, `scripts/*-desktop.ps1`
 
 El canal de GitHub procede de `package.json` por medio de `Directory.Build.props` y `ReleaseInfo`. La etapa visible procede de `OpenfyStage`. El feed local admite la actualización estable desde 0.19.5. Las solicitudes antiguas identifican el paquete por versión y compilación. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -9,6 +9,10 @@ La aplicación de `desktop/Openfy.slnx` usa .NET 10, WinUI 3, MVVM, NAudio/WASAP
 La interfaz comparte con la web la paleta, tipografía, navegación, portadas, héroes y proporciones del reproductor. Inicio, biblioteca por canciones/álbumes/artistas y Ajustes son páginas nativas; sidebar, reproductor y paneles usan acrílico con respaldo sólido. Consulta [criterios de fidelidad y revisión visual](native-design-parity.md).
 
 WebView2 recibe la posición en segundos, incluidos los saltos manuales. El canal de eventos compartido desactiva Discord cuando pierde autorización y cierra la conexión si la ventana y la reproducción están inactivas. Consulta [Eventos y presencia](../../system/social.md#eventos-y-presencia).
+
+Debajo de **Ajustes**, la barra lateral de Windows muestra la foto, el nombre y el identificador de la cuenta. Al pulsar se despliega la tarjeta de **Mi perfil** sobre el acceso. Se puede cerrar con Escape o al pulsar fuera. **Editar perfil**, **Ver mi perfil**, **Privacidad** y **Cuenta y dispositivos** abren las vistas de Amigos y al cerrarlas el foco vuelve al acceso. Sin cuenta aparece **Iniciar sesión**, que abre la bienvenida de Amigos. El punto indica la conexión de esta ventana y no cambia la visibilidad de la actividad.
+
+`Views/MainWindow.Profile.cs` dibuja la tarjeta en WinUI y `social/native/windows-profile.ts` le entrega únicamente datos de presentación de la cuenta propia. La foto y la portada usan la caché de Amigos. Se solicita la portada al desplegar la tarjeta, se presenta su primer fotograma y la animación queda en el perfil completo. Al cerrar sesión se descartan las imágenes de la barra. La prueba `--social-check --social-test-port 4188` con directorios de prueba verifica los cuatro accesos y la salida de la cuenta. Añadir `--social-capture` guarda `profile-shortcut.png` y `profile-card.png` en ese directorio de estado.
 
 El instalador registra el esquema `openfy-social://` para el usuario actual. `SocialActivation` solo admite perfiles y playlists con identificadores válidos y entrega la referencia a la instancia del mismo usuario. El cliente de desarrollo permite pegarla en Amigos. Conectar cerca usa `Services/SocialBluetooth.cs` si el adaptador admite los dos roles BLE. El permiso de cámara para escanear un QR se limita al origen de la vista, sin persistirlo. La integración de Discord caduca si la cuenta deja de renovar su autorización. Para probar en un entorno aislado, consulta [Verificación de Amigos](../../system/social.md#desarrollo-y-verificación).
 

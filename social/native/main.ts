@@ -5,6 +5,7 @@ import type { Host, Playback } from '../client/host'
 import { catalog, record, type Catalog } from '../shared/catalog'
 import { randomId } from '../shared/vault'
 import { parseReference } from '../shared/links'
+import { windowsProfile } from './windows-profile'
 import { useInstallationKey } from '../client/storage'
 
 type Sender = { postMessage: (message: string) => void }
@@ -55,6 +56,8 @@ const host: Host = {
   ...(platform === 'Windows' ? {} : { scan() { send('scan') } }),
 }
 const client = new SocialController(host, import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN || '')
+const card = platform === 'Windows' ? windowsProfile(client, send) : undefined
+const shortcut = ref<'mine' | 'edit' | 'privacy' | 'account'>()
 let started = false
 let active = false
 let foreground = true
@@ -73,7 +76,10 @@ function receive(input: unknown) {
       else call.accept(m.data)
       break
     }
+    case 'card': if (card) card.value = m.expanded === true; break
     case 'visibility': {
+      shortcut.value = card && (m.shortcut === 'mine' || m.shortcut === 'edit' || m.shortcut === 'privacy' || m.shortcut === 'account')
+        ? m.shortcut : undefined
       active = m.visible === true
       const before = foreground, opened = active
       foreground = m.foreground !== false
@@ -106,7 +112,7 @@ shell.chrome?.webview?.addEventListener('message', event => receive(event.data))
 createApp({ setup: () => () => {
   if (!visible.value) return null
   const target = parseReference(source.value)
-  return h(SocialPanel, { key: source.value, client, target, source: target ? undefined : source.value })
+  return h(SocialPanel, { key: source.value, client, target, shortcut: shortcut.value, source: target ? undefined : source.value })
 } }).mount('#social')
 if (android) {
   window.addEventListener('message', e => {

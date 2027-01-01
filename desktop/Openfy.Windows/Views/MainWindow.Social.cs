@@ -44,9 +44,11 @@ public sealed partial class MainWindow
         if (SocialContract.Link(link)) OpenFriends(link);
     }
 
-    private void OpenFriends(string source = "")
+    private void OpenFriends(string source = "", string? shortcut = null)
     {
         if (released) return;
+        profileCard?.Hide();
+        profileShortcut = shortcut;
         socialSource = source;
         socialOpen = true;
         if (socialLayer != null && socialBrowser == null) ReleaseSocial();
@@ -59,8 +61,10 @@ public sealed partial class MainWindow
     {
         socialOpen = false;
         socialSource = "";
+        bool fromShortcut = profileShortcut != null;
+        profileShortcut = null;
         UpdateSocialVisibility();
-        socialEntry?.Focus(FocusState.Programmatic);
+        (fromShortcut ? profileButton : socialEntry)?.Focus(FocusState.Programmatic);
     }
 
     private async Task PrepareSocialAsync()
@@ -156,7 +160,7 @@ public sealed partial class MainWindow
         layer.Children.Clear();
         var retry = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         retry.Children.Add(Ui.Text("No se pudo abrir Amigos.", 18, true));
-        retry.Children.Add(Ui.Button("Reintentar", () => OpenFriends(socialSource)));
+        retry.Children.Add(Ui.Button("Reintentar", () => OpenFriends(socialSource, profileShortcut)));
         retry.Children.Add(Ui.Button("Cerrar", CloseFriends));
         layer.Children.Add(retry);
         SetSocialSummary([]);
@@ -180,7 +184,7 @@ public sealed partial class MainWindow
         if (socialBrowser != null) socialBrowser.IsTabStop = socialOpen;
         PostSocial(new {
             v = 1, action = "visibility", visible = socialOpen, foreground = model.MainWindowVisible,
-            source = socialSource, light = root.ActualTheme == ElementTheme.Light, process = SocialProcess,
+            source = socialSource, shortcut = profileShortcut, light = root.ActualTheme == ElementTheme.Light, process = SocialProcess,
             palette = new Dictionary<string, string> {
                 ["bg"] = Ui.P.Bg, ["text"] = Ui.P.Text, ["surface"] = Ui.P.Surface, ["raised"] = Ui.P.Raised,
                 ["accent"] = Ui.P.Accent, ["text-muted"] = Ui.P.TextMuted, ["on-accent"] = Ui.P.OnAccent
@@ -258,7 +262,7 @@ public sealed partial class MainWindow
             var m = JsonSerializer.Deserialize<JsonElement>(raw);
             if (m.GetProperty("v").GetInt32() != 1) return;
             var action = m.GetProperty("action").GetString();
-            if (!socialOpen && action is not ("status" or "ready" or "catalog")) return;
+            if (!socialOpen && action is not ("status" or "ready" or "catalog" or "identity" or "portrait")) return;
             if (action is "catalog" or "save" or "export")
             {
                 id = m.GetProperty("id").GetString();
@@ -279,10 +283,18 @@ public sealed partial class MainWindow
                 case "near":
                     SetSocialRadio(m.GetProperty("token").GetString());
                     break;
+                case "identity":
+                    SetProfileIdentity(m.Deserialize<SidebarIdentity>(Contracts.Json));
+                    break;
+                case "portrait":
+                    await ReceivePortraitAsync(m);
+                    break;
                 case "status":
                     var signed = m.GetProperty("signed").GetBoolean();
                     model.ApplySocialStatus(signed, m.GetProperty("private").GetBoolean(), m.GetProperty("enabled").GetBoolean(),
                         m.GetProperty("expires").GetInt64(), m.GetProperty("epoch").GetInt64());
+                    if (!signed) SetProfileIdentity(null);
+                    paintProfileShortcut?.Invoke();
                     if (signed && !File.Exists(MainViewModel.SocialFlag)) File.WriteAllText(MainViewModel.SocialFlag, "1");
                     if (!signed && File.Exists(MainViewModel.SocialFlag)) File.Delete(MainViewModel.SocialFlag);
                     SetSocialSummary(signed ? m.GetProperty("summary").EnumerateArray().Take(4)
@@ -329,6 +341,7 @@ public sealed partial class MainWindow
         StopSocialRadio();
         if (socialCore != null) socialCore.PermissionRequested -= SocialPermission;
         socialReady = false;
+        SetProfileIdentity(null);
         socialEvent++;
         socialLastPlayback = null;
         if (socialCore != null && socialReceiver != null) socialCore.WebMessageReceived -= socialReceiver;
