@@ -16,8 +16,8 @@ const informative = process.argv.includes('--informativo')
 const FACTOR = 1.5
 const FLOOR = 250
 const FIRST_USE = 1_000
-// With fewer blocks the 90th percentile is just the worst one.
-const ENOUGH = 10
+// With ten blocks or fewer the 90th percentile is just the worst one.
+const ENOUGH = 11
 // The last part of a label is what was being done. Anything else puts new content on screen.
 const TWINS = { scroll: ['scroll'], resize: ['resize'], theme: ['theme'], fullscreen: ['over-app', 'fullscreen'] }
 const failures = []
