@@ -124,7 +124,9 @@ final class ShellActions {
 
     private(set) lazy var goBack: () -> Bool = { [weak self] in
         MainActor.assumeIsolated {
-            guard let navigation = self?.navigation, navigation.canGoBack else { return false }
+            guard let navigation = self?.navigation else { return false }
+            if navigation.expanded { navigation.expanded = false; return true }
+            guard navigation.canGoBack else { return false }
             navigation.back()
             return true
         }
@@ -132,7 +134,7 @@ final class ShellActions {
 
     private(set) lazy var goForward: () -> Bool = { [weak self] in
         MainActor.assumeIsolated {
-            guard let navigation = self?.navigation, navigation.canGoForward else { return false }
+            guard let navigation = self?.navigation, !navigation.expanded, navigation.canGoForward else { return false }
             navigation.forward()
             return true
         }

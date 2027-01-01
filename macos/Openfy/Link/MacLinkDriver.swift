@@ -188,7 +188,10 @@ import SwiftUI
                     DispatchQueue.main.async { [weak self] in self?.updateStream(id, epoch: epoch) }
                 }
                 let routes = SyncRoutes(store: store, pairing: pairing, files: .init(inbox: inbox), events: events,
-                    update: { [weak self] in await self?.refresh(epoch) },
+                    update: { [weak self] in
+                        // Its own task: the request that asks for it may already be cancelled.
+                        await Task { await self?.refresh(epoch) }.value
+                    },
                     connected: { [weak self] in await self?.connect($0, epoch: epoch, events: events) },
                     received: { [weak self] in await self?.receive($0, message: $1, snapshot: $2) },
                     disconnected: { [weak self] in await self?.disconnect($0) })
@@ -326,7 +329,8 @@ import SwiftUI
         guard run == epoch else { return }
         let key = UUID()
         refreshID = key
-        let devices = await store.devices()
+        // Without an answer nothing changes: taking it for an empty list would unlink every device.
+        guard let devices = try? await store.devices() else { return }
         guard run == epoch, key == refreshID else { return }
         let ids = Set(devices.map(\.id))
         for id in Array(peers.keys) where !ids.contains(id) {
@@ -688,16 +692,28 @@ import SwiftUI
 
     private func sendLyrics() {
         lyricsWork?.cancel()
-        guard active, case .loaded(let words) = services.lyrics.state,
-              let track = services.playback.current,
-              let id = try? MacRemotePlayback.track(track, records: services.library.songsById).id,
-              peers.values.contains(where: { $0.value.canControl && $0.sentLyrics != id }) else { return }
+        // A failed search is told too, or the phone would keep searching. A later success replaces it.
+        let words: LyricsResult
+        let failed: Bool
+        switch services.lyrics.state {
+        case .loaded(let result):
+            words = result
+            failed = false
+        case .failed:
+            words = LyricsResult(status: .error)
+            failed = true
+        case .idle, .loading: return
+        }
+        guard active, let track = services.playback.current,
+              let id = try? MacRemotePlayback.track(track, records: services.library.songsById).id else { return }
+        let sent = failed ? id + "!" : id
+        guard peers.values.contains(where: { $0.value.canControl && $0.sentLyrics != sent }) else { return }
         lyricsWork = Task { [weak self] in
             guard let message = await MacRemotePlayback.lyrics(words, id: id), !Task.isCancelled,
                   let self, self.services.playback.current?.songId == track.songId else { return }
-            for peer in self.peers.values where peer.value.canControl && peer.sentLyrics != id {
+            for peer in self.peers.values where peer.value.canControl && peer.sentLyrics != sent {
                 peer.channel?.enqueue(message)
-                peer.sentLyrics = id
+                peer.sentLyrics = sent
             }
         }
     }

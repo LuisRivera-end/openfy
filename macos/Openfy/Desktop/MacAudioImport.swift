@@ -73,18 +73,27 @@ enum MacAudioImport {
 
     @MainActor static func importFiles(_ urls: [URL], library: LibraryRepository) async -> ImportSummary {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let staged = await Task.detached(priority: .utility) {
-            do {
-                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
-                                                        attributes: [.posixPermissions: 0o700])
-            } catch { return [URL?](repeating: nil, count: urls.count) }
-            return urls.map { try? stage($0, in: root) }
-        }.value
-        let files = staged.compactMap { $0 }
         var summary = ImportSummary()
-        if !files.isEmpty { summary = await library.importFiles(files) }
-        for (url, file) in zip(urls, staged) where file == nil { summary.failed.append(url.lastPathComponent) }
-        await Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: root) }.value
+        // In groups: staging a whole collection first would need twice its size on disk.
+        for start in stride(from: 0, to: urls.count, by: 20) {
+            let group = Array(urls[start..<min(start + 20, urls.count)])
+            let staged = await Task.detached(priority: .utility) {
+                do {
+                    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+                                                            attributes: [.posixPermissions: 0o700])
+                } catch { return [URL?](repeating: nil, count: group.count) }
+                return group.map { try? stage($0, in: root) }
+            }.value
+            let files = staged.compactMap { $0 }
+            if !files.isEmpty {
+                let part = await library.importFiles(files)
+                summary.imported += part.imported
+                summary.duplicates += part.duplicates
+                summary.failed += part.failed
+            }
+            for (url, file) in zip(group, staged) where file == nil { summary.failed.append(url.lastPathComponent) }
+            await Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: root) }.value
+        }
         return summary
     }
 }

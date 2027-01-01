@@ -72,6 +72,8 @@ enum DevicePickerLogic {
                 key = "La cola cambió en el otro equipo. Inténtalo de nuevo."
             case .fileOnOtherDevice:
                 key = "Ese archivo local solo está en el otro equipo."
+            case .noSpace:
+                key = "errors.linkNoSpace"
             case .invalid, .limit:
                 key = "No se pudo completar el cambio de equipo."
             }

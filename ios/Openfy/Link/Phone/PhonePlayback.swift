@@ -49,6 +49,7 @@ enum PhonePlayback {
     }
 
     static func lines(_ result: LyricsResult) async -> [LinkLyric] {
+        guard result.status != .error else { return [] }
         if result.lines.isEmpty {
             return result.plainText.split(separator: "\n").map { LinkLyric(startMs: 0, text: String($0)) }
         }

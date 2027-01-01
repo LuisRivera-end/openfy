@@ -12,8 +12,10 @@ enum DesktopText {
         alert.messageText = localized(key)
         alert.informativeText = detail
         alert.addButton(withTitle: localized("Aceptar"))
-        if let window = NSApp.keyWindow { alert.beginSheetModal(for: window) }
-        else { alert.runModal() }
+        let window = NSApp.keyWindow ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil }
+        if let window { alert.beginSheetModal(for: window); return }
+        // Never inside the caller's task: nothing else on the main actor would run until it is answered.
+        RunLoop.main.perform { MainActor.assumeIsolated { _ = alert.runModal() } }
     }
 }
 

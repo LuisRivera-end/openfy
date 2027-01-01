@@ -40,6 +40,30 @@ struct SongRowWindow<Row: View>: View {
     }
 }
 
+/// The same for any list of equal rows. Here each view belongs to its item, so a row may keep state.
+struct FixedRowWindow<Item, ID: Hashable, Row: View>: View {
+    let items: [Item]
+    let id: KeyPath<Item, ID>
+    let rowHeight: CGFloat
+    @ViewBuilder let content: (Int, Item) -> Row
+    @State private var window = 0..<SongRowRange.initial
+
+    private struct Entry { let row: Int; let id: ID }
+
+    var body: some View {
+        let count = items.count
+        let height = rowHeight
+        SongRowStack(rowHeight: height, total: count) {
+            ForEach(SongRowRange.fitted(window, count: count).map { Entry(row: $0, id: items[$0][keyPath: id]) }, id: \.id) { entry in
+                content(entry.row, items[entry.row]).layoutValue(key: SongRowIndex.self, value: entry.row)
+            }
+        }
+        .onGeometryChange(for: Range<Int>.self) { proxy in
+            SongRowRange.visible(in: proxy.bounds(of: .scrollView), count: count, rowHeight: height)
+        } action: { window = $0 }
+    }
+}
+
 /// Rows that are still to come, in one drawing: as views they would cost what the staged start saves.
 struct SongRowPlaceholders: View {
     var count = SongRowRange.initial

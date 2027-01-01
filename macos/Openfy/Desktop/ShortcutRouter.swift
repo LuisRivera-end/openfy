@@ -92,10 +92,12 @@ final class ShortcutRouter {
         let state = mac.intent.state
         switch action {
         case "back":
+            // The expanded player covers the page: going back is leaving it.
+            if nav.expanded { nav.expanded = false; return true }
             guard nav.canGoBack else { return false }
             nav.back()
         case "forward":
-            guard nav.canGoForward else { return false }
+            guard !nav.expanded, nav.canGoForward else { return false }
             nav.forward()
         case "search":
             mac.windows?.showMain()

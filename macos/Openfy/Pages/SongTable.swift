@@ -581,6 +581,17 @@ enum SongTableContextAction: Equatable, Hashable, Sendable {
 
 /// Pure multi-selection and context-action resolution for `SongTable`.
 struct SongTableSelection: Equatable, Sendable {
+    /// The rows that still are where they were: a menu or a question can stay open while the playlist changes.
+    static func current(_ items: [SongTableRowItem], in rows: [SongTableRowItem]) -> [SongTableRowItem] {
+        var songs: [Int: String] = [:]
+        for row in rows { if let index = row.playlistRawIndex { songs[index] = row.songId } }
+        return items.filter { item in item.playlistRawIndex.map { songs[$0] == item.songId } ?? false }
+    }
+
+    static func rowIds(_ items: [SongTableRowItem], at indices: Set<Int>) -> Set<String> {
+        Set(items.filter { item in item.playlistRawIndex.map(indices.contains) ?? false }.map(\.id))
+    }
+
     var selectedIds: Set<String> = []
     var anchorId: String?
 
@@ -1135,6 +1146,8 @@ struct SongTable: View {
     @State private var addToPlaylistSheet: SongBatchSheetItem?
     @State private var pendingLocalDeleteItems: [SongTableRowItem]?
     @State private var isLocalDeleteAlertPresented = false
+    @State private var pendingPlaylistRemoval: [SongTableRowItem] = []
+    @State private var isPlaylistRemovalPresented = false
     @State private var dropTargetedRowId: String?
 
     init(
@@ -1226,6 +1239,18 @@ struct SongTable: View {
             }
             .onChange(of: isLocalDeleteAlertPresented) { _, presented in
                 if !presented { pendingLocalDeleteItems = nil }
+            }
+            .background {
+                // On its own view: two alerts on the same one hide each other.
+                Color.clear.alert(playlistRemovalTitle, isPresented: $isPlaylistRemovalPresented) {
+                    Button("Cancelar", role: .cancel) { pendingPlaylistRemoval = [] }
+                    Button("Quitar", role: .destructive) {
+                        if let playlist { removeFromPlaylist(pendingPlaylistRemoval, playlist: playlist) }
+                        pendingPlaylistRemoval = []
+                    }
+                } message: {
+                    Text("Se quitarán de esta playlist. Seguirán en tu biblioteca.")
+                }
             }
     }
 
@@ -1330,14 +1355,15 @@ struct SongTable: View {
         guard !selected.isEmpty else { return .ignored }
 
         if let playlistBehavior = playlist {
-            let indices = selected.compactMap(\.playlistRawIndex).sorted(by: >)
-            guard !indices.isEmpty else { return .ignored }
-            let removedIndices = playlistBehavior.onRemoveIndices(indices)
-            let removedRowIds = Set(selected.compactMap { row -> String? in
-                guard let raw = row.playlistRawIndex, removedIndices.contains(raw) else { return nil }
-                return row.id
-            })
-            selectionTracker.deselect(ids: removedRowIds)
+            let removable = selected.filter { $0.playlistRawIndex != nil }
+            guard !removable.isEmpty else { return .ignored }
+            // One key must not empty a playlist.
+            if removable.count > 1 {
+                pendingPlaylistRemoval = removable
+                isPlaylistRemovalPresented = true
+            } else {
+                removeFromPlaylist(removable, playlist: playlistBehavior)
+            }
             return .handled
         }
 
@@ -1348,6 +1374,13 @@ struct SongTable: View {
             return .handled
         }
         return .ignored
+    }
+
+    private func removeFromPlaylist(_ items: [SongTableRowItem], playlist: SongTablePlaylistBehavior) {
+        // The playlist may have changed while the question was open.
+        let current = SongTableSelection.current(items, in: actions.snapshot.rows)
+        let removed = playlist.onRemoveIndices(current.compactMap(\.playlistRawIndex).sorted(by: >))
+        selectionTracker.deselect(ids: SongTableSelection.rowIds(current, at: removed))
     }
 
     private func handleArrowKey(delta: Int) -> KeyPress.Result {
@@ -1410,6 +1443,10 @@ struct SongTable: View {
         return playlist.onReorderIndices(sourceRawIndices, targetRaw)
     }
 
+    private var playlistRemovalTitle: String {
+        String(format: AppearancePreferences.localized("Quitar %lld canciones", locale: locale), pendingPlaylistRemoval.count)
+    }
+
     private var localDeleteTitle: String {
         guard let items = pendingLocalDeleteItems else { return "" }
         if items.count == 1, let only = items.first {
@@ -1438,23 +1475,43 @@ struct SongTable: View {
             onDeleteLocal(items)
             return
         }
-        var removedRowIds = Set<String>()
-        var firstError: Error?
-        for item in items where item.isLocal {
-            do {
-                let deleted = try library.deleteLocalSong(id: item.songId)
-                if deleted {
-                    playback.removeLocalSong(id: item.songId)
-                }
-                removedRowIds.insert(item.id)
-            } catch {
-                firstError = error
-                break
-            }
+        do {
+            let local = items.filter(\.isLocal)
+            for id in try library.deleteLocalSongs(ids: local.map(\.songId)) { playback.removeLocalSong(id: id) }
+            selectionTracker.deselect(ids: Set(local.map(\.id)))
+        } catch {
+            onError(libraryErrorMessage(error))
         }
-        selectionTracker.deselect(ids: removedRowIds)
-        if let firstError {
-            onError(libraryErrorMessage(firstError))
+    }
+}
+
+extension SongActionTarget {
+    var reference: SongReference {
+        switch self {
+        case .youtube(let song): .remote(song)
+        case .record(let record): .saved(record.id)
+        }
+    }
+}
+
+extension LibraryRepository {
+    /// Marks them all, or removes them if all of them already were favorites.
+    func toggleFavorites(_ items: [SongTableRowItem], onError: @escaping @MainActor (Error) -> Void) {
+        guard !items.isEmpty else { return }
+        let favorite = !items.allSatisfy { favoriteIds.contains($0.songId) }
+        let changed = items.filter { favoriteIds.contains($0.songId) != favorite }.map(\.actionTarget.reference)
+        // One song answers at once. A selection can be thousands.
+        if changed.count == 1, let only = items.first(where: { favoriteIds.contains($0.songId) != favorite }) {
+            do {
+                switch only.actionTarget {
+                case .youtube(let song): try toggleFavorite(song)
+                case .record(let record): try toggleFavorite(id: record.id)
+                }
+            } catch { onError(error) }
+            return
+        }
+        Task {
+            do { try await setFavorite(changed, favorite: favorite) } catch { onError(error) }
         }
     }
 }
@@ -1812,29 +1869,29 @@ private struct SongRowContextMenu: View {
         selectionTracker: SongTableSelectionTracker
     ) -> some View {
         Divider()
-        if available.contains(.moveUpInPlaylist), let rawIndex = items.first?.playlistRawIndex {
+        if available.contains(.moveUpInPlaylist), let only = items.first {
             Button {
+                guard let rawIndex = SongTableSelection.current([only], in: actions.snapshot.rows).first?.playlistRawIndex
+                else { return }
                 _ = playlist.onReorderIndices([rawIndex], rawIndex - 1)
             } label: {
                 Label("Subir en la playlist", systemImage: "arrow.up")
             }
         }
-        if available.contains(.moveDownInPlaylist), let rawIndex = items.first?.playlistRawIndex {
+        if available.contains(.moveDownInPlaylist), let only = items.first {
             Button {
+                guard let rawIndex = SongTableSelection.current([only], in: actions.snapshot.rows).first?.playlistRawIndex
+                else { return }
                 _ = playlist.onReorderIndices([rawIndex], rawIndex + 1)
             } label: {
                 Label("Bajar en la playlist", systemImage: "arrow.down")
             }
         }
         if available.contains(.removeFromPlaylist) {
-            let indices = items.compactMap(\.playlistRawIndex).sorted(by: >)
             Button(role: .destructive) {
-                let removedIndices = playlist.onRemoveIndices(indices)
-                let removedRowIds = Set(items.compactMap { row -> String? in
-                    guard let raw = row.playlistRawIndex, removedIndices.contains(raw) else { return nil }
-                    return row.id
-                })
-                selectionTracker.deselect(ids: removedRowIds)
+                let current = SongTableSelection.current(items, in: actions.snapshot.rows)
+                let removed = playlist.onRemoveIndices(current.compactMap(\.playlistRawIndex).sorted(by: >))
+                selectionTracker.deselect(ids: SongTableSelection.rowIds(current, at: removed))
             } label: {
                 Label("Quitar de esta playlist", systemImage: "minus.circle")
             }
@@ -1848,14 +1905,7 @@ private struct SongRowContextMenu: View {
         onError: (String) -> Void
     ) {
         do {
-            for item in items {
-                switch item.actionTarget {
-                case let .youtube(song):
-                    try library.addToPlaylist(id: playlist.id, song: song)
-                case let .record(record):
-                    try library.addToPlaylist(id: playlist.id, songId: record.id)
-                }
-            }
+            try library.addToPlaylist(id: playlist.id, songs: items.map(\.actionTarget.reference))
             NoticeCenter.shared.show(.addedToPlaylist(playlist.name))
         } catch {
             onError(libraryErrorMessage(error))
@@ -3029,14 +3079,7 @@ struct MacBatchAddToPlaylistSheet: View {
 
     private func add(to playlist: PlaylistRecord) {
         do {
-            for item in items {
-                switch item.actionTarget {
-                case let .youtube(song):
-                    try library.addToPlaylist(id: playlist.id, song: song)
-                case let .record(record):
-                    try library.addToPlaylist(id: playlist.id, songId: record.id)
-                }
-            }
+            try library.addToPlaylist(id: playlist.id, songs: items.map(\.actionTarget.reference))
             NoticeCenter.shared.show(.addedToPlaylist(playlist.name))
             dismiss()
         } catch {

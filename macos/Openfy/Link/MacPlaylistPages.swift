@@ -35,7 +35,6 @@ struct MacPlaylistPages: Sendable {
         }
         guard let page = partial, page.keys.count == total else { return false }
         partial = nil
-        guard page.keys.contains(where: { $0.hasPrefix("portable:") }) else { throw LinkFailure.invalid }
         let next = entries - (complete[id]?.count ?? 0) + total
         guard next <= 40_000, complete.count < 500 || complete[id] != nil else { throw LinkFailure.limit }
         entries = next
@@ -50,40 +49,20 @@ struct MacPlaylistPages: Sendable {
         complete[page.id] = nil
     }
 
-    static func apply(_ page: Page, database: LibraryDatabase, device: String) async throws -> Bool {
+    static func apply(_ page: Page, database: LibraryDatabase, device: String) async throws -> LinkedPlaylist.Outcome {
         try await database.writer.write { db in
             try Task.checkCancellation()
             guard try Int.fetchOne(db, sql: "SELECT 1 FROM sync_devices WHERE id=? AND revoked=0 AND syncLibrary=1",
-                                   arguments: [device]) != nil,
-                  var playlist = try PlaylistRecord.fetchOne(db, key: page.id), !playlist.localOnly else { return false }
-            let original = playlist.entryIds
-            guard CollectionRules.portable(original) == CollectionRules.portable(page.keys) else { return false }
-            let rows = try Row.fetchAll(db, sql: "SELECT id,hash FROM songs WHERE source='local' AND hash IS NOT NULL")
-            var lookup: [String: String] = [:]
-            for row in rows { lookup["portable:" + (row["hash"] as String).lowercased()] = row["id"] }
-            var result = [String]()
-            var known = Set<String>()
-            for key in page.keys {
-                let local = key.hasPrefix("portable:") ? lookup[key] : key
-                guard let local else { return false }
-                if known.insert(local).inserted { result.append(local) }
-            }
-            // Entries unique to this Mac must survive a change originating on the phone.
-            for id in original where !id.hasPrefix("youtube:") && known.insert(id).inserted { result.append(id) }
-            guard result != original else { return true }
-            guard playlist.revision < Int64.max else { throw LinkFailure.limit }
-            playlist.entries = CollectionRules.encode(result)
-            playlist.revision += 1
-            try playlist.update(db)
-            return true
+                                   arguments: [device]) != nil else { return .waiting }
+            return try LinkedPlaylist.apply(db, id: page.id, keys: page.keys, peer: device)
         }
     }
 
-    static func send(_ lists: [PlaylistRecord], records: [String: SongRecord], socket: LinkChannelServer) async throws {
+    static func send(_ lists: [PlaylistRecord], records: [String: SongRecord], known: Set<String> = [], socket: LinkChannelServer) async throws {
         for list in lists where !list.localOnly {
             try Task.checkCancellation()
             let keys = list.entryIds
-            guard keys.count <= 20_000, keys.contains(where: { records[$0]?.isLocal == true }),
+            guard keys.count <= 20_000, known.contains(list.id) || keys.contains(where: { records[$0]?.isLocal == true }),
                   let revision = Int(exactly: list.revision) else { continue }
             var index = 0
             while index < keys.count {
@@ -119,8 +98,13 @@ extension MacLinkDriver {
               peer.value.capabilities.contains("localTracks"), let socket = peer.channel else { return }
         let lists = services.library.playlists
         let records = services.library.songsById
+        let database = services.database
+        let device = peer.value.id
         peer.playlistSend = Task {
-            do { try await MacPlaylistPages.send(lists, records: records, socket: socket) }
+            do {
+                let known = try await database.writer.read { try LinkedPlaylist.known($0, peer: device) }
+                try await MacPlaylistPages.send(lists, records: records, known: known, socket: socket)
+            }
             catch { return }
         }
     }
@@ -133,16 +117,20 @@ extension MacLinkDriver {
         peer.playlistApply = Task { [weak peer, weak self] in
             guard let peer else { return }
             defer { peer.playlistApply = nil }
+            var changed = false
             repeat {
                 peer.applyAgain = false
                 for page in peer.pages.complete.values {
                     guard !Task.isCancelled, self?.active == true, peer.value.preferences.syncLibrary else { return }
                     do {
-                        let applied = try await MacPlaylistPages.apply(page, database: database, device: device)
-                        if applied { peer.pages.applied(page) }
+                        let outcome = try await MacPlaylistPages.apply(page, database: database, device: device)
+                        if outcome != .waiting { peer.pages.applied(page) }
+                        if outcome == .changed { changed = true }
                     } catch { if !Task.isCancelled { self?.onEvent?(.failure(.unavailable)) } }
                 }
             } while peer.applyAgain
+            // The other device learns what both have now. Its answer changes nothing here, so this ends.
+            if changed { self?.sendPlaylists(to: peer) }
         }
     }
 }

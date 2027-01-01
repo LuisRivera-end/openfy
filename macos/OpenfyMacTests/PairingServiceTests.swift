@@ -74,11 +74,11 @@ final class PairingServiceTests: XCTestCase {
             try await h.pairing.reveal(.init(requestId: challenge.requestId, nonceA: nonce))
             await h.pairing.hide()
             await h.pairing.answer(true)
-            let before = await h.store.devices()
+            let before = try await h.store.devices()
             XCTAssertTrue(before.isEmpty)
             let finish = PairingService.Finish(requestId: challenge.requestId, accepted: true)
             let response = try await h.pairing.finish(finish)
-            let matched = await h.store.device(tokenHash: PairingService.hash(response.token))
+            let matched = try await h.store.device(tokenHash: PairingService.hash(response.token))
             XCTAssertEqual(matched?.id, request.deviceId)
             do { _ = try await h.pairing.finish(finish); XCTFail() }
             catch { XCTAssertEqual(error as? LinkFailure, .rejected) }
@@ -99,7 +99,7 @@ final class PairingServiceTests: XCTestCase {
             let challenge = try await h.pairing.start(request, now: 300_003)
             do { try await h.pairing.reveal(.init(requestId: challenge.requestId, nonceA: nonce), now: 360_003); XCTFail() }
             catch { XCTAssertEqual(error as? LinkFailure, .invalid) }
-            let rows = await h.store.devices()
+            let rows = try await h.store.devices()
             XCTAssertTrue(rows.isEmpty)
         }
     }

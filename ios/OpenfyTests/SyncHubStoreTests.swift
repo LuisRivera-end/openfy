@@ -23,7 +23,7 @@ final class SyncHubStoreTests: XCTestCase {
         let id = pair.request.deviceId
         let digest = LinkPairing.commitment(Data(pair.response.token.utf8))
         try await hub.pair(deviceId: id, name: pair.request.name, tokenHash: digest, now: 10)
-        let paired = await hub.device(tokenHash: digest)
+        let paired = try await hub.device(tokenHash: digest)
         XCTAssertEqual(paired?.id, pair.response.deviceId)
         XCTAssertEqual(paired?.name, pair.request.name)
         XCTAssertEqual(pair.response.protocolVersion, SyncProtocol.version)
@@ -45,7 +45,7 @@ final class SyncHubStoreTests: XCTestCase {
             } catch { XCTAssertEqual(error as? SyncHubError, expected) }
         }
         await hub.revoke(id)
-        let missing = await hub.device(tokenHash: digest)
+        let missing = try await hub.device(tokenHash: digest)
         XCTAssertNil(missing)
     }
 
@@ -73,7 +73,7 @@ final class SyncHubStoreTests: XCTestCase {
             XCTAssertEqual(response.telemetry?.accepted, [.init(id: session.id, sequence: 1)])
             XCTAssertEqual(response.telemetry?.sessions, [])
         }
-        let devices = await hub.devices()
+        let devices = try await hub.devices()
         XCTAssertEqual(devices.map(\.id), [new])
         let pending = await client.pendingSessions(limit: 100, for: "pc")
         XCTAssertTrue(pending.isEmpty)
@@ -108,6 +108,43 @@ final class SyncHubStoreTests: XCTestCase {
         XCTAssertTrue(lists.allSatisfy { $0.name.utf16.count <= 100 })
         XCTAssertTrue(lists.contains { $0.entryIds == ["file"] })
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(response), as: UTF8.self).contains("\"file\""))
+    }
+
+    @MainActor
+    func testACancelledRequestIsNotAnEmptyListOfDevices() async throws {
+        let db = try LibraryDatabase.inMemory()
+        let hub = SQLiteSyncHubStore(database: db, library: LibraryRepository(database: db, filesRoot: FileManager.default.temporaryDirectory))
+        try await hub.pair(deviceId: UUID().uuidString, name: "Phone", tokenHash: Data(repeating: 1, count: 32), now: 1)
+        let request = Task { () -> Int? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try? await hub.devices().count
+        }
+        let count = await request.value
+        XCTAssertNotEqual(count, 0)
+    }
+
+    @MainActor
+    func testLargeChangesTravelInSeveralPages() async throws {
+        let db = try LibraryDatabase.inMemory()
+        let repo = LibraryRepository(database: db, filesRoot: FileManager.default.temporaryDirectory)
+        let hub = SQLiteSyncHubStore(database: db, library: repo)
+        let device = UUID().uuidString
+        try await hub.pair(deviceId: device, name: "Phone", tokenHash: Data(repeating: 1, count: 32), now: 1)
+        let text = String(repeating: "x", count: 1_500_000)
+        try await db.writer.write { db in
+            for _ in 0..<4 {
+                let payload = try SyncJournal.encode(SyncPlaylistPayload(name: text, trackIds: [], songs: []))
+                try SyncJournal.append(db, kind: .playlist, id: UUID().uuidString, payload: payload, now: 1)
+            }
+        }
+        var cursor: Int64 = 0, pages: [Int] = [], more = true
+        while more && pages.count < 5 {
+            let answer = try await hub.exchange(.init(deviceId: device, cursor: cursor, operations: []), from: device, now: 2)
+            pages.append(answer.changes.count)
+            cursor = answer.cursor
+            more = answer.hasMore
+        }
+        XCTAssertEqual(pages, [2, 2])
     }
 
     @MainActor
@@ -179,7 +216,7 @@ final class SyncHubStoreTests: XCTestCase {
         XCTAssertEqual(phoneRows.map(\.id), pcRows.map(\.id))
         XCTAssertEqual(phoneRows.map(\.name), pcRows.map(\.name))
         let count = try await phoneDB.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sync_journal") }
-        XCTAssertEqual(count, 4) // Base, B, conflict copy and merged original.
+        XCTAssertEqual(count, 2) // Conflict copy and merged original: superseded rows are dropped.
     }
 
     @MainActor

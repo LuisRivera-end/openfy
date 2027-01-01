@@ -1187,6 +1187,16 @@ struct RemoteLyricsContent: View {
             let lines = remoteLyrics.lines.map { LyricsLine(time: Double($0.startMs) / 1000.0, text: $0.text) }
             if lines.isEmpty {
                 emptyState(systemImage: "quote.bubble", title: "No encontramos letras para esta canción.")
+            } else if remoteLyrics.isPlain {
+                ScrollView {
+                    Text(verbatim: lines.map(\.text).joined(separator: "\n"))
+                        .appFont(.init(size: 24, relativeTo: .title2, emphasis: .bold))
+                        .foregroundStyle(colors.text)
+                        .lineSpacing(6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, Theme.Spacing.lg)
+                }
+                .scrollIndicators(.hidden)
             } else if let intent {
                 RemoteLyricsViewport(
                     lines: lines,

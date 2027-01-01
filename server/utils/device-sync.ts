@@ -40,6 +40,9 @@ import type {
 import type { ListeningContext, StoredListeningSession } from '../../shared/types/telemetry'
 import { withRealLength } from './song-length'
 
+/** Phones read answers of up to 8 MiB. */
+const MAX_CHANGES_BYTES = 4 * 1024 * 1024
+
 export class SyncError extends Error {
   constructor(message: string, public statusCode = 400) { super(message) }
 }
@@ -713,8 +716,16 @@ export function exchangeSync(
       seedSync()
       const acks = operations.map(op => applyOperation(deviceId, op))
       const rows = db.prepare('SELECT cursor,kind,entity_id,revision,deleted,payload,stamp FROM sync_changes WHERE cursor>? ORDER BY cursor LIMIT 501').all(cursor) as { cursor: number; kind: SyncChange['kind']; entity_id: string; revision: number; deleted: number; payload: string | null; stamp: string | null }[]
-      const more = rows.length > 500
-      const mappedChanges = rows.slice(0, 500).map(row => ({
+      // One answer also has a size limit: a page of very large playlists would never fit, however often it is asked for.
+      const page: typeof rows = []
+      let bytes = 0
+      for (const row of rows.slice(0, 500)) {
+        bytes += Buffer.byteLength(row.payload ?? '') + Buffer.byteLength(row.stamp ?? '') + 512
+        if (page.length && bytes > MAX_CHANGES_BYTES) break
+        page.push(row)
+      }
+      const more = rows.length > page.length
+      const mappedChanges = page.map(row => ({
         cursor: row.cursor,
         kind: row.kind,
         entityId: row.entity_id,

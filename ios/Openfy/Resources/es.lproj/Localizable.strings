@@ -770,6 +770,7 @@
 "errors.linkUnavailable" = "No se pudo conectar con tu equipo. Comprueba la conexión e inténtalo de nuevo.";
 "errors.linkRejected" = "El otro equipo rechazó la vinculación.";
 "errors.linkSuspended" = "Abre Openfy en tu iPhone.";
+"errors.linkNoSpace" = "Tu Mac no tiene espacio suficiente para recibir la canción.";
 "errors.handoffFailed" = "No se pudo continuar la reproducción en el otro equipo.";
 "errors.fileOnOtherDevice" = "El archivo está en tu otro equipo. Abre Openfy allí para reproducirlo.";
 "release.beta" = "beta";
@@ -1345,3 +1346,5 @@
 "Vincular con %@" = "Vincular con %@";
 "Vincular con un toque" = "Vincular con un toque";
 "Volver a este iPhone" = "Volver a este iPhone";
+"Quitar %lld canciones" = "Quitar %lld canciones";
+"Se quitarán de esta playlist. Seguirán en tu biblioteca." = "Se quitarán de esta playlist. Seguirán en tu biblioteca.";

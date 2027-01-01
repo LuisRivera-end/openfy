@@ -41,6 +41,9 @@ struct RemoteQueue: Equatable, Sendable {
 struct RemoteLyrics: Equatable, Sendable {
     let trackId: String
     let lines: [LinkLyric]
+
+    /// Lyrics without times travel with every line at zero.
+    var isPlain: Bool { !lines.isEmpty && lines.allSatisfy { $0.startMs == 0 } }
 }
 
 enum ImportPart: String, CaseIterable, Codable, Sendable {
@@ -79,6 +82,8 @@ enum LinkDriverEvent: Sendable {
     func answerPairing(_ accepted: Bool)
     func cancelPairing()
     func startImport(_ parts: Set<ImportPart>) async
+    /// The Mac may be linked to several phones.
+    func startImport(_ parts: Set<ImportPart>, from peer: LinkPeer) async
     func cancelImport()
     func unlink(_ peer: LinkPeer) async
     /// Keeps the server and the offer alive while the pairing screen is open. Calling it again renews the code.
@@ -91,6 +96,7 @@ enum LinkDriverEvent: Sendable {
 
 /// Only for previews and tests. Both real drivers implement all of them.
 extension LinkDriver {
+    func startImport(_ parts: Set<ImportPart>, from peer: LinkPeer) async { await startImport(parts) }
     func beginPairing() {}
     func endPairing() {}
     func setPreferences(_ preferences: SyncPreferences, for peer: LinkPeer) async {}
@@ -275,9 +281,9 @@ extension LinkDriver {
         driver.answerPairing(false)
     }
     func cancelPairing() { pairing = .idle; driver.cancelPairing() }
-    func startImport(_ parts: Set<ImportPart>) async {
+    func startImport(_ parts: Set<ImportPart>, from peer: LinkPeer? = nil) async {
         guard running, !parts.isEmpty else { return }
-        await driver.startImport(parts)
+        if let peer { await driver.startImport(parts, from: peer) } else { await driver.startImport(parts) }
     }
     func cancelImport() { transfer = nil; driver.cancelImport() }
     func unlink(_ peer: LinkPeer) async {

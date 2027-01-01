@@ -246,7 +246,9 @@ actor FileInbox {
         if item.finalizing {
             if let track = item.track, !track.isLocal {
                 do {
-                    try await installDownload(track, ext: item.ext, hash: hash, total: range.total)
+                    // The file is complete and verified: losing the connection now must not throw it away.
+                    let ext = item.ext
+                    try await Task { try await installDownload(track, ext: ext, hash: hash, total: range.total) }.value
                 } catch {
                     cancel(device, hash: hash, discard: true)
                     throw error
@@ -268,15 +270,18 @@ actor FileInbox {
                 artist: track?.artistLine ?? "", album: track?.album, duration: ms, source: "local",
                 path: path, hash: hash, saved: true, offlineReady: true, addedAt: LinkTime.now)
             do {
-                try await database.writer.write { db in
-                    if let prior = try SongRecord.fetchOne(db, sql: "SELECT * FROM songs WHERE lower(hash)=?", arguments: [hash]) {
-                        guard prior.isLocal else { throw RouteError.invalid }
-                        var repaired = prior
-                        repaired.path = path
-                        repaired.offlineReady = true
-                        try repaired.update(db)
-                    } else { try record.insert(db) }
-                }
+                let database = database
+                try await Task {
+                    try await database.writer.write { db in
+                        if let prior = try SongRecord.fetchOne(db, sql: "SELECT * FROM songs WHERE lower(hash)=?", arguments: [hash]) {
+                            guard prior.isLocal else { throw RouteError.invalid }
+                            var repaired = prior
+                            repaired.path = path
+                            repaired.offlineReady = true
+                            try repaired.update(db)
+                        } else { try record.insert(db) }
+                    }
+                }.value
             } catch {
                 try? FileManager.default.removeItem(at: final)
                 pending[hash] = nil

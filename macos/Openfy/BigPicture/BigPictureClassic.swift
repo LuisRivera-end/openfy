@@ -191,7 +191,7 @@ struct BigPictureClassic: View {
         if isRemote {
             guard intent.state.track != nil else { return (nil, false) }
             guard let remoteLyrics = link.remoteLyrics else { return (nil, true) }
-            return (remoteLyrics.lines.isEmpty ? "not_found" : "synced", false)
+            return (remoteLyrics.lines.isEmpty ? "not_found" : remoteLyrics.isPlain ? "plain" : "synced", false)
         }
         switch lyrics.state {
         case .idle:

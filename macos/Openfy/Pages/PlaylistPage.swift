@@ -579,24 +579,16 @@ struct PlaylistPage: View {
     }
 
     private func playRows(startingAt row: SongTableRowItem, ordered: [SongTableRowItem]) {
-        let tracks = ordered.compactMap(\.track)
-        guard let idx = tracks.firstIndex(where: { $0.songId == row.songId }) else { return }
+        // By row: a song may appear more than once.
+        let playable = ordered.filter { $0.track != nil }
+        guard let idx = playable.firstIndex(where: { $0.id == row.id }) else { return }
+        let tracks = playable.compactMap(\.track)
         recordRecentContext()
         playback.play(tracks, startAt: idx, context: playlistName, origin: recentContext)
     }
 
     private func toggleFavorites(_ items: [SongTableRowItem]) {
-        let allFavorites = !items.isEmpty && items.allSatisfy { library.favoriteIds.contains($0.songId) }
-        do {
-            for item in items {
-                let isFav = library.favoriteIds.contains(item.songId)
-                if allFavorites == isFav {
-                    try library.toggleFavorite(id: item.songId)
-                }
-            }
-        } catch {
-            errorMessage = libraryErrorMessage(error)
-        }
+        library.toggleFavorites(items) { errorMessage = libraryErrorMessage($0) }
     }
 
     private func reorderEntries(from sourceRawIndices: [Int], onto targetRaw: Int) -> Bool {
@@ -606,9 +598,7 @@ struct PlaylistPage: View {
         let steps = PlaylistReorderLogic.moveSteps(from: sourceRawIndices, onto: targetRaw, count: total)
         guard !steps.isEmpty else { return false }
         do {
-            for step in steps {
-                try library.movePlaylistEntry(id: playlistId, from: step.from, to: step.to)
-            }
+            try library.movePlaylistEntries(id: playlistId, steps: steps.map { ($0.from, $0.to) })
             return true
         } catch {
             errorMessage = libraryErrorMessage(error)
@@ -618,24 +608,15 @@ struct PlaylistPage: View {
 
     private func removeEntries(at rawIndices: [Int]) -> Set<Int> {
         guard rowsMatchCurrentPlaylist else { return [] }
-        let descending = rawIndices.sorted(by: >)
-        var removed = Set<Int>()
-        var firstError: Error?
-        for idx in descending {
-            do {
-                try library.removeFromPlaylist(id: playlistId, at: idx)
-                removed.insert(idx)
-            } catch {
-                firstError = error
-                break
-            }
-        }
-        if let firstError {
-            errorMessage = libraryErrorMessage(firstError)
-        } else if !removed.isEmpty {
+        guard !rawIndices.isEmpty else { return [] }
+        do {
+            try library.removeFromPlaylist(id: playlistId, at: IndexSet(rawIndices))
             NoticeCenter.shared.show(.removedFromPlaylist)
+            return Set(rawIndices)
+        } catch {
+            errorMessage = libraryErrorMessage(error)
+            return []
         }
-        return removed
     }
 
     private func handleDownloadButtonTap() {

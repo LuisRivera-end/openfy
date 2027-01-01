@@ -167,7 +167,9 @@ final class RecapExporter: NSObject, NSSharingServicePickerDelegate, NSSharingSe
     }
 
     func sharingService(_ sender: NSSharingService, didFailToShareItems items: [Any], error: any Error) {
-        if sender === service { finish("save") }
+        guard sender === service else { return }
+        let error = error as NSError
+        finish(error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError ? "cancelled" : "save")
     }
 
     private func finish(_ error: String?) {

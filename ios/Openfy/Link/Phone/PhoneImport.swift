@@ -62,31 +62,36 @@ struct PhoneImport: Sendable {
             let id = link.serviceId
             guard let row = try Row.fetchOne(db, sql: "SELECT * FROM sync_links WHERE serviceId=? AND deviceId=? AND kind='mac'",
                                              arguments: [id, link.deviceId]) else { throw LinkFailure.unavailable }
-            // A retry or an explicit later import must never reset an existing outbox.
-            guard (row["cursor"] as Int64) == 0, (row["sentCursor"] as Int64) == 0,
-                  !(row["syncLibrary"] as Bool), !(row["syncTelemetry"] as Bool) else { return }
+            // A later copy only adds the parts that were missing. What already travelled keeps its place in the outbox.
+            let started = (row["cursor"] as Int64) != 0 || (row["sentCursor"] as Int64) != 0
             let library = !parts.isDisjoint(with: [.favorites, .playlists, .albums])
             let stamp = SyncPreferences.nextTimestamp(now: PhoneTime.now,
                                                        storedPreferencesUpdatedAt: row["preferencesUpdatedAt"])
             try db.execute(sql: """
                 UPDATE sync_links SET syncLibrary=?,syncTelemetry=?,telemetryConfirmedAt=?,preferencesUpdatedAt=?
                 WHERE serviceId=?
-                """, arguments: [library, parts.contains(.history), stamp, stamp, id])
+                """, arguments: [library || row["syncLibrary"], parts.contains(.history) || row["syncTelemetry"], stamp, stamp, id])
             guard library else { return }
-            if !parts.contains(.albums) {
+            if parts.contains(.albums) {
+                if started { try db.execute(sql: "DELETE FROM album_sent WHERE serviceId=?", arguments: [id]) }
+            } else if !(row["syncLibrary"] as Bool) {
                 try db.execute(sql: """
                     INSERT OR REPLACE INTO album_sent(serviceId,albumId,updatedAt)
                     SELECT ?,id,updatedAt FROM saved_albums
                     """, arguments: [id])
             }
             // The unpaired migration may have preassigned operations for a previous PC.
-            try db.execute(sql: "DELETE FROM sync_sent WHERE serviceId=?", arguments: [id])
+            if !started { try db.execute(sql: "DELETE FROM sync_sent WHERE serviceId=?", arguments: [id]) }
             var sequence: Int64 = row["lastSequence"]
             let cursors = try Int64.fetchAll(db, sql: """
                 SELECT j.cursor FROM sync_entities e JOIN sync_journal j ON j.cursor=e.cursor
                 WHERE j.origin IS NOT ? AND ((j.kind='favorite' AND ?) OR (j.kind='playlist' AND ?))
+                AND NOT EXISTS(SELECT 1 FROM sync_sent s WHERE s.serviceId=? AND s.cursor=j.cursor)
+                AND (? OR NOT EXISTS(SELECT 1 FROM sync_revisions r WHERE r.serviceId=? AND r.entityId=j.entityId))
+                AND (? OR j.cursor<=?)
                 ORDER BY j.cursor
-                """, arguments: ["link:" + id, parts.contains(.favorites), parts.contains(.playlists)])
+                """, arguments: ["link:" + id, parts.contains(.favorites), parts.contains(.playlists), id, !started, id,
+                                 !started, row["sentCursor"] as Int64])
             for cursor in cursors {
                 try Task.checkCancellation()
                 guard sequence < SyncValidation.safe.upperBound else { throw LinkFailure.limit }
@@ -94,10 +99,11 @@ struct PhoneImport: Sendable {
                 try db.execute(sql: "INSERT INTO sync_sent VALUES(?,?,?,?,0,0)",
                                arguments: [id, cursor, UUID().uuidString.lowercased(), sequence])
             }
+            try db.execute(sql: "UPDATE sync_links SET lastSequence=? WHERE serviceId=?", arguments: [sequence, id])
+            guard !started else { return }
             try db.execute(sql: """
-                UPDATE sync_links SET lastSequence=?,sentCursor=COALESCE((SELECT MAX(cursor) FROM sync_journal),0)
-                WHERE serviceId=?
-                """, arguments: [sequence, id])
+                UPDATE sync_links SET sentCursor=COALESCE((SELECT MAX(cursor) FROM sync_journal),0) WHERE serviceId=?
+                """, arguments: [id])
         }
     }
 }

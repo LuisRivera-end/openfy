@@ -390,9 +390,7 @@ struct Sidebar: View {
         let validIds = songIds.filter { library.songsById[$0] != nil }
         guard !validIds.isEmpty else { return false }
         do {
-            for id in validIds {
-                try library.addToPlaylist(id: playlist.id, songId: id)
-            }
+            try library.addToPlaylist(id: playlist.id, songs: validIds.map { .saved($0) })
             NoticeCenter.shared.show(.addedToPlaylist(playlist.name))
             return true
         } catch {

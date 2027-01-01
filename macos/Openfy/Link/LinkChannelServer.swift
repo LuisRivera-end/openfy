@@ -169,7 +169,7 @@ final class LinkChannelServer: ChannelInboundHandler, @unchecked Sendable {
         guard !sending, !closed, delayed == nil, !writes.isEmpty else { return }
         let now = LinkTime.uptime
         sent.removeAll { now - $0 >= 1050 }
-        if sent.count >= LinkLimits.perSecond, let first = sent.first {
+        if sent.count >= LinkLimits.sentPerSecond, let first = sent.first {
             delayed = channel.eventLoop.scheduleTask(in: .milliseconds(first + 1050 - now)) { [weak self] in
                 self?.delayed = nil
                 self?.drain()

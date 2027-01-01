@@ -770,6 +770,7 @@
 "errors.linkUnavailable" = "Couldn’t connect to your device. Check the connection and try again.";
 "errors.linkRejected" = "The other device declined pairing.";
 "errors.linkSuspended" = "Open Openfy on your iPhone.";
+"errors.linkNoSpace" = "Your Mac doesn’t have enough space to receive the song.";
 "errors.handoffFailed" = "Couldn’t continue playback on the other device.";
 "errors.fileOnOtherDevice" = "The file is on your other device. Open Openfy there to play it.";
 "release.beta" = "beta";
@@ -1345,3 +1346,5 @@
 "Vincular con %@" = "Pair with %@";
 "Vincular con un toque" = "One-tap pairing";
 "Volver a este iPhone" = "Switch back to this iPhone";
+"Quitar %lld canciones" = "Remove %lld songs";
+"Se quitarán de esta playlist. Seguirán en tu biblioteca." = "They will be removed from this playlist. They will stay in your library.";

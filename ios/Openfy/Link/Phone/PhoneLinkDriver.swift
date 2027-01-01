@@ -66,7 +66,7 @@ final class PhoneLinkDriver: LinkDriver {
             self.publish(peer)
         }
         sync.onMacPaired = { [weak self] item in
-            self?.cancelImport()
+            self?.dropCopy()
             self?.copyPeer = item.serviceId
             self?.onEvent?(.pairing(.done))
         }
@@ -122,7 +122,7 @@ final class PhoneLinkDriver: LinkDriver {
             peers[id] = nil
             if !macs.contains(where: { $0.serviceId == id && $0.deviceId == peer.link.deviceId }) {
                 routes = routes.filter { $0.value != id }
-                if copyPeer == id { cancelImport(); copyPeer = nil }
+                if copyPeer == id { dropCopy(); copyPeer = nil }
             } else if copyPeer == id { pauseCopy() }
         }
         for link in macs where peers[link.serviceId] == nil {
@@ -132,10 +132,10 @@ final class PhoneLinkDriver: LinkDriver {
                 guard let self, let peer, self.peers[link.serviceId] === peer else { return }
                 self.progress(link.serviceId, hash: hash, offset: offset, size: size, paused: paused)
             }
-            peer.uploader.failed = { [weak self, weak peer] hash in
+            peer.uploader.failed = { [weak self, weak peer] hash, reason in
                 guard let self, let peer, self.peers[link.serviceId] === peer else { return }
                 peer.cancelFile(hash)
-                self.onEvent?(.failure(.fileOnOtherDevice))
+                self.onEvent?(.failure(reason))
                 if self.copyPeer == link.serviceId, self.copy?.current?.hash == hash { self.pauseCopy() }
             }
         }
@@ -367,12 +367,22 @@ final class PhoneLinkDriver: LinkDriver {
                                                                              revision: queue.revision)))
                         peer.queueSent = queue.revision
                     }
-                    if peer.lyricsSent != state.track?.id {
+                    // A failed search is told too, or the other side would keep searching. A later success replaces it.
+                    var found: LyricsResult?
+                    var failed = false
+                    switch words {
+                    case .loaded(let result): found = result
+                    case .failed: failed = true
+                    case .idle, .loading: break
+                    }
+                    let sent = state.track.map { failed ? $0.id + "!" : $0.id }
+                    if peer.lyricsSent != sent {
                         peer.lyricsSent = nil
-                        if let id = state.track?.id, case .loaded(let result) = words {
-                            let lines = await PhonePlayback.lines(result)
+                        if let id = state.track?.id, found != nil || failed {
+                            var lines: [LinkLyric] = []
+                            if let found { lines = await PhonePlayback.lines(found) }
                             try await socket.send(.init(type: .lyrics, body: .init(trackId: id, lines: lines)))
-                            peer.lyricsSent = id
+                            peer.lyricsSent = sent
                         }
                     }
                     if peer.libraryChanged {
@@ -467,7 +477,7 @@ final class PhoneLinkDriver: LinkDriver {
                 let parts = Set(requested.compactMap(ImportPart.init(rawValue:)))
                 guard parts.count == requested.count else { throw LinkFailure.invalid }
                 if parts.isEmpty {
-                    if id == copyPeer { cancelImport() }
+                    if id == copyPeer { dropCopy() }
                 } else if copyPeer == id, copy?.parts == parts {
                     resumeCopy()
                 } else if copy == nil, copyTask == nil, foreground, copyPeer == nil || copyPeer == id {
@@ -687,7 +697,7 @@ extension PhoneLinkDriver {
             onEvent?(.failure(.unavailable))
             return
         }
-        cancelImport()
+        dropCopy()
         requestedParts = nil
         copyPeer = id
         let epoch = batch
@@ -804,6 +814,13 @@ extension PhoneLinkDriver {
     }
 
     func cancelImport() {
+        let socket = copy == nil ? nil : copyPeer.flatMap { peers[$0]?.channel }
+        dropCopy()
+        // The Mac would keep waiting for the next song of a copy that no longer exists.
+        if let socket { Task { try? await socket.send(.init(type: .libraryChanged, body: .init(total: 0))) } }
+    }
+
+    private func dropCopy() {
         batch = UUID()
         copyDeadline?.cancel()
         copyDeadline = nil
@@ -831,7 +848,8 @@ extension PhoneLinkDriver {
         peer.playlistSend = Task { [weak self, weak peer, link = peer.link] in
             do {
                 let lists = try await PhonePlaylistPages.shared(database: database, link: link)
-                try await PhonePlaylistPages.send(lists, records: records, socket: socket)
+                let known = try await database.writer.read { try LinkedPlaylist.known($0, peer: link.serviceId) }
+                try await PhonePlaylistPages.send(lists, records: records, known: known, socket: socket)
             } catch {
                 guard !Task.isCancelled else { return }
                 peer?.needsPages = true
@@ -848,18 +866,25 @@ extension PhoneLinkDriver {
         peer.playlistApply = Task { [weak self, weak peer] in
             guard let peer else { return }
             defer { if !Task.isCancelled { peer.playlistApply = nil } }
+            var changed = false
             repeat {
                 peer.applyAgain = false
                 for page in peer.pages.complete.values {
                     guard !Task.isCancelled, peer.shareLibrary else { return }
                     do {
-                        let applied = try await PhonePlaylistPages.apply(page, database: database, link: peer.link)
-                        if applied && !Task.isCancelled { peer.pages.applied(page) }
+                        let outcome = try await PhonePlaylistPages.apply(page, database: database, link: peer.link)
+                        if outcome != .waiting && !Task.isCancelled { peer.pages.applied(page) }
+                        if outcome == .changed { changed = true }
                     } catch {
                         if !Task.isCancelled { self?.onEvent?(.failure(.unavailable)) }
                     }
                 }
             } while peer.applyAgain
+            // The Mac learns what both have now. Its answer changes nothing here, so this ends.
+            if changed && !Task.isCancelled {
+                peer.needsPages = true
+                self?.sendPlaylists(peer)
+            }
         }
     }
 }

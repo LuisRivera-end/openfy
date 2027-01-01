@@ -363,17 +363,7 @@ struct LocalCollectionPage: View {
     }
 
     private func toggleFavorites(_ items: [SongTableRowItem]) {
-        let allFavorites = !items.isEmpty && items.allSatisfy { library.favoriteIds.contains($0.songId) }
-        do {
-            for item in items {
-                let isFav = library.favoriteIds.contains(item.songId)
-                if allFavorites == isFav {
-                    try library.toggleFavorite(id: item.songId)
-                }
-            }
-        } catch {
-            errorMessage = libraryErrorMessage(error)
-        }
+        library.toggleFavorites(items) { errorMessage = libraryErrorMessage($0) }
     }
 
     private func requestDownloadAll() {

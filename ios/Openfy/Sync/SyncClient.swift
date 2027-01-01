@@ -822,7 +822,7 @@ actor SyncClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await pinned.read(request, limit: limit)
+            (data, response) = try await pinned.read(request, limit: path == SyncProtocol.pairPath ? limit : LinkLimits.answer)
         } catch is CancellationError {
             throw CancellationError()
         } catch {

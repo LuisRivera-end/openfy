@@ -109,6 +109,7 @@ struct DevicesPage: View {
 
     @State private var selectedImportParts: Set<ImportPart> = Set(ImportPart.allCases)
     @State private var showImportSheet = false
+    @State private var importPeer: LinkPeer?
     @State private var peerToUnlink: LinkPeer?
     @State private var showUnpairPCConfirmation = false
     @State private var syncingPeerIds: Set<String> = []
@@ -325,6 +326,7 @@ struct DevicesPage: View {
                 if peer.system == .iphone && peer.status == .online && link.transfer == nil {
                     Button("Traer todo…") {
                         selectedImportParts = Set(ImportPart.allCases)
+                        importPeer = peer
                         showImportSheet = true
                     }
                     .buttonStyle(.bordered)
@@ -947,9 +949,10 @@ struct DevicesPage: View {
                     .buttonStyle(.bordered)
                 Button("Empezar copia") {
                     let parts = selectedImportParts
+                    let phone = importPeer
                     showImportSheet = false
                     runAction {
-                        await link.startImport(parts)
+                        await link.startImport(parts, from: phone)
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -1167,6 +1170,7 @@ struct DevicesPage: View {
         case .rejected: return AppearancePreferences.localized("errors.linkRejected", locale: locale)
         case .suspended: return AppearancePreferences.localized("errors.linkSuspended", locale: locale)
         case .fileOnOtherDevice: return AppearancePreferences.localized("errors.fileOnOtherDevice", locale: locale)
+        case .noSpace: return AppearancePreferences.localized("errors.linkNoSpace", locale: locale)
         case .staleQueue: return AppearancePreferences.localized("alerts.reasons.conflict", locale: locale)
         case .limit: return AppearancePreferences.localized("alerts.reasons.rateLimited", locale: locale)
         case .invalid: return AppearancePreferences.localized("alerts.reasons.unknown", locale: locale)

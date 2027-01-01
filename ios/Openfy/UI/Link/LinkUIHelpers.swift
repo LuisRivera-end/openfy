@@ -173,6 +173,7 @@ enum PhoneDevicePickerLogic {
         case .rejected: return "errors.linkRejected"
         case .suspended: return "errors.linkSuspended"
         case .fileOnOtherDevice: return "errors.fileOnOtherDevice"
+        case .noSpace: return "errors.linkNoSpace"
         case .staleQueue: return "alerts.reasons.conflict"
         case .limit: return "alerts.reasons.rateLimited"
         case .invalid: return "alerts.reasons.unknown"

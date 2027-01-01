@@ -292,6 +292,7 @@ private struct SceneInfo: View {
     private var artistAction: (() -> Void)? {
         guard let artist = track.artistRefs?.first, let id = artist.id, !id.isEmpty else { return nil }
         return {
+            mac.navigation.expanded = false
             mac.navigation.open(.detail(.artist(id: id, name: artist.name)))
             mac.windows?.showMain()
         }

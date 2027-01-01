@@ -197,9 +197,9 @@ private struct MacNavigationCommands: View {
         let enabled = hasTrack
         Button { ShortcutRouter.shared.perform("search") } label: { Text(verbatim: labels.search) }
         Button { ShortcutRouter.shared.perform("back") } label: { Text(verbatim: labels.back) }
-            .disabled(!mac.navigation.canGoBack)
+            .disabled(!mac.navigation.canGoBack && !mac.navigation.expanded)
         Button { ShortcutRouter.shared.perform("forward") } label: { Text(verbatim: labels.forward) }
-            .disabled(!mac.navigation.canGoForward)
+            .disabled(!mac.navigation.canGoForward || mac.navigation.expanded)
         Divider()
         Button {
             mac.windows?.showMain()

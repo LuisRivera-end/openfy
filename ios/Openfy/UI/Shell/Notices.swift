@@ -162,6 +162,10 @@ final class NoticeCenter {
             key = "errors.fileOnOtherDevice"
             reason = .unavailable
             allowsRetry = false
+        case .noSpace:
+            key = "errors.linkNoSpace"
+            reason = .noSpace
+            allowsRetry = false
         case .staleQueue:
             key = "alerts.reasons.conflict"
             reason = .conflict

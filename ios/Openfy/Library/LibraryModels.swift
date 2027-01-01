@@ -324,3 +324,9 @@ enum LibraryError: LocalizedError, Equatable, Sendable {
         }
     }
 }
+
+/// A song for an action on several at once: one from the catalog is saved first.
+enum SongReference: Hashable, Sendable {
+    case saved(String)
+    case remote(YouTubeSong)
+}

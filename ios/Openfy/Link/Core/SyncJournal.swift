@@ -173,7 +173,24 @@ enum SyncJournal {
             INSERT OR REPLACE INTO sync_entities(kind,entityId,revision,deleted,payload,stamp,cursor)
             SELECT kind,entityId,revision,deleted,payload,stamp,cursor FROM sync_journal WHERE cursor=?
             """, arguments: [cursor])
+        // Only the last state of each entity travels. A row already on its way keeps its content until it is answered.
+        try db.execute(sql: """
+            DELETE FROM sync_journal WHERE entityId=? AND kind=? AND cursor<?
+              AND NOT EXISTS(SELECT 1 FROM sync_sent s WHERE s.cursor=sync_journal.cursor)
+            """, arguments: [id,type,cursor])
         return cursor
+    }
+
+    /// As many rows as fit in one message, and always the first one.
+    static func page(_ rows: some Sequence<Row>) -> [Row] {
+        var bytes = 0
+        var page: [Row] = []
+        for row in rows {
+            bytes += ((row["payload"] as String?)?.utf8.count ?? 0) + (row["stamp"] as String).utf8.count + 512
+            guard page.isEmpty || bytes <= LinkLimits.page else { break }
+            page.append(row)
+        }
+        return page
     }
 
     static func change(_ row: Row) throws -> SyncChange {
@@ -232,10 +249,10 @@ enum SyncJournal {
                                arguments: [sequence,last["cursor"] as Int64,service])
             }
         }
-        return try Row.fetchAll(db, sql: """
+        return try page(Row.fetchAll(db, sql: """
             SELECT j.*,s.operationId AS sentId,s.sequence,s.baseRevision,s.legacy FROM sync_sent s
             JOIN sync_journal j ON j.cursor=s.cursor WHERE s.serviceId=? ORDER BY s.sequence LIMIT ?
-            """, arguments: [service,count]).map { row in
+            """, arguments: [service,count])).map { row in
                 try operation(change(row), id: row["sentId"], sequence: row["sequence"], base: row["baseRevision"], legacy: row["legacy"])
             }
     }
@@ -260,6 +277,7 @@ enum SyncJournal {
     }
 
     static func reset(_ db: Database, service: String) throws {
+        try LinkedPlaylist.forget(db, peer: service)
         for table in ["sync_sent","sync_revisions","album_sent"] {
             try db.execute(sql: "DELETE FROM \(table) WHERE serviceId=?", arguments: [service])
         }

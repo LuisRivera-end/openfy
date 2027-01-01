@@ -41,22 +41,41 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         remove()
     }
 
+    private var iconKey: [String] = []
+
     private func apply() {
         guard preference != nil else { return }
         let wanted = defaults.object(forKey: MacPreferenceKeys.menuBar) as? Bool ?? true
-        guard wanted != isInserted else { return }
+        guard wanted != isInserted else {
+            if wanted, iconKey != currentIconKey() { showIcon() }
+            return
+        }
         if wanted { insert() } else { remove() }
+    }
+
+    /// What the drawing depends on. An imported logo always keeps the same path.
+    private func currentIconKey() -> [String] {
+        let theme = mac.services.themeStore
+        let path = defaults.string(forKey: AppearancePreferences.customLogoPathKey) ?? ""
+        let modified = path.isEmpty ? nil : (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+        return [defaults.string(forKey: "openfy.logo") ?? "auto", path, "\(modified?.timeIntervalSince1970 ?? 0)",
+                theme.style.rawValue, theme.mode.rawValue, ThemeStore.serializeThemeColors(theme.colors)]
+    }
+
+    private func showIcon() {
+        iconKey = currentIconKey()
+        if let icon = chosenIcon() {
+            icon.size = NSSize(width: 18, height: 18)
+            item?.button?.image = icon
+        } else {
+            item?.button?.image = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: nil)
+        }
     }
 
     private func insert() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         self.item = item
-        if let icon = chosenIcon() {
-            icon.size = NSSize(width: 18, height: 18)
-            item.button?.image = icon
-        } else {
-            item.button?.image = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: nil)
-        }
+        showIcon()
         item.button?.imagePosition = .imageLeading
         item.button?.target = self
         item.button?.action = #selector(toggle)

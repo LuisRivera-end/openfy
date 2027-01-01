@@ -77,6 +77,7 @@ struct PhoneFile: Sendable {
         let session = PinnedSession(expectedPin: link.pin)
         defer { session.invalidate() }
         let (_, response) = try await session.read(request, limit: LinkLimits.headers)
+        guard response.statusCode != 507 else { throw LinkFailure.noSpace }
         guard (200..<300).contains(response.statusCode) else { throw LinkFailure.unavailable }
         let end = offset + Int64(data.count)
         guard response.value(forHTTPHeaderField: "Upload-Offset") == String(end) else { throw LinkFailure.invalid }
@@ -102,7 +103,7 @@ final class FileUploader {
     private let database: LibraryDatabase
     private let root: URL
     var progress: ((String, Int64, Int64, Bool) -> Void)?
-    var failed: ((String) -> Void)?
+    var failed: ((String, LinkFailure) -> Void)?
 
     init(database: LibraryDatabase, root: URL) {
         self.database = database
@@ -134,7 +135,7 @@ final class FileUploader {
             if active == hash { return }
             jobs.remove(at: index)
         }
-        guard jobs.count < LinkLimits.tracks else { failed?(hash); return }
+        guard jobs.count < LinkLimits.tracks else { failed?(hash, .limit); return }
         jobs.append(Job(hash: hash, offset: offset))
         start()
     }
@@ -192,7 +193,7 @@ final class FileUploader {
                     } else {
                         retry = 0
                         self?.jobs.removeAll { $0.token == job.token }
-                        self?.failed?(job.hash)
+                        self?.failed?(job.hash, error as? LinkFailure == .noSpace ? .noSpace : .fileOnOtherDevice)
                     }
                 }
             }

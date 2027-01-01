@@ -63,9 +63,14 @@ struct MacFirstCopy {
 
 extension MacLinkDriver {
     func startImport(_ parts: Set<ImportPart>) async {
-        guard active, let part = ImportPart.allCases.first(where: parts.contains) else { return }
         let phones = peers.values.filter { $0.value.canControl }
-        guard phones.count == 1, let peer = phones.first, let channel = peer.channel,
+        guard phones.count == 1, let peer = phones.first else { onEvent?(.failure(.unavailable)); return }
+        await startImport(parts, from: peer.value)
+    }
+
+    func startImport(_ parts: Set<ImportPart>, from phone: LinkPeer) async {
+        guard active, let part = ImportPart.allCases.first(where: parts.contains) else { return }
+        guard let peer = peers[phone.id], peer.value.canControl, let channel = peer.channel,
               copy.device == nil || copy.device == peer.value.id else { onEvent?(.failure(.unavailable)); return }
         if copy.device != nil { resumeCopy(peer.value.id); return }
         copy = MacFirstCopy(device: peer.value.id, selected: parts, progress: .init(part: part))
@@ -141,7 +146,8 @@ extension MacLinkDriver {
             let item = try MacFirstCopy.Item(body)
             guard peers[id]?.value.capabilities.contains("localTracks") == true,
                   copy.selected?.contains(item.part) != false else { throw LinkFailure.invalid }
-            if let previous = copy.item, previous.hash != item.hash {
+            // The phone starts over when it lost its plan, for instance because iOS closed it.
+            if let previous = copy.item, previous.hash != item.hash, item.index > 0 {
                 guard previous.index + 1 == item.index, copy.progress?.completed == item.index else {
                     throw LinkFailure.invalid
                 }

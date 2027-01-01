@@ -943,20 +943,7 @@ struct SearchPage: View {
     }
 
     private func toggleFavorites(for items: [SongTableRowItem]) {
-        let allFavorites = !items.isEmpty && items.allSatisfy { library.favoriteIds.contains($0.songId) }
-        do {
-            for item in items {
-                let isFav = library.favoriteIds.contains(item.songId)
-                if allFavorites == isFav {
-                    switch item.actionTarget {
-                    case let .youtube(song): try library.toggleFavorite(song)
-                    case let .record(record): try library.toggleFavorite(id: record.id)
-                    }
-                }
-            }
-        } catch {
-            actionErrorMessage = libraryErrorMessage(error)
-        }
+        library.toggleFavorites(items) { actionErrorMessage = libraryErrorMessage($0) }
     }
 }
 

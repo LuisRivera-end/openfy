@@ -50,7 +50,9 @@ enum MacRemotePlayback {
 
     static func lyrics(_ words: LyricsResult, id: String) async -> LinkEnvelope? {
         let lines: [LinkLyric]
-        if words.lines.isEmpty {
+        if words.status == .error {
+            lines = []
+        } else if words.lines.isEmpty {
             lines = words.plainText.split(separator: "\n").map { .init(startMs: 0, text: String($0)) }
         } else {
             lines = words.lines.compactMap {

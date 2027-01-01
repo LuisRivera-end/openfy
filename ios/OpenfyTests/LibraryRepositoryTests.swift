@@ -462,4 +462,35 @@ final class LibraryRepositoryTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: audioURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: artURL.path))
     }
+
+    @MainActor
+    func testSelectionsAreOneChange() async throws {
+        let (repo, db) = try makeRepository()
+        let songs = (0..<40).map { sampleSong(videoId: String(format: "batch%06d", $0), title: "\($0)") }
+        let ids = songs.map { SongRecord.youtubeId($0.videoId) }
+        var sent = 0
+        let changes = repo.localChanges.sink { sent += 1 }
+        defer { changes.cancel() }
+
+        try await repo.setFavorite(songs.map { .remote($0) }, favorite: true)
+        XCTAssertEqual(repo.favoriteIds, Set(ids))
+        XCTAssertEqual(sent, 1)
+        try await repo.setFavorite([.saved(ids[0]), .saved(ids[1])], favorite: false)
+        XCTAssertEqual(repo.favoriteIds.count, 38)
+        do {
+            try await repo.setFavorite([.saved(ids[2]), .saved("missing")], favorite: false)
+            XCTFail("A missing song must cancel the whole change")
+        } catch { XCTAssertEqual(error as? LibraryError, .notFound) }
+        XCTAssertTrue(repo.isFavorite(ids[2]))
+
+        let list = try repo.createPlaylist(name: "Lote")
+        sent = 0
+        try repo.addToPlaylist(id: list.id, songs: ids.map { .saved($0) } + [.saved(ids[0])])
+        try repo.movePlaylistEntries(id: list.id, steps: [(0, 39), (0, 39)])
+        try repo.removeFromPlaylist(id: list.id, at: IndexSet(1..<39))
+        XCTAssertEqual(repo.playlists.first { $0.id == list.id }?.entryIds, [ids[2], ids[1]])
+        XCTAssertEqual(sent, 3)
+        let pending = try await db.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sync_journal WHERE kind='playlist'") }
+        XCTAssertEqual(pending, 1)
+    }
 }

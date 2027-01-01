@@ -77,6 +77,7 @@ struct QueuePanel: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.locale) private var locale
 
+    @ScaledMetric(relativeTo: .subheadline) private var textHeight: CGFloat = 36
     @State private var selectedItemId: String?
     @State private var hoveredItemId: String?
     @State private var dropTargetId: String?
@@ -221,13 +222,12 @@ struct QueuePanel: View {
                         sectionHeading("Siguiente en la cola")
                             .padding(.top, 2)
 
-                        ForEach(Array(upcoming.enumerated()), id: \.element.id) { index, item in
-                            VStack(spacing: 0) {
-                                if showVideoCards {
-                                    videoQueueRow(item: item, index: index, total: upcoming.count)
-                                } else {
-                                    upcomingRow(item: item, index: index, total: upcoming.count)
-                                }
+                        // A lazy stack visits every earlier row while scrolling, and a queue can hold thousands.
+                        FixedRowWindow(items: upcoming, id: \.id, rowHeight: rowPitch(showVideoCards ? 42 : 38)) { index, item in
+                            if showVideoCards {
+                                videoQueueRow(item: item, index: index, total: upcoming.count)
+                            } else {
+                                upcomingRow(item: item, index: index, total: upcoming.count)
                             }
                         }
                     }
@@ -237,7 +237,7 @@ struct QueuePanel: View {
                         sectionHeadingVerbatim(PlayerText.format("Siguiente vuelta · %@", locale: locale, countLabel))
                             .padding(.top, Theme.Spacing.sm)
 
-                        ForEach(Array(nextRound.enumerated()), id: \.element.id) { offset, item in
+                        FixedRowWindow(items: nextRound, id: \.id, rowHeight: rowPitch(34)) { offset, item in
                             nextRoundRow(item: item, offset: offset)
                         }
                     }
@@ -257,6 +257,11 @@ struct QueuePanel: View {
                 selectedItemId = nil
             }
         }
+    }
+
+    /// Art or two lines of text, the padding of the row and the gap to the next one.
+    private func rowPitch(_ art: CGFloat) -> CGFloat {
+        max(art, textHeight) + 12 + Theme.Spacing.sm
     }
 
     private func upNextHeader(upcomingCount: Int, context: String) -> some View {

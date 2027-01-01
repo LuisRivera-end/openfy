@@ -206,7 +206,8 @@ struct ExpandedPlayer: View {
         }
         .onAppear {
             if let inherited = navigation.panel {
-                panel = inherited
+                // With the video on, the lyrics panel is not shown and Escape would seem to do nothing.
+                panel = musicVideo.isEnabled && inherited == .lyrics ? nil : inherited
             }
             navigation.escapeExpanded = { handleEscape() }
         }

@@ -8,12 +8,16 @@ protocol LinkTransport: AnyObject, Sendable {
 }
 
 enum LinkFailure: Error, Equatable, Sendable {
-    case invalid, limit, unavailable, rejected, suspended, staleQueue, fileOnOtherDevice
+    case invalid, limit, unavailable, rejected, suspended, staleQueue, fileOnOtherDevice, noSpace
 }
 
 enum LinkLimits {
     static let body = 8 * 1024 * 1024, headers = 16 * 1024, readSeconds = 15
     static let message = 256 * 1024, perSecond = 20, chunk = 1024 * 1024
+    /// Below `perSecond`: messages sent evenly can arrive together.
+    static let sentPerSecond = 15
+    /// A page of changes: what one side sends and the most the other accepts, since older servers do not split by size.
+    static let page = 4 * 1024 * 1024, answer = 64 * 1024 * 1024
     static let queue = 200, tracks = 500, heartbeatSeconds = 10, stateSeconds = 5, idleSeconds = 25
     static let connections = 32, perDevice = 4
     static let partSize = 160 * 1024, maxParts = (body + partSize - 1) / partSize

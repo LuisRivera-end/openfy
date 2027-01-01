@@ -151,11 +151,11 @@ final class LinkFilesTests: XCTestCase {
             try await h.database.writer.write { db in try playlist.insert(db) }
             let page = MacPlaylistPages.Page(id: id, revision: 1, count: 2, keys: ["portable:" + hash, "youtube:abcdefghijk"])
             let before = try await MacPlaylistPages.apply(page, database: h.database, device: device)
-            XCTAssertFalse(before)
+            XCTAssertEqual(before, .waiting)
             _ = try await h.inbox.request(hash, from: device)
             try await h.inbox.put(hash, device: device, range: .init("bytes 0-10/11", count: 11), bytes: audio)
             let after = try await MacPlaylistPages.apply(page, database: h.database, device: device)
-            XCTAssertTrue(after)
+            XCTAssertEqual(after, .changed)
             let list = try await h.database.writer.read { db in try PlaylistRecord.fetchOne(db, key: id) }
             let local = try await h.database.writer.read { db in try SongRecord.fetchOne(db, sql: "SELECT * FROM songs WHERE hash=?", arguments: [hash]) }
             XCTAssertEqual(list?.entryIds, [try XCTUnwrap(local).id, "youtube:abcdefghijk"])

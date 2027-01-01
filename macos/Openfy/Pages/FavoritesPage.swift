@@ -428,13 +428,7 @@ struct FavoritesPage: View {
     }
 
     private func toggleFavorites(_ items: [SongTableRowItem]) {
-        do {
-            for item in items {
-                try library.toggleFavorite(id: item.songId)
-            }
-        } catch {
-            errorMessage = libraryErrorMessage(error)
-        }
+        library.toggleFavorites(items) { errorMessage = libraryErrorMessage($0) }
     }
 
     private func handleDownloadButtonTap() {

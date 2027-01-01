@@ -37,8 +37,9 @@ struct SyncDevice: FetchableRecord, Decodable, Equatable, Sendable, Identifiable
 protocol SyncHubStore: Sendable {
     func exchange(_ request: SyncExchangeRequest, from deviceId: String, now: Int64) async throws -> SyncExchangeResponse
     func pair(deviceId: String, name: String, tokenHash: Data, now: Int64) async throws
-    func device(tokenHash: Data) async -> SyncDevice?
-    func devices() async -> [SyncDevice]
+    /// Both throw when the database does not answer: an empty result would unlink every device.
+    func device(tokenHash: Data) async throws -> SyncDevice?
+    func devices() async throws -> [SyncDevice]
     func update(_ id: String, syncLibrary: Bool?, syncTelemetry: Bool?) async throws
     func revoke(_ id: String) async
 }
@@ -64,9 +65,9 @@ actor SQLiteSyncHubStore: SyncHubStore {
         }
     }
 
-    func device(tokenHash: Data) async -> SyncDevice? {
+    func device(tokenHash: Data) async throws -> SyncDevice? {
         guard tokenHash.count == 32 else { return nil }
-        return try? await database.writer.read { db -> SyncDevice? in
+        return try await database.writer.read { db -> SyncDevice? in
             guard let row = try Row.fetchOne(db, sql: "SELECT * FROM sync_devices WHERE revoked=0 AND tokenHash=?",
                                              arguments: [tokenHash]) else { return nil }
             let stored: Data = row["tokenHash"]
@@ -75,15 +76,16 @@ actor SQLiteSyncHubStore: SyncHubStore {
         }
     }
 
-    func devices() async -> [SyncDevice] {
-        (try? await database.writer.read {
+    func devices() async throws -> [SyncDevice] {
+        try await database.writer.read {
             try SyncDevice.fetchAll($0, sql: "SELECT * FROM sync_devices WHERE revoked=0 ORDER BY createdAt DESC")
-        }) ?? []
+        }
     }
 
     func revoke(_ id: String) async {
         try? await database.writer.write { db in
             try db.execute(sql: "UPDATE sync_devices SET revoked=1 WHERE id=?", arguments: [id])
+            try LinkedPlaylist.forget(db, peer: id)
         }
     }
 
@@ -162,6 +164,8 @@ actor SQLiteSyncHubStore: SyncHubStore {
         let ack = try SyncJournal.resolve(db, op: op, origin: "device:" + device.id, author: device.id, label: device.name, root: root, now: now)
         try db.execute(sql: "INSERT INTO sync_operations VALUES(?,?,?,?,?)",
                        arguments: [device.id,op.operationId,op.sequence,digest,try SyncJournal.encode(ack)])
+        // A device repeats at most its last batch of 100.
+        try db.execute(sql: "DELETE FROM sync_operations WHERE deviceId=? AND sequence<?", arguments: [device.id,op.sequence - 1000])
         try db.execute(sql: "UPDATE sync_devices SET lastSequence=?,lastSeen=? WHERE id=?", arguments: [op.sequence,now,device.id])
         return ack
     }
@@ -200,8 +204,9 @@ actor SQLiteSyncHubStore: SyncHubStore {
                 }
                 let rows = try Row.fetchAll(db, sql: "SELECT * FROM sync_journal WHERE cursor>? ORDER BY cursor LIMIT 501",
                                             arguments: [request.cursor])
-                changes = try rows.prefix(500).map(SyncJournal.change)
-                more = rows.count > 500
+                let page = SyncJournal.page(rows.prefix(500))
+                changes = try page.map(SyncJournal.change)
+                more = rows.count > page.count
                 if let cursor = request.savedAlbumsCursor {
                     albums = try Self.albums(db, request: request, cursor: cursor)
                 }

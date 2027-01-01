@@ -105,7 +105,7 @@ struct SyncRoutes: Sendable {
         let token = String(authorization.dropFirst(7))
         guard token.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) ||
             (48...57).contains($0) || $0 == 45 || $0 == 95 }) else { throw RouteError.bearer }
-        guard let device = await store.device(tokenHash: PairingService.hash(token)) else { throw RouteError.unauthorized }
+        guard let device = try await store.device(tokenHash: PairingService.hash(token)) else { throw RouteError.unauthorized }
         return device
     }
 

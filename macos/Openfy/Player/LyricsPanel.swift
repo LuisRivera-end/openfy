@@ -134,6 +134,8 @@ struct LyricsPanel: View {
                     source: nil,
                     showRetry: false
                 )
+            } else if remoteLyrics.isPlain {
+                plainContent(text: lines.map(\.text).joined(separator: "\n"), source: .none)
             } else {
                 LyricsSyncedViewport(
                     lines: lines,

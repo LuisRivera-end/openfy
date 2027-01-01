@@ -198,7 +198,7 @@ final class LinkChannelClient: LinkTransport, @unchecked Sendable {
         guard !scheduled, ready, !closed, active == nil, !writes.isEmpty, let socket else { return }
         let now = PhoneTime.uptime
         sent.removeAll { now - $0 >= 1050 }
-        if sent.count >= LinkLimits.perSecond, let first = sent.first {
+        if sent.count >= LinkLimits.sentPerSecond, let first = sent.first {
             scheduled = true
             queue.asyncAfter(deadline: .now() + .milliseconds(Int(first + 1050 - now))) { [weak self] in
                 self?.scheduled = false

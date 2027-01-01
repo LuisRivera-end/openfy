@@ -124,7 +124,7 @@ final class MacSyncServerTests: XCTestCase {
             let response = try await h.request(SyncProtocol.pairPath, port: port, body: JSONEncoder().encode(body),
                                                headers: ["X-Openfy-OS": "mac"])
             XCTAssertEqual(response.0, 400)
-            let devices = await h.store.devices()
+            let devices = try await h.store.devices()
             XCTAssertTrue(devices.isEmpty)
         }
         XCTAssertThrowsError(try LinkRoute(method: "GET", path: SyncProtocol.exchangePath))

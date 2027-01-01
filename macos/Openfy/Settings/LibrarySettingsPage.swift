@@ -67,7 +67,10 @@ struct LibrarySettingsPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(OpenfyScreenBackground())
-        .importsAudioFiles(isPresented: $isAudioImporterPresented, isImporting: $isImportingAudio)
+        // On its own view: of two importers on the same one, only the last opens.
+        .background {
+            Color.clear.importsAudioFiles(isPresented: $isAudioImporterPresented, isImporting: $isImportingAudio)
+        }
         .fileExporter(
             isPresented: $isExportingJSON,
             document: exportDocument,

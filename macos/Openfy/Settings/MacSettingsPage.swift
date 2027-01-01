@@ -69,6 +69,10 @@ struct MacSettingsPage: View {
         .task {
             await loadLoginStatus()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // It is approved in System Settings, outside the app.
+            Task { await loadLoginStatus() }
+        }
     }
 
     private var desktopSection: some View {

@@ -57,17 +57,33 @@ final class PhonePlaylistPagesTests: XCTestCase {
         XCTAssertTrue(try pages.accept(end))
         let page = try XCTUnwrap(pages.complete[id])
         let before = try await PhonePlaylistPages.apply(page, database: db, link: link)
-        XCTAssertFalse(before)
+        XCTAssertEqual(before, .waiting)
         let song = SongRecord(id: "mine", title: "Local", source: "local", hash: digest)
         try await db.writer.write { try song.insert($0) }
         let after = try await PhonePlaylistPages.apply(page, database: db, link: link)
-        XCTAssertTrue(after)
+        XCTAssertEqual(after, .changed)
         try await db.writer.read { connection in
             XCTAssertEqual(try PlaylistRecord.fetchOne(connection, key: id)?.entryIds, ["mine", video, "own"])
             XCTAssertEqual(try Int.fetchOne(connection, sql: "SELECT COUNT(*) FROM sync_journal"), 0)
         }
         pages.applied(page)
         XCTAssertTrue(pages.complete.isEmpty)
+        let again = try await PhonePlaylistPages.apply(page, database: db, link: link)
+        XCTAssertEqual(again, .same)
+
+        // A file removed on either side stays removed. One the other device never had stays here.
+        let without = PhonePlaylistPages.Page(id: id, revision: 3, count: 1, keys: [video])
+        let removed = try await PhonePlaylistPages.apply(without, database: db, link: link)
+        XCTAssertEqual(removed, .changed)
+        let left = try await db.writer.read { try PlaylistRecord.fetchOne($0, key: id)?.entryIds }
+        XCTAssertEqual(left, [video, "own"])
+    }
+
+    func testFilesRemovedHereDoNotReturn() {
+        let video = "youtube:abcdefghijk"
+        XCTAssertEqual(LinkedPlaylist.merge(mine: [video], theirs: ["a", video], shared: ["a"]), [video])
+        XCTAssertEqual(LinkedPlaylist.merge(mine: [video], theirs: ["a", video], shared: []), ["a", video])
+        XCTAssertEqual(LinkedPlaylist.merge(mine: ["a", video, "b"], theirs: [video], shared: ["a"]), [video, "b"])
     }
 }
 #endif

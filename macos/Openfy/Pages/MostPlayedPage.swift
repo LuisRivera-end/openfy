@@ -39,6 +39,8 @@ struct MostPlayedPage: View {
         let filterState: CollectionFilterState
         let downloadRevision: UInt64
         let visibleLimit: Int
+        /// Only while it filters by them.
+        let favorites: Set<String>
     }
 
     static let pageSize = 50
@@ -1006,23 +1008,14 @@ struct MostPlayedPage: View {
     }
 
     private func playRows(startingAt row: SongTableRowItem, ordered: [SongTableRowItem]) {
-        let tracks = ordered.compactMap(\.track)
+        // The table shows 50 at a time, but the queue takes the whole ranking, as on iPhone.
+        let tracks = filteredSongs.compactMap(\.song.track)
         guard let index = tracks.firstIndex(where: { $0.songId == row.songId }) else { return }
         playback.play(tracks, startAt: index, context: "Más reproducidas")
     }
 
     private func toggleFavorites(_ items: [SongTableRowItem]) {
-        let allFavorites = !items.isEmpty && items.allSatisfy { library.favoriteIds.contains($0.songId) }
-        do {
-            for item in items {
-                let isFav = library.favoriteIds.contains(item.songId)
-                if allFavorites == isFav {
-                    try library.toggleFavorite(id: item.songId)
-                }
-            }
-        } catch {
-            errorMessage = libraryErrorMessage(error)
-        }
+        library.toggleFavorites(items) { errorMessage = libraryErrorMessage($0) }
     }
 
     private func requestDownloadAll() {
@@ -1113,7 +1106,8 @@ private struct MostPlayedRefreshDriver: View {
             rankingRevision: rankingRevision,
             filterState: filterState,
             downloadRevision: library.downloadRevision,
-            visibleLimit: visibleLimit
+            visibleLimit: visibleLimit,
+            favorites: filterState.onlyFavorites ? library.favoriteIds : []
         )
     }
 
