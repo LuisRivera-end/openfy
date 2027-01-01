@@ -46,6 +46,26 @@ async function update(a: Visitor, body: object) {
 }
 const change = (a: Visitor, b: Visitor, action: string) => call('relationship', a, { change: action, id: b.owner })
 const publish = (who: Visitor) => call('playlist/publish', who, { name: list.name, source: list.id, songs, rule })
+test('a profile song requires approval, stays out of search and is removed explicitly', async () => {
+  const a = await login('musica', 'private'), b = await login('visita')
+  const song = fixture.profileSong
+  expect(song.autoplay).toBe(false)
+  const me = await update(a, { anthem: { ...songs.find(t => t.videoId === song.videoId), artwork: song.cover + '?secret=1', path: 'PERSONAL' } })
+  expect(me.anthem).toMatchObject({ videoId: song.videoId, artwork: song.cover })
+  expect(JSON.stringify(me.anthem)).not.toContain('PERSONAL')
+  const visit = () => call('profile', b, { id: a.owner })
+  expect((await visit()).anthem).toBeUndefined()
+  await change(b, a, 'follow')
+  await change(a, b, 'accept')
+  expect((await visit()).anthem).toEqual(me.anthem)
+  expect((await call('people', b, { query: '@musica' }))[0].anthem).toBeUndefined()
+  const p = await publish(a)
+  expect((await visit()).lists[0].firstVideo).toBe(songs[0]!.videoId)
+  expect((await call('playlist', b, { id: p.id, ifVersion: p.version })).unchanged).toBe(true)
+  await call('profile/update', a, { version: (await call('me', a)).version, anthem: { ...songs[0], source: 'local' } }, 400)
+  await update(a, { anthem: null })
+  expect((await visit()).anthem).toBeUndefined()
+})
 test('references never activate another host, authenticate a session or leak the target to a link preview', async () => {
   const publicService = 'https://social.example.test'
   for (const link of fixture.links) {

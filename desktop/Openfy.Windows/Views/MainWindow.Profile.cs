@@ -7,13 +7,14 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Openfy.Core;
+using Openfy.Windows.ViewModels;
 
 namespace Openfy.Windows.Views;
 
 public sealed partial class MainWindow
 {
     private sealed record SidebarIdentity(string? Owner, string? Name, string? Handle, string? Bio,
-        string? Visibility, string? Color, string? Avatar, string? Banner, bool Connected);
+        string? Visibility, string? Color, string? Avatar, string? Banner, bool Connected, YouTubeSong? Anthem);
 
     private SidebarIdentity? sidebarIdentity;
     private BitmapImage? profilePhoto, profileCover;
@@ -175,6 +176,32 @@ public sealed partial class MainWindow
         bio.TextTrimming = TextTrimming.CharacterEllipsis;
         bio.Margin = new(0, 8, 0, 0);
         panel.Children.Add(new StackPanel { Margin = new(20, 5, 20, 14), Children = { name, handle, bio } });
+        var songName = ProfileLine(13, true);
+        var artist = ProfileLine(12);
+        artist.Foreground = Ui.Brush(Ui.P.TextMuted);
+        var songText = new StackPanel { Children = { songName, artist } };
+        var play = Ui.Icon("play", 16);
+        Ui.Tint(play, Ui.Brush(Ui.P.Text));
+        var songRow = new Grid { ColumnSpacing = 12 };
+        songRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        songRow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        Grid.SetColumn(songText, 1);
+        songRow.Children.Add(play);
+        songRow.Children.Add(songText);
+        var anthem = Ui.Button("Reproducir canción de perfil", () => {
+            if (sidebarIdentity?.Anthem is not { } song || !SocialContract.Valid(song)) return;
+            flyout.Hide();
+            var row = new SongRow(new PlaybackEntry("youtube", Song: song), song.Title,
+                string.Join(", ", song.Artists), song.Album ?? "", song.Duration ?? 0, song.Artwork);
+            _ = model.RunAsync(() => model.PlayAsync(row, new[] { row }));
+        });
+        AutomationProperties.SetAutomationId(anthem, "profile.anthem");
+        anthem.HorizontalAlignment = anthem.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        anthem.CornerRadius = new(Ui.IsMinimal ? 0 : 12);
+        anthem.Margin = new(16, 0, 16, 12);
+        anthem.Padding = new(14, 7, 12, 7);
+        anthem.Content = songRow;
+        panel.Children.Add(anthem);
         var edit = Ui.PrimaryButton("Editar perfil", () => OpenFriends(shortcut: "edit"));
         AutomationProperties.SetAutomationId(edit, "profile.edit");
         var editLabel = Ui.Text("Editar perfil", 13, true);
@@ -217,6 +244,10 @@ public sealed partial class MainWindow
             handle.Text = "@" + me.Handle;
             audienceIcon.Glyph = me.Visibility == "public" ? "\uE774" : "\uE72E";
             audience.Text = me.Visibility == "public" ? "Perfil público" : "Perfil privado";
+            anthem.Visibility = SocialContract.Valid(me.Anthem) ? Visibility.Visible : Visibility.Collapsed;
+            songName.Text = me.Anthem?.Title ?? "";
+            artist.Text = string.Join(", ", me.Anthem?.Artists ?? []);
+            AutomationProperties.SetName(anthem, $"Reproducir canción de perfil: {songName.Text} · {artist.Text}");
             bio.Text = me.Bio ?? "";
             bio.Visibility = string.IsNullOrWhiteSpace(me.Bio) ? Visibility.Collapsed : Visibility.Visible;
         };

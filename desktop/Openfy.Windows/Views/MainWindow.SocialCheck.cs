@@ -24,6 +24,9 @@ public sealed partial class MainWindow
             throw new IOException(failure + " " + socialPhase);
         }
         await WaitFor("document.querySelector('.of-native .of-title') && crypto.subtle && indexedDB", "No se abrió el panel local.");
+        if (profileButton.ActualWidth <= 0 || socialLayer?.Parent != socialHost || Grid.GetColumn(socialHost) != 1 ||
+            Grid.GetRow(socialLayer) != 2 || socialLayer.ActualWidth > socialHost.ActualWidth + 1)
+            throw new IOException("Amigos cubre la barra lateral.");
         if (socialCore!.Source != SocialContract.Page) throw new IOException("Origen inesperado.");
         await socialCore.ExecuteScriptAsync("crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']).then(k=>window.keyReady=!k.extractable)");
         await WaitFor("window.keyReady && document.documentElement.scrollWidth <= innerWidth + 1", "No se validó el almacenamiento o el tamaño del panel.");
@@ -141,6 +144,46 @@ public sealed partial class MainWindow
                 }
                 new ButtonAutomationPeer(action).Invoke();
                 await WaitFor(expected, "Destino del perfil incorrecto: " + target);
+                if (target == "mine") {
+                    if (sidebarIdentity?.Anthem != null) {
+                        await WaitFor("document.querySelector('.of-anthem')", "Falta la canción de perfil.");
+                        if (model.Playing) throw new IOException("La canción se inició sin pulsar reproducir.");
+                    }
+                    if (args.Contains("--social-capture")) {
+                        await Task.Delay(800);
+                        if (profileTint == null || frameBackground.Color != ArtistThemes.Color(profileTint.Background))
+                            throw new IOException("El marco no adoptó el color del perfil.");
+                        if (Grid.GetRow(socialLayer) != 0 || Grid.GetRowSpan(socialLayer) != 3 || topbarBack.Visibility != Visibility.Visible)
+                            throw new IOException("La cabecera no se superpone al banner.");
+                        await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "profile.png"));
+                        await socialCore.ExecuteScriptAsync("document.querySelector('.of-profile').style.minHeight='220vh';window.scrollTo(0,document.querySelector('.of-id h2').getBoundingClientRect().bottom-56)");
+                        for (int i = 0; !profileScrolled && i < 35; i++) await Task.Delay(70);
+                        if (!profileScrolled || topbarArtistName?.Text != sidebarIdentity?.Name ||
+                            profileCanPlay != (sidebarIdentity?.Anthem != null) || model.Playing)
+                            throw new IOException("No se mostró el nombre al desplazar el perfil.");
+                        await Task.Delay(350);
+                        await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "profile-compact.png"));
+                        await socialCore.ExecuteScriptAsync("window.scrollTo(0,0);document.querySelector('.of-profile').style.removeProperty('min-height')");
+                        await Task.Delay(300);
+                        if (profileScrolled) throw new IOException("La barra no volvió al estado inicial.");
+                        if (await socialCore.ExecuteScriptAsync("!!document.querySelector('.of-profile-list .of-row')") == "true") {
+                            await socialCore.ExecuteScriptAsync("document.querySelector('.of-profile-list .of-row').click()");
+                            await WaitFor("document.querySelector('.of-track')", "No se abrió la colección.");
+                            await Task.Delay(700);
+                            await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "playlist.png"));
+                        }
+                    }
+                    if (profileTint != null)
+                    {
+                        new ButtonAutomationPeer(topbarBack).Invoke();
+                        await WaitFor("document.querySelector('.of-feed-head')", "Atrás no volvió a Amigos.");
+                        if (profileTint != null) throw new IOException("Amigos conservó el color del perfil.");
+                    }
+                    new ButtonAutomationPeer(navButtons["home"]).Invoke();
+                    await WaitFor("!document.querySelector('.of-social')", "Inicio no cerró Amigos.");
+                    if (profileTint != null) throw new IOException("Inicio conservó el tinte del perfil.");
+                    continue;
+                }
                 if (target == "account") {
                     await socialCore.ExecuteScriptAsync("button('Cerrar sesión').click()");
                     await WaitFor("button('Iniciar sesión')", "No se volvió al acceso sin cuenta.");

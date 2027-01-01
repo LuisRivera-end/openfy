@@ -1,6 +1,6 @@
 # Paridad entre plataformas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente para 1.0.0 pre-release con eventos, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente para 1.0.0 pre-release con eventos, perfil musical, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
 
 Los [canales de actualización](../system/release-channels.md) comparten la selección de versiones. Windows, Android, iPhone y web/PWA en Windows o Linux muestran «1.0.0 pre-release» en el canal estable. Solo macOS usa el canal beta y una publicación separada. El instalador de Android exige además un código creciente. Windows admite un feed local explícito. La PWA sigue al servidor, también en Linux, y no consulta GitHub para instalar paquetes.
 
@@ -18,6 +18,8 @@ La presentación con controles nativos no cuenta como diferencia si las reglas y
 Los cuatro clientes publican la actividad por el canal abierto, agrupan la copia de la biblioteca con los plazos de `BACKUP` y reutilizan las fotos autorizadas en la visita actual. Son reglas del código compartido, sin diferencias por plataforma.
 
 El contrato `events` fija el protocolo de WebSocket, las caducidades por duración y el margen de reconexión. `playlistCache.accessCheckMs` vale cero. Web/PWA, Windows, Android e iOS comunican la posición en segundos al cargar, reproducir, pausar, reanudar, saltar de posición y terminar. Los cuatro clientes comparten invalidación, reconexión y recuperación sin sondeo social. La vista móvil puede quedar suspendida por el sistema, por lo que una desconexión silenciosa se detecta al vencer el plazo o al volver. La integración con Discord corresponde a Windows. En la web hay una conexión por dispositivo entre pestañas con Web Locks y BroadcastChannel. Los entornos sin esas API mantienen una por contexto. El canal está activo en el piloto de Cloudflare desde el 31 de diciembre de 2026. Las instalaciones anteriores mantienen su comportamiento hasta que reciban el cliente con eventos.
+
+El contrato `profileSong` comprueba la reproducción manual y las referencias de portada. Las cuatro plataformas comparten el selector de canciones, el control de audiencia, la paleta del banner y las colecciones con búsqueda y duración. La web aplica el tinte a la barra superior, la barra lateral, el reproductor y la navegación móvil. Windows lo aplica al marco nativo. Android e iOS mantienen su presentación sobre la biblioteca y tiñen el panel y sus márgenes seguros.
 
 En Windows, la [barra lateral](../platforms/windows/windows-native.md) ofrece una tarjeta de acceso al perfil propio debajo de Ajustes. Es una diferencia de presentación. En web, Android e iOS, **Amigos → Mi perfil** ofrece los mismos destinos de edición, privacidad y cuenta. La tarjeta no publica presencia ni altera las reglas sociales.
 

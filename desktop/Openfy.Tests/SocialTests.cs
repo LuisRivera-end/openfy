@@ -110,6 +110,10 @@ public class SocialTests
         Assert.Equal(0, cache.GetProperty("accessCheckMs").GetInt32());
         Assert.Equal(1, sample.GetProperty("events").GetProperty("protocol").GetInt32());
         Assert.Equal(3600000, sample.GetProperty("events").GetProperty("maxTrackMs").GetInt32());
+        var anthem = sample.GetProperty("profileSong");
+        Assert.False(anthem.GetProperty("autoplay").GetBoolean());
+        Assert.Equal(anthem.GetProperty("videoId").GetString(), songs[0].VideoId);
+        Assert.True(SocialContract.Valid(songs[0]));
         Assert.Single(filtered.Favorites);
         Assert.Null(SocialContract.Playback(new PlaybackEntry("local", "PERSONAL", songs[0])));
         Assert.Equal(songs[0], SocialContract.Playback(new PlaybackEntry("youtube", Song: songs[0])));

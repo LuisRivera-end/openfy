@@ -14,6 +14,11 @@ internal object SocialWire {
     private val link = Regex("openfy-social://(?:profile|playlist)/[a-f0-9]{32}")
     fun socialLink(value: String) = link.matches(value)
     private val video = Regex("[A-Za-z0-9_-]{11}")
+    fun cover(value: String) = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.userInfo == null && uri.port == -1 &&
+            listOf(".ytimg.com", ".googleusercontent.com", ".ggpht.com").any { uri.host?.endsWith(it, true) == true }
+    }.getOrDefault(false)
     private val allowedSongKeys = setOf("videoId", "title", "artists", "artwork", "duration", "album")
     fun invitation(raw: String) = raw.startsWith("openfy-social:v1:") && id.matches(raw.removePrefix("openfy-social:v1:"))
     fun bytes(value: String): ByteArray? = if (id.matches(value)) value.chunked(2).map { it.toInt(16).toByte() }.toByteArray() else null

@@ -1,6 +1,6 @@
 # Openfy en iOS nativo
 
-> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, editor de perfil y playlists por versión | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, perfil musical y playlists por versión | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
 El flujo pasa `OPENFY_VERSION`, `OPENFY_STAGE` y `OPENFY_CHANNEL` desde `package.json` al simulador y al IPA. Comprueba `OpenfyStage` y `OpenfyChannel` en Info.plist. El buscador filtra por canal y mantiene cachés separadas. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -11,6 +11,8 @@ El [estudio de Escenas](../../general/big-picture.md#integración-con-ios-y-andr
 El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción, Buscar y la página del artista. El resumen anual («Tu resumen») usa `WKWebView` + `WKURLSchemeHandler` (`openfy-recap://app/`, `ios/build/recap-player/`) con el motor compartido `recap-player/` (`RecapBridge.swift`, `RecapSchemeHandler.swift`, `RecapWebView.swift` y `RecapStoryView.swift`; compilado y probado en CI, con la validación en iPhone físico pendiente; ver [Tu resumen](../../system/recap.md)).
 
 ## Amigos
+
+La hoja de Amigos aplica la paleta del perfil a la vista de WKWebView y a sus márgenes mediante `profileTheme`. Al cerrarla se limpia el color. El selector de la biblioteca, las portadas y la reproducción manual de la canción de perfil se comparten con los demás clientes.
 
 El reproductor comunica la posición y los saltos manuales por el puente de WKWebView. La suspensión de iOS puede interrumpir una conexión incluso con audio en segundo plano. Al volver se comprueban las versiones y la audiencia. Consulta [Eventos y presencia](../../system/social.md#eventos-y-presencia).
 

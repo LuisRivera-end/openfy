@@ -24,6 +24,7 @@ export interface ArtistHeaderState {
   path: string
   name: string
   scrolled: boolean
+  back?: () => void
   canPlay: boolean
   play: () => void
 }

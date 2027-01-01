@@ -1,8 +1,24 @@
 <script setup lang="ts">
+import type { ProfilePalette } from '../../social/client/profile-theme'
 import SocialPanel from '../../social/client/SocialPanel.vue'
 import { parseReference } from '../../social/shared/links'
 const { ensure, social } = useSocial()
 const route = useRoute()
+const profile = shallowRef<ProfilePalette>()
+const panel = ref<InstanceType<typeof SocialPanel>>()
+const header = useArtistHeaderState()
+function heading(value?: { name: string, scrolled: boolean, canPlay: boolean }) {
+  if (value) header.value = { ...value, path: route.path, back: () => panel.value?.back(), play: () => panel.value?.playProfile() }
+  else if (header.value?.back) header.value = null
+}
+useArtistShellTheme(() => {
+  const p = profile.value
+  return p && { base: p['--of-top'], deep: p['--of-bg'], secondary: p['--of-surface'], surface: p['--of-lift'], neutral: false }
+})
+useProvidePageChrome(() => {
+  const p = profile.value
+  return p && { background: p['--of-top'], surface: p['--of-lift'], muted: p['--of-muted'], edge: p['--of-bg'] }
+})
 const source = computed(() => typeof route.query.share === 'string' ? route.query.share : undefined)
 const target = computed(() => {
   const hash = parseReference(route.hash.slice(1))
@@ -17,12 +33,65 @@ useHead({ title: 'Amigos · Openfy' })
 </script>
 <template>
   <div class="social-page">
-    <SocialPanel v-if="social" :key="route.fullPath" :client="social" :source="source" :target="target" />
+    <SocialPanel v-if="social" ref="panel" @heading="heading" :key="route.fullPath" :client="social" :source="source" :target="target" @palette="profile = $event" />
     <p v-else role="status">Abriendo Amigos…</p>
   </div>
 </template>
 
 <style>
+/* Profile pages reuse the sticky artist header and its glass controls. */
+:root.page-chrome .app-shell.artist-chrome:has(.of-profile) {
+  --profile-ink:#fafafa;--profile-line:#ffffff20;--profile-bar:80px;
+  --text:var(--profile-ink);--text-strong:var(--profile-ink);
+  --text-muted:var(--chrome-muted);--muted:var(--chrome-muted);--line:var(--profile-line);
+  background:linear-gradient(160deg,var(--chrome-background),var(--chrome-edge) 78%);
+  color:var(--profile-ink)
+}
+:root.page-chrome .app-shell.artist-chrome:has(.of-profile.of-bright) {--profile-ink:#14161a;--profile-line:#0002}
+:root.page-chrome .artist-chrome:has(.of-profile) :is(.main-column,#main,.social-page,.of-social.of-profile) {background:transparent}
+:root.page-chrome .artist-chrome:has(.of-profile) #main {max-width:none;padding:0}
+:root.page-chrome .artist-chrome:has(.of-profile) .topbar {
+  margin-bottom:calc(-1 * var(--profile-bar));height:var(--profile-bar);box-sizing:border-box;
+  color:#fff;background:transparent;border-color:transparent;position:sticky;top:0;z-index:20
+}
+:root.page-chrome .artist-chrome:has(.of-profile) .topbar.topbar-scrolled {
+  background:color-mix(in srgb,var(--chrome-background) 90%,transparent);border-color:var(--profile-line)
+}
+:root.page-chrome .artist-chrome:has(.of-profile) .topbar .topbar-artist-name {color:var(--profile-ink)}
+:root.page-chrome .artist-chrome:has(.of-profile) .topbar .topbar-artist-play {background:var(--profile-ink);color:var(--chrome-edge)}
+:root.page-chrome .artist-chrome:has(.of-profile) .topbar :is(.mobile-brand,.phone-inline,.search-field input) {color:white}
+:root.page-chrome .artist-chrome:has(.of-profile) > .sidebar {
+  background:color-mix(in srgb,var(--chrome-background) 62%,transparent);
+  border-color:var(--profile-line);color:var(--profile-ink)
+}
+:root.page-chrome .artist-chrome:has(.of-profile) > :is(.player-bar,.mobile-nav).glass {
+  color:var(--profile-ink);background:color-mix(in srgb,var(--chrome-surface) 90%,transparent);
+  box-shadow:0 12px 40px #0002,inset 0 0 0 1px var(--profile-line)
+}
+:root.page-chrome.transparency-off .artist-chrome:has(.of-profile) > :is(.player-bar,.mobile-nav).glass,
+:root.page-chrome.transparency-off .artist-chrome:has(.of-profile) .topbar.topbar-scrolled {background:var(--chrome-surface)}
+:root.page-chrome .artist-chrome:has(.of-profile) :is(.sidebar,.mobile-nav) :is(a.current,a:hover) {
+  color:var(--profile-ink);background:var(--chrome-surface);border-color:var(--profile-line)
+}
+:root.page-chrome .artist-chrome:has(.of-profile) :is(.brand,.collection-link,.now-playing-open,.now-playing-open strong,.transport button) {color:var(--profile-ink)}
+:root.page-chrome .artist-chrome:has(.of-profile) .player-bar .icon-button.active {background:var(--profile-ink);color:var(--chrome-edge)}
+:root.page-chrome .artist-chrome:has(.of-profile) .player-bar .seek-row {color:var(--chrome-muted)}
+:root.page-chrome .social-page .of-social.of-profile {min-height:0;max-width:none}
+/* Artist photography assumes light ink. A bright profile needs the opposite in the frame. */
+:root[data-theme][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) > .sidebar :is(.brand,.sidebar-empty p,.track-copy strong,.icon-button,.download-cover,.sidebar-empty button),
+:root[data-theme][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) > .player-bar :is(.play-button,.now-playing-open strong) {color:var(--profile-ink)}
+:root[data-theme][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) .topbar :is(.avatar,.topbar-back,.search-field,.import-top) {
+  color:#14161a;background:rgb(255 255 255 / 88%);border-color:#0002
+}
+:root[data-theme][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) .topbar .search-field :is(input,svg,.icon-button),
+:root[data-theme][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) .topbar .search-field input::placeholder {color:#353a41}
+:root.page-chrome .artist-chrome:has(.of-profile) .topbar .phone-inline {display:none}
+@media(max-width:760px),(pointer:coarse) and (max-height:500px) {
+  :root.page-chrome .app-shell.artist-chrome:has(.of-profile) {--profile-bar:calc(60px + var(--safe-top,0px));--sidebar-w:0px}
+  :root.page-chrome .artist-chrome:has(.of-profile) .topbar {grid-template-rows:auto;padding-block:var(--safe-top,0px) 0}
+  :root.page-chrome .artist-chrome:has(.of-profile) .topbar .global-search {display:none}
+  :root.page-chrome .artist-chrome:has(.of-profile) .topbar-left {min-width:0;gap:8px}
+}
 /* The PWA has a second header and a floating navigation bar outside Amigos. */
 @media (max-width: 580px) {
   .social-page .of-library :is(button, summary, input, select) {

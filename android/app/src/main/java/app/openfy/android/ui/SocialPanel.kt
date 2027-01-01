@@ -76,6 +76,7 @@ private class SocialPage(private val context: Context, val receive: (JsonObject)
             val stream = runCatching { context.assets.open("social" + url.path) }.getOrNull()
             if (stream != null) return WebResourceResponse(mime, "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), stream)
         }
+        if (!request.isForMainFrame && request.method == "GET" && SocialWire.cover(url.toString())) return null
         if (!request.isForMainFrame && request.method in setOf("POST", "OPTIONS") &&
             (url.scheme == "https" || (BuildConfig.DEBUG && url.scheme == "http" && url.host == "127.0.0.1"))) return null
         return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), null)
@@ -137,6 +138,7 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
     var requestToken by remember { mutableStateOf("") }
     var asked by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf<SocialPage?>(null) }
+    var profileBackground by remember(social.showing) { mutableStateOf<Color?>(null) }
     var failure by remember { mutableStateOf(false) }
     var initialized by remember { mutableStateOf(false) }
     var generation by remember { mutableIntStateOf(0) }
@@ -177,6 +179,10 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
         scope.launch {
             try {
                 when (action) {
+                    "profileTheme" -> {
+                        val hex = input.str("background")
+                        profileBackground = if (hex.matches(Regex("#[0-9a-fA-F]{6}"))) Color(android.graphics.Color.parseColor(hex)) else null
+                    }
                     "ready" -> initialized = true
                     "close" -> { ble.stop(); social.showing = false }
                     "status" -> {
@@ -284,7 +290,7 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
     }
     BackHandler(enabled = social.showing) { ble.stop(); social.showing = false }
     val updatedReceiver by rememberUpdatedState<(JsonObject) -> Unit> { receive(it) }
-    val modifier = if (social.showing) Modifier.fillMaxSize().background(colors.bg).safeDrawingPadding().imePadding()
+    val modifier = if (social.showing) Modifier.fillMaxSize().background(if (failure) colors.bg else profileBackground ?: colors.bg).safeDrawingPadding().imePadding()
                    else Modifier.size(1.dp).clearAndSetSemantics { }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!failure) {

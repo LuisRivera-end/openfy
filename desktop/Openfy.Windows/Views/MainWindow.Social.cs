@@ -14,10 +14,57 @@ public sealed partial class MainWindow
 {
     private WebView2? socialBrowser;
     private Grid? socialLayer;
+    private Grid socialHost = null!;
+    private AlbumTint? profileTint;
+    private bool profileLight;
+    private bool profileScrolled, profileCanPlay;
+    private string profileHeading = "";
+    private void ProfileAction(string command) =>
+        PostSocial(new { v = 1, action = "profileAction", visit = socialVisit, command });
+    private void UpdateProfileBar()
+    {
+        if (socialLayer == null || released) return;
+        bool showing = socialOpen && profileTint != null;
+        Grid.SetRow(socialLayer, showing ? 0 : 2);
+        Grid.SetRowSpan(socialLayer, showing ? 3 : 1);
+        Canvas.SetZIndex(socialLayer, showing ? 1 : 7);
+        if (!showing) { profileScrolled = profileCanPlay = false; profileHeading = ""; }
+        UpdateTopBarGlassColors();
+        UpdateTopBar();
+        if (socialOpen) UpdateTopBarScrollState(profileScrolled);
+        else UpdateArtistTopBarOnScroll();
+    }
+
+    private void SetProfileTint(AlbumTint? tint, bool light = false)
+    {
+        if (profileTint == tint && profileLight == light) return;
+        profileTint = tint;
+        profileLight = light;
+        if (!released) { UpdateFrameTint(); UpdateProfileBar(); }
+    }
+
+    private void ReceiveProfileTint(JsonElement message)
+    {
+        if (!message.TryGetProperty("visit", out var visit) || visit.GetInt32() != socialVisit) return;
+        static string? Hex(JsonElement m, string key) =>
+            m.TryGetProperty(key, out var field) && field.GetString() is { Length: 7 } value &&
+            value[0] == '#' && value.Skip(1).All(Uri.IsHexDigit) ? value : null;
+        if (Hex(message, "background") is { } bg && Hex(message, "surface") is { } surface &&
+            Hex(message, "muted") is { } muted && Hex(message, "edge") is { } edge)
+            SetProfileTint(new(bg, surface, muted, edge), message.GetProperty("light").GetBoolean());
+        else SetProfileTint(null);
+    }
+
+    private int socialVisit;
+    private void NavigateFromSidebar(Action action)
+    {
+        if (socialOpen) CloseFriends();
+        action();
+    }
     private Button? socialEntry;
     private CoreWebView2? socialCore;
     private global::Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2WebMessageReceivedEventArgs>? socialReceiver;
-    private bool socialOpen, socialReady;
+    private bool socialOpen, socialReady, socialContentVisible;
     private string socialSource = "";
     private string[] socialSummary = [];
     private long socialControl;
@@ -28,7 +75,7 @@ public sealed partial class MainWindow
 
     private Button FriendsButton()
     {
-        var button = Ui.Button("Amigos", () => OpenFriends());
+        var button = Ui.Button("Amigos", () => { if (socialOpen) CloseFriends(); else OpenFriends(); });
         button.MinWidth = button.Width = button.Height = button.MinHeight = 38;
         button.Padding = new(0);
         button.CornerRadius = new(19);
@@ -48,11 +95,14 @@ public sealed partial class MainWindow
     {
         if (released) return;
         profileCard?.Hide();
+        socialVisit++;
+        SetProfileTint(null);
         profileShortcut = shortcut;
         socialSource = source;
         socialOpen = true;
         if (socialLayer != null && socialBrowser == null) ReleaseSocial();
         socialOpen = true;
+        UpdateNavigation();
         if (socialLayer == null) _ = PrepareSocialAsync();
         else UpdateSocialVisibility();
     }
@@ -64,6 +114,7 @@ public sealed partial class MainWindow
         bool fromShortcut = profileShortcut != null;
         profileShortcut = null;
         UpdateSocialVisibility();
+        UpdateNavigation();
         (fromShortcut ? profileButton : socialEntry)?.Focus(FocusState.Programmatic);
     }
 
@@ -71,7 +122,8 @@ public sealed partial class MainWindow
     {
         if (released || socialLayer != null) return;
         var layer = socialLayer = new Grid { Background = Ui.Brush(Ui.P.Bg) };
-        Canvas.SetZIndex(layer, 60);
+        Grid.SetRow(layer, 2);
+        Canvas.SetZIndex(layer, 7);
         var waiting = new ProgressRing { IsActive = true, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var view = socialBrowser = new WebView2 { DefaultBackgroundColor = Ui.Brush(Ui.P.Bg).Color };
         AutomationProperties.SetName(view, "Amigos");
@@ -79,7 +131,7 @@ public sealed partial class MainWindow
         layer.Children.Add(view);
         layer.Children.Add(waiting);
         UpdateSocialVisibility();
-        root.Children.Add(layer);
+        socialHost.Children.Add(layer);
         try
         {
             string folder = Path.Combine(AppContext.BaseDirectory, "Assets", "Social");
@@ -180,11 +232,32 @@ public sealed partial class MainWindow
         // Keep a signed-in WebView alive for the account lease even while the panel is closed.
         socialLayer.Width = socialLayer.Height = socialOpen ? double.NaN : 1;
         socialLayer.Opacity = socialOpen ? 1 : 0;
+        // Foreground changes only affect the bridge. Keep the underlying page and scroll position intact.
+        if (socialContentVisible != socialOpen)
+        {
+            socialContentVisible = socialOpen;
+            if (socialOpen)
+            {
+                pageScroll.Visibility = searchSurface.Visibility = Visibility.Collapsed;
+                if (pageWash != null) pageWash.Visibility = Visibility.Collapsed;
+                artistMediaLayer.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                profileTint = null;
+                profileLight = false;
+                UpdateSearchSurface();
+                if (pageWash != null) pageWash.Visibility = Visibility.Visible;
+                UpdatePageWash();
+            }
+            UpdateFrameTint();
+            UpdateProfileBar();
+        }
         socialLayer.IsHitTestVisible = socialOpen;
         if (socialBrowser != null) socialBrowser.IsTabStop = socialOpen;
         PostSocial(new {
             v = 1, action = "visibility", visible = socialOpen, foreground = model.MainWindowVisible,
-            source = socialSource, shortcut = profileShortcut, light = root.ActualTheme == ElementTheme.Light, process = SocialProcess,
+            source = socialSource, shortcut = profileShortcut, visit = socialVisit, light = root.ActualTheme == ElementTheme.Light, process = SocialProcess,
             palette = new Dictionary<string, string> {
                 ["bg"] = Ui.P.Bg, ["text"] = Ui.P.Text, ["surface"] = Ui.P.Surface, ["raised"] = Ui.P.Raised,
                 ["accent"] = Ui.P.Accent, ["text-muted"] = Ui.P.TextMuted, ["on-accent"] = Ui.P.OnAccent
@@ -283,6 +356,17 @@ public sealed partial class MainWindow
                 case "near":
                     SetSocialRadio(m.GetProperty("token").GetString());
                     break;
+                case "profileHeading":
+                    if (m.GetProperty("visit").GetInt32() == socialVisit && profileTint != null) {
+                        profileHeading = m.TryGetProperty("name", out var title) ? title.GetString() ?? "" : "";
+                        profileCanPlay = m.TryGetProperty("canPlay", out var play) && play.GetBoolean();
+                        profileScrolled = m.TryGetProperty("scrolled", out var small) && small.GetBoolean();
+                        UpdateTopBarScrollState(profileScrolled);
+                    }
+                    break;
+                case "profileTheme":
+                    ReceiveProfileTint(m);
+                    break;
                 case "identity":
                     SetProfileIdentity(m.Deserialize<SidebarIdentity>(Contracts.Json));
                     break;
@@ -341,6 +425,7 @@ public sealed partial class MainWindow
         StopSocialRadio();
         if (socialCore != null) socialCore.PermissionRequested -= SocialPermission;
         socialReady = false;
+        SetProfileTint(null);
         SetProfileIdentity(null);
         socialEvent++;
         socialLastPlayback = null;
@@ -355,7 +440,7 @@ public sealed partial class MainWindow
     private void ReleaseSocial()
     {
         ReleaseSocialBrowser();
-        if (socialLayer != null) root.Children.Remove(socialLayer);
+        if (socialLayer != null) socialHost.Children.Remove(socialLayer);
         socialLayer = null;
         socialOpen = false;
     }

@@ -1,4 +1,5 @@
 import { createApp, h, ref } from 'vue'
+import type { ProfilePalette } from '../client/profile-theme'
 import SocialPanel from '../client/SocialPanel.vue'
 import { SocialController } from '../client/controller'
 import type { Host, Playback } from '../client/host'
@@ -19,6 +20,8 @@ const shell = window as BridgeWindow
 const android = location.origin === 'https://social.openfy.invalid'
 let bridge = shell.OpenfySocial || shell.webkit?.messageHandlers?.social || shell.chrome?.webview
 const platform = android || shell.OpenfySocial ? 'Android' : shell.chrome?.webview ? 'Windows' : 'iPhone'
+const visit = ref(0)
+const panel = ref<InstanceType<typeof SocialPanel>>()
 const visible = ref(false)
 const source = ref('')
 const requests = new Map<string, { accept: (value: unknown) => void, reject: (reason: Error) => void, timer: number }>()
@@ -76,8 +79,15 @@ function receive(input: unknown) {
       else call.accept(m.data)
       break
     }
+    case 'profileAction':
+      if (platform === 'Windows' && m.visit === visit.value && visible.value) {
+        if (m.command === 'back') panel.value?.back()
+        if (m.command === 'play') panel.value?.playProfile()
+      }
+      break
     case 'card': if (card) card.value = m.expanded === true; break
     case 'visibility': {
+      if (card && typeof m.visit === 'number') visit.value = m.visit
       shortcut.value = card && (m.shortcut === 'mine' || m.shortcut === 'edit' || m.shortcut === 'privacy' || m.shortcut === 'account')
         ? m.shortcut : undefined
       active = m.visible === true
@@ -109,10 +119,19 @@ function receive(input: unknown) {
 window.addEventListener('pagehide', () => { client.visibility(false); host.near?.('') })
 shell.openfyReceiveSocial = receive
 shell.chrome?.webview?.addEventListener('message', event => receive(event.data))
+function onPalette(p?: ProfilePalette) {
+  const root = document.documentElement
+  if (p) root.style.setProperty('--profile-bg', p['--of-bg'])
+  else root.style.removeProperty('--profile-bg')
+  send('profileTheme', { visit: visit.value, background: p?.['--of-top'], surface: p?.['--of-lift'],
+    muted: p?.['--of-muted'], edge: p?.['--of-bg'], light: p?.colorScheme === 'light' })
+}
 createApp({ setup: () => () => {
   if (!visible.value) return null
   const target = parseReference(source.value)
-  return h(SocialPanel, { key: source.value, client, target, shortcut: shortcut.value, source: target ? undefined : source.value })
+  return h(SocialPanel, { ref: panel, onPalette,
+    onHeading(value) { if (card) send('profileHeading', { visit: visit.value, ...value }) },
+    key: visit.value + source.value, client, target, shortcut: shortcut.value, source: target ? undefined : source.value })
 } }).mount('#social')
 if (android) {
   window.addEventListener('message', e => {

@@ -32,6 +32,8 @@ Share the event protocol in `social/client/live.ts`, `social/service/live.ts` an
 
 Run `node scripts/bench-social.mjs --test` for a synthetic registration, profile and publishing measurement. Use `node scripts/test-social-d1.mjs <miniflare> --playlists` for requests, JSON bytes, storage and D1 rows. Keep the `sharing` and `playlistCache` contract in sync across all four clients. Revalidate on open, resume, play and copy. Cache only metadata and limit the shared catalog to songs in published lists.
 
+Keep `profileSong` catalog-only and tap-to-play. Test profile colors across the entire shell and their removal on exit in `tests/e2e/social.spec.ts` and Windows `--social-check --social-capture`.
+
 See [Amigos](docs/system/social.md) and `tests/fixtures/social-contract.json`. All four clients use `social/client/` and `social/shared/`. The Worker and D1 database in `social/service/` remain separate from the player's SQLite database. Keep the account optional, exclude imported files, enforce audiences server-side and use free plans without billing. Only use fictitious identities with `node scripts/social-local.mjs --test --memory`.
 
 Run `vue-tsc -p social --noEmit`, the Social tests and `tests/e2e/social.spec.ts`. Also run `node scripts/build-social.mjs desktop/Openfy.Windows/Assets/Social` before a direct .NET build and `node scripts/build-social.mjs ios/build/social` before XcodeGen. Android uses `:app:buildSocial`. The public HTTPS origin is `OPENFY_SOCIAL_ORIGIN` for native bundles and `NUXT_PUBLIC_SOCIAL_ORIGIN` for Nitro. Keep provider credentials outside the repository and client bundles.

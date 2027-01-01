@@ -3,9 +3,16 @@ import { centered, cropRect, maxZoom, moveCrop } from '../../social/client/crop'
 import { officialOrigin } from '../../social/client/controller'
 import { copyText, copyTimeoutMs, shareOrCopy, shareTimeoutMs, systemShare } from '../../social/client/host'
 import { parseReference, shareText } from '../../social/shared/links'
+import { fallbackTheme, profileTheme } from '../../social/client/profile-theme'
 import fixture from '../fixtures/social-contract.json'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+test('white, dark and chromatic banners select a contrasting local profile surface', () => {
+  expect(fallbackTheme('#ffffff')?.colorScheme).toBe('light')
+  expect(fallbackTheme('#000000')?.colorScheme).toBe('dark')
+  expect(fallbackTheme('#dd1122')?.['--of-top']).not.toBe(fallbackTheme('#11aa99')?.['--of-top'])
+  expect(profileTheme(new Uint8ClampedArray(1024).fill(255))['--text']).toBe('#14161a')
+})
 test('profile and playlist URLs carry a reference without a credential or a lookup', () => {
   const contract = fixture.sharing
   expect(officialOrigin).toBe(contract.origin)

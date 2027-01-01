@@ -30,7 +30,8 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
     private var failureTimer: Task<Void, Never>?
     var startupTimeout: Duration = .seconds(15)
     private(set) var web: WKWebView?
-    @Published var presented = false { didSet { visibility() } }
+    @Published var profileBackground: Color?
+    @Published var presented = false { didSet { if !presented { profileBackground = nil }; visibility() } }
     @Published var scanning = false { didSet { visibility() } }
     @Published var exporting = false
     @Published var document: LibraryDocument?
@@ -207,6 +208,13 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
                 let rows = Array((input["summary"] as? [String] ?? []).prefix(4))
                 if summary != rows { summary = signed ? rows : [] }
                 if !signed { nearby.stop() }
+            case "profileTheme":
+                let hex = input["background"] as? String ?? ""
+                if hex.count == 7, hex.first == "#", let rgb = UInt32(hex.dropFirst(), radix: 16) {
+                    profileBackground = Color(red: Double(rgb >> 16) / 255,
+                                              green: Double((rgb >> 8) & 255) / 255,
+                                              blue: Double(rgb & 255) / 255)
+                } else { profileBackground = nil }
             case "close": presented = false
             case "installationKey":
                 guard initialized, web?.url?.standardizedFileURL == Self.index?.standardizedFileURL else { return }
@@ -259,7 +267,7 @@ struct SocialPanel: View {
 
     var body: some View {
         ZStack {
-            colors.bg.ignoresSafeArea()
+            (session.failed ? colors.bg : session.profileBackground ?? colors.bg).ignoresSafeArea()
             if let web = session.web, !session.failed {
                 SocialWebView(web: web)
                 if !session.loaded { ProgressView("Abriendo Amigos…") }

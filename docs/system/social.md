@@ -1,6 +1,6 @@
 # Openfy Social · Amigos, privacidad y biblioteca
 
-> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** 1.0.0 pre-release con eventos activos en el piloto, Firebase Spark, Workers Free y D1 | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
+> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** 1.0.0 pre-release con eventos activos en el piloto, Firebase Spark, Workers Free y D1. Perfil musical en validación local | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
 
 ## Acceso al piloto
 
@@ -23,9 +23,20 @@ El reproductor, las descargas y la biblioteca local siguen funcionando sin regis
 | Estado activo, canción actual y última escucha | Estado temporal de la cuenta | Tres selectores independientes, inicialmente Solo yo |
 | Biblioteca privada | Copia local y catálogo de referencias musicales en la cuenta | El propietario. En protección avanzada se cifra en el cliente |
 | Playlist publicada | Copia independiente de referencias remotas y sus permisos | La audiencia autorizada. Una lista compuesta solo de archivos locales se excluye |
+| Canción de perfil | Referencia opcional de catálogo en la cuenta | Quien puede abrir el perfil completo. No aparece en resultados de búsqueda ni en grupos |
 | Foto y banner | Versiones reducidas en el servicio y caché en el dispositivo visitante | Según acceso al perfil y aprobación de moderación |
 
 Un tema de catálogo que también se haya descargado conserva su referencia del catálogo. Un archivo importado nunca aporta una pista, un título, una ruta, un recuento de pistas ocultas ni una portada a otra persona. La proyección se construye con una lista de campos admitidos. El servicio vuelve a comprobarla. Una descripción, una imagen o un nombre que el usuario escriba o elija deliberadamente sí pueden contener información personal.
+
+## Perfil musical y colecciones
+
+En **Editar perfil → Elegir canción** se puede buscar por título, artista o álbum entre la música disponible en la biblioteca y la canción actual del catálogo. Se puede cambiar o quitar antes de guardar. La canción se muestra debajo de la biografía y en la tarjeta de Windows. Solo se reproduce al pulsar el botón. Al escuchar la de otra persona se vuelven a comprobar el acceso y la selección. Es una elección del perfil independiente de la actividad de escucha.
+
+El campo opcional `anthem` admite una referencia de catálogo validada, se elimina con `null` y se conserva si el cliente anterior lo omite. No requiere migrar D1. Para persistirlo hay que actualizar el Worker. El cliente comprueba la respuesta al guardar y avisa si el servicio aún no lo admite.
+
+El dispositivo extrae una paleta de una muestra de 16 × 16 del primer fotograma del banner. Si falta, usa el color del fondo. Un 60 % o más de píxeles claros con luminancia ponderada de al menos 200 sobre 255 activa texto oscuro. El tinte abarca el marco visible de la aplicación y se retira al dejar el perfil. La barra superior se superpone al banner y muestra el nombre al desplazarlo fuera de la vista. Si hay canción, la cabecera compacta conserva un control de reproducción manual. No se envía el muestreo al servidor.
+
+Las playlists compartidas permiten buscar dentro de la colección y reproducir en orden o en aleatorio. Se muestra la duración total cuando está completa y se adaptan las columnas al ancho disponible. El resumen incluye `firstVideo`, la primera referencia visible, extraída en la consulta de metadatos. Las portadas de catálogo se cargan según se necesitan, directamente por HTTPS desde ytimg.com, googleusercontent.com o ggpht.com y sus subdominios. La aplicación omite credenciales, parámetros y referente. El proveedor de imágenes recibe la conexión del dispositivo. Si falla la imagen y su miniatura, se usa una portada generada en el cliente. Las imágenes de canciones no se guardan en D1.
 
 ## Cuentas y permisos
 

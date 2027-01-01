@@ -242,11 +242,13 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
     <div class="main-column" :class="{ 'search-active': route.path === '/search' }">
       <header class="topbar" :class="{ 'topbar-scrolled': artistHeader?.scrolled }">
         <div class="topbar-left">
-          <DetailBar v-if="route.path.startsWith('/music/artist/')" variant="icon" fallback="/search" />
+          <button v-if="artistHeader?.back" class="topbar-back" aria-label="Volver" @click="artistHeader.back()"><OIcon name="back" :size="20" /></button>
+          <DetailBar v-else-if="route.path.startsWith('/music/artist/')" variant="icon" fallback="/search" />
           <NuxtLink v-else to="/" class="mobile-brand" :aria-label="t('nav.brandHome')" @click="tabClick('/')">openfy<span class="brand-dot">.</span></NuxtLink>
           <div v-if="artistHeader" class="topbar-artist-mini" :class="{ visible: artistHeader.scrolled }" :aria-hidden="!artistHeader.scrolled">
             <button
               type="button"
+              v-if="!artistHeader.back || artistHeader.canPlay"
               class="topbar-artist-play"
               :disabled="!artistHeader.canPlay || !artistHeader.scrolled"
               :tabindex="artistHeader.scrolled ? 0 : -1"

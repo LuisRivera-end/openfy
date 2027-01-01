@@ -35,6 +35,11 @@ class SocialTest {
         assertEquals(cache.getValue("order").jsonArray.map { "youtube:" + it.jsonPrimitive.content },
             lists.first().jsonObject.getValue("trackIds").jsonArray.map { it.jsonPrimitive.content })
         assertEquals(0, cache.getValue("accessCheckMs").jsonPrimitive.int)
+        val anthem = sample.getValue("profileSong").jsonObject
+        assertEquals("false", anthem.getValue("autoplay").jsonPrimitive.content)
+        assertEquals("cat11111111", anthem.getValue("videoId").jsonPrimitive.content)
+        assertTrue(SocialWire.cover(anthem.getValue("cover").jsonPrimitive.content))
+        assertFalse(SocialWire.cover(anthem.getValue("blocked").jsonPrimitive.content))
         val events = sample.getValue("events").jsonObject
         assertEquals(1, events.getValue("protocol").jsonPrimitive.int)
         assertEquals(3600000, events.getValue("maxTrackMs").jsonPrimitive.int)
