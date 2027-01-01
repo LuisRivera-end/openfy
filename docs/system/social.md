@@ -238,7 +238,7 @@ En diez minutos con una playlist abierta, cinco reproducciones y una copia, los 
 
 ### Ahorro posterior sobre la versión por eventos
 
-El 31 de diciembre de 2026 se repitió el mismo ensayo local con 100 cuentas sobre la versión por eventos `e1a84c11` y el código actual. Incluye las altas y la carga inicial. Las cifras de OPTIONS, comprobaciones de transporte y cuota del objeto son estimaciones. Estos cambios todavía no están desplegados en el piloto.
+El 31 de diciembre de 2026 se repitió el mismo ensayo local con 100 cuentas sobre la versión por eventos `e1a84c11` y el código actual. Incluye las altas y la carga inicial. Las cifras de OPTIONS, comprobaciones de transporte y cuota del objeto son estimaciones. El servicio del piloto incluye estos cambios desde el 31 de diciembre de 2026. Las aplicaciones instaladas obtienen el resto del ahorro al actualizarse.
 
 | Métrica | Una hora | Dos horas | Cuatro horas |
 |---|---:|---:|---:|
@@ -371,7 +371,11 @@ El 31 de diciembre de 2026 se ensayó este orden con los dos paquetes generados 
 
 ### Canal del piloto verificado el 31 de diciembre de 2026
 
-El Worker `openfy-social` sirve la versión `59fb9185-28c4-40f6-9e66-ddfc20d34471` al 100 % del tráfico en el momento de la comprobación. La migración `social-live-v1` creó el objeto `SocialLive` con SQLite y enlace `LIVE`. Se conservaron D1, los dos secretos, las variables existentes y la limpieza cada 15 minutos. El panel de facturación confirmó Workers Free como única suscripción y la ausencia de método de pago antes y después del despliegue. Se comprobó que el código publicado coincide byte a byte con el paquete local de Wrangler.
+El Worker `openfy-social` sirve la versión `21093d91-c96d-4c97-9a70-c2a276b12d59`, generada desde el commit `200c7aa5`, al 100 % del tráfico. Sustituye a `59fb9185-28c4-40f6-9e66-ddfc20d34471`. Se aplicaron en orden `schema.sql`, el Worker, el recuento y la retirada de `social_payload`. La base conservó sus documentos y `social_usage` coincidió con la suma real. Después se comprobaron los dos formatos de petición, el rechazo sin sesión, la apertura y el cierre del canal y `configure-social.mjs --verify`. Para volver a la versión anterior hay que recrear antes `social_payload`.
+
+Los párrafos siguientes describen la primera activación de los eventos, ese mismo día, con la versión `59fb9185`.
+
+La migración `social-live-v1` creó el objeto `SocialLive` con SQLite y enlace `LIVE`. Se conservaron D1, los dos secretos, las variables existentes y la limpieza cada 15 minutos. El panel de facturación confirmó Workers Free como única suscripción y la ausencia de método de pago antes y después del despliegue. Se comprobó que el código publicado coincide byte a byte con el paquete local de Wrangler.
 
 En el piloto, `config.events` devolvió 1 y `/v1/events` aceptó WSS con HTTP 101. Con permisos de invitado se comprobó la lectura de un perfil público, la respuesta condicional de una playlist, un aviso espontáneo durante la suscripción, la continuidad de la secuencia, el ping tras 51 segundos, la recuperación tras un corte y la detección de una versión desactualizada. El acceso a datos de cuenta sin sesión devolvió 401 y una sesión inválida cerró el canal con 4001. El cierre ordinario devolvió 1000. En los [sockets con hibernación](https://developers.cloudflare.com/workers/runtime-apis/websockets/#close-events), el objeto debe contestar a la trama de cierre incluso en estado `CLOSING`. Un corte sin trama, identificado por 1006, no se confirma.
 
