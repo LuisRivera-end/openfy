@@ -1,6 +1,6 @@
 # Identidad visual de artista
 
-> **Categoría:** Spec de diseño · General (Diseño UI) | **Plataformas:** Windows, Web/PWA, Android | **Estado:** Implementado
+> **Categoría:** Spec de diseño · General (Diseño UI) | **Plataformas:** Windows, Web/PWA, Android, iOS | **Estado:** Implementado con degradado fijo en Windows y web/PWA
 
 Fecha: 19 de noviembre de 2026. Alcance: Windows nativo, web/PWA y Android nativo.
 
@@ -10,9 +10,7 @@ La página de artista era una tarjeta oscura con el banner y una sombra negra, s
 
 ## Idea
 
-**El color del artista es el dueño de la página.** La imagen que se dibuja (banner, o retrato si no hay banner) da una paleta; toda la página se pinta con ella y el tono cambia por secciones. Si Apple Music tiene un vídeo editorial del artista, sustituye al banner en la cabecera.
-
-Es la versión de Openfy, no una copia de Apple Music: el nombre se queda abajo a la izquierda, alineado con la retícula del contenido, en la tipografía display actual (bold, tracking negativo, 40–88 px).
+El banner o, en su ausencia, el retrato proporciona la paleta. La foto y el vídeo editorial comparten el mismo fundido. El nombre y las acciones se centran sobre la parte inferior de la cabecera en escritorio.
 
 ## Tokens
 
@@ -20,43 +18,24 @@ La regla `artistTheme` (más abajo) devuelve:
 
 | Token | Uso |
 | --- | --- |
-| `base` | Fondo de la cabecera y de «Canciones populares». Color al que se funde el medio de la cabecera. |
-| `secondary` | Fondo de «Último lanzamiento», «Álbumes» y «Singles y EPs». |
-| `deep` | Fondo de «Fans también escuchan»; icono del botón de reproducir. |
+| `base` | Tono superior del fondo y de la barra compacta. |
+| `secondary` | Tono intermedio del degradado. |
+| `deep` | Tono inferior e icono del botón de reproducir. |
 | `surface` | Filas de la tabla en hover/selección y botones de cristal. |
 | `neutral` | `true` cuando la imagen es casi gris (por ejemplo, retratos en blanco y negro). |
 
-- El texto principal es blanco (`#FFFFFF`) y el secundario usa `#EDEDF0` opaco.
-- `base`, `secondary`, `deep` y `surface` mantienen la luminancia de diseño en 0,14 como máximo antes de redondear. El texto secundario conserva al menos 4,5:1, incluso en filas seleccionadas.
-- El final de la página se funde en el fondo de la app (`#09090B` en web y Android, el fondo de la ventana en Windows).
+- El texto principal es blanco y el secundario usa `#D4D4DC`. Los límites de luminancia de la paleta se describen en la regla de color.
+- En Windows y web/PWA, el borde inferior conserva `deep` en los perfiles del catálogo. Android termina con una transición al fondo de la aplicación.
 
 ## Composición
 
-```
-┌──────────────────────────────────────────────────────────────┐
-│  vídeo / banner a todo el ancho del área de contenido        │
-│  (recorte que conserva el tercio superior)                   │
-│                                                              │
-│  ░░░░ degradado: transparente → base ░░░░░░░░░░░░░░░░░░░░░░  │
-│  Artista                                                     │
-│  NOMBRE DEL ARTISTA (display, abajo a la izquierda)          │
-├──────────────────────────────────────────────────────────────┤ base
-│  (●▶)  [Aleatorio]  [Volver a buscar]*                       │
-│  Canciones populares                       Ver todas         │
-│  1  ▣ Título ……………………………………………… álbum ………… 3:57         │
-├──────────────────────────────────────────────────────────────┤ base → secondary
-│  Último lanzamiento · Álbumes · Singles y EPs                │
-├──────────────────────────────────────────────────────────────┤ secondary → deep
-│  Fans también escuchan                                       │
-└──────────────────────────────────────────────────────────────┘ deep → fondo de la app
-* «Volver a buscar» solo existe en Windows.
-```
+El degradado se mide sobre el alto visible de la ventana. Al desplazar el catálogo, una misma fila pasa del tono profundo al secundario y después al color base. Al regresar, recorre esos tonos en orden inverso.
 
 - La cabecera ocupa todo el ancho del área de contenido. En la web, la foto o vídeo se extiende desde el buscador y la barra de regreso hasta el nombre y los controles. El fundido protege la lectura sobre fotogramas claros y conecta la cabecera con las canciones. La navegación lateral, el buscador, el perfil y el reproductor toman tonos del mismo artista mientras la ficha está abierta.
 - El botón circular de información de la cabecera abre un diálogo con el retrato y la biografía, en la web, Windows y Android. Desde el 2026-11-20 no hay sección «Acerca de» en el cuerpo de la página (como en Apple Music): la biografía solo se repite en ese diálogo. Los controles y la biografía conservan su propio foco y destino al cerrar.
-- Las canciones y el último lanzamiento quedan en dos columnas únicamente cuando el panel de contenido mide al menos 700 px. En paneles compactos, como el Fold 2 desplegado con barra lateral, el lanzamiento queda debajo de la lista.
-- Sin banner: el retrato redondo (210 px, 140 px en estrecho) queda a la izquierda del nombre, sobre `base`. Ya no se usa el retrato desenfocado.
-- El fondo de la página es un único degradado vertical con paradas ancladas a las secciones. La barra superior (DetailBar en web, la barra del catálogo en Windows y la barra de Android) toma el color de la sección que pasa por debajo; el cambio se interpola a medida que se desplaza la página.
+- En escritorio el último lanzamiento queda a la izquierda y las canciones populares a la derecha. En paneles compactos se apilan con el lanzamiento arriba.
+- Sin banner se muestra el retrato redondo sobre un resplandor tenue del color del artista.
+- En Windows y web/PWA el degradado vertical se fija a la ventana según `tests/fixtures/artist-viewport-contract.json`. Sigue a iOS Clásico y Glass (`ArtistPage.swift`), con `base` hasta el 42 %, `secondary` al 72 % y `deep` al 100 %. La cabecera se funde con el color visible y la barra compacta toma `base`. Android conserva las transiciones entre secciones.
 - Botón de reproducir: un disco blanco de 56 px con el icono en `deep`. «Aleatorio» y «Volver a buscar» usan una superficie con blanco al 12 % sobre `deep`, y al 18 % al pasar el puntero.
 - El foco de teclado es un anillo blanco de 2 px con un separador de 2 px de `base`.
 
@@ -92,19 +71,19 @@ La regla `artistTheme` (más abajo) devuelve:
 
 ## Regla `artistTheme`
 
-Las implementaciones gemelas son `shared/utils/artist-theme.ts`, `desktop/Openfy.Core/ArtistTheme.cs` y `android/app/src/main/java/app/openfy/android/ui/ArtistTheme.kt`. La fijación es `tests/fixtures/artist-theme-contract.json`, con una tolerancia de ±2 por canal en las salidas hex.
+Las implementaciones gemelas son `shared/utils/artist-theme.ts`, `desktop/Openfy.Core/ArtistTheme.cs`, `ios/Openfy/UI/Detail/DetailTint.swift` y `android/app/src/main/java/app/openfy/android/ui/ArtistTheme.kt`. La fijación es `tests/fixtures/artist-theme-contract.json`, con una tolerancia de ±2 por canal en las salidas hex.
 
 Entrada: una muestra de 16 × 16 píxeles RGB de la imagen (256 píxeles). Cada plataforma reduce la imagen con su API y convierte a RGB. Si falta la imagen, se devuelve el tema neutro.
 
 1. Para cada píxel con canales en 0..1: `max`, `min` y `croma = max − min`. Se calcula también el tono HSL en grados.
 2. Los píxeles con `max < 0.08` o `min > 0.92` (casi negros o casi blancos) no votan tono, pero sí cuentan para el croma medio.
 3. Hay 12 cubetas de tono de 30° (la cubeta 0 cubre [0°, 30°)). Cada píxel que vota suma su `croma` como peso y suma `croma × (r, g, b)` al color de la cubeta.
-4. `cromaMedio` es la suma de los cromas entre los 256 píxeles. Si `cromaMedio < 0.08` o el peso total votado es 0, el tema es **neutro**: `base` = HSL(215°, 0.18, 0.30), `secondary` = HSL(230°, 0.14, 0.26) y `neutral = true`.
-5. Si no, la cubeta de mayor peso es la dominante (con empate gana el índice menor). Su color medio ponderado se pasa a HSL; la saturación se ajusta a [0.45, 0.85] y la luminosidad HSL a [0.22, 0.60]. El resultado es `base`.
+4. `cromaMedio` es la media de los cromas de los 256 píxeles. Si `cromaMedio < 0.08` o el peso total votado es 0, el tema es **neutro**: `base` = HSL(220°, 0.08, 0.12), `secondary` = HSL(225°, 0.06, 0.10) y `neutral = true`.
+5. Si no, la cubeta de mayor peso es la dominante (con empate gana el índice menor). Su color medio ponderado se pasa a HSL; la saturación se ajusta a [0.28, 0.58] y la luminosidad HSL a [0.12, 0.20]. El resultado es `base`.
 6. `secondary`: la cubeta de mayor peso cuya distancia circular a la dominante sea ≥ 2 cubetas y cuyo peso sea ≥ 0.15 × el peso de la dominante (con empate gana el índice menor). Se le aplican los mismos ajustes que a `base`. Si no existe, es `base` con el tono girado +20°.
-7. Ajuste de contraste para `base` y `secondary`: si la luminancia relativa WCAG de HSL(h, s, l) supera 0.14, se busca por bisección (24 iteraciones sobre [0, l]) la mayor `l` que dé luminancia ≤ 0.14.
-8. `deep` = HSL(base.h, base.s, base.l × 0.45).
-9. `surface` mezcla `base` con blanco al 10 % si la luminancia se mantiene en 0.14 o menos. Cuando la mezcla supera ese valor, oscurece cada canal multiplicándolo por 0.82.
+7. Si la luminancia relativa supera 0.040 para `base` o 0.032 para `secondary`, se reduce la luminosidad HSL por bisección en 24 iteraciones hasta cumplir el límite.
+8. `deep` = HSL(base.h, base.s × 0.85, base.l × 0.55).
+9. `surface` mezcla `base` con blanco al 7 % si la luminancia se mantiene en 0.068 o menos. Cuando la mezcla supera ese valor, multiplica cada canal de la base por 1.18 y lo limita a 1.
 10. Las salidas son `#rrggbb` en minúsculas, con cada canal redondeado (`Math.round`, *round half away from zero* en C# y Kotlin, `MidpointRounding.AwayFromZero`).
 
 La luminancia relativa WCAG: cada canal sRGB se linealiza con `c ≤ 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ^ 2.4`, y luego `0.2126 R + 0.7152 G + 0.0722 B`.

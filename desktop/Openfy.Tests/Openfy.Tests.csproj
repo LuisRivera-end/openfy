@@ -6,6 +6,7 @@
   <ItemGroup><None Include="../../tests/fixtures/listening-contract.json" Link="listening-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/ambient-contract.json" Link="ambient-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/artist-theme-contract.json" Link="artist-theme-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
+  <ItemGroup><None Include="../../tests/fixtures/artist-viewport-contract.json" Link="artist-viewport-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/album-tint-contract.json" Link="album-tint-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/theme-migration-contract.json" Link="theme-migration-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>
   <ItemGroup><None Include="../../tests/fixtures/palette-contract.json" Link="palette-contract.json" CopyToOutputDirectory="PreserveNewest"/></ItemGroup>

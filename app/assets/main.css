@@ -1481,17 +1481,18 @@ h1, h2 { text-wrap: balance; }
   :root .page-content .search-rail { margin-inline: calc(-1 * (var(--gutter, 20px) + var(--safe-left))) calc(-1 * (var(--gutter, 20px) + var(--safe-right))); padding-inline: calc(var(--gutter, 20px) + var(--safe-left)) calc(var(--gutter, 20px) + var(--safe-right)); scroll-padding-inline: calc(var(--gutter, 20px) + var(--safe-left)) calc(var(--gutter, 20px) + var(--safe-right)); }
 }
 
-/* Artist identity */
+/* The catalog moves over the same viewport gradient as iOS, including behind the sidebar. */
 :root .main-column.artist-tinted {
-  background: linear-gradient(
-    180deg,
-    var(--artist-base, #3f4a5a) 0%,
-    var(--artist-base, #3f4a5a) var(--artist-stop-popular, 450px),
-    var(--artist-secondary, #3a3f4f) var(--artist-stop-releases, 900px),
-    var(--artist-deep, #1c2129) var(--artist-stop-about, 1400px),
-    #09090b var(--artist-stop-end, 1800px),
-    #09090b 100%
-  );
+  isolation: isolate;
+  background: transparent;
+}
+:root .main-column.artist-tinted::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--artist-base) 0% 42%, var(--artist-secondary) 72%, var(--artist-deep) 100%);
 }
 :root .artist-page { padding-top: 0; min-height: 100vh; container: artist-content / inline-size; }
 .main-column.artist-tinted #main:focus-visible { outline: none; }

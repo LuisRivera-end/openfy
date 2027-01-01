@@ -138,58 +138,20 @@ function syncHeaderState() {
 }
 watch([() => artist.value?.name, titleScrolled, () => visibleSongs.value.length, () => route.path], syncHeaderState, { immediate: true })
 
-/* Dynamic gradient stop anchoring */
+/* The hero extends under the top bar. Its offset is independent of the catalog length. */
 const heroRef = ref<HTMLElement>()
 const stageRef = ref<HTMLElement>()
 const titleRef = ref<HTMLElement>()
-const overviewRef = ref<HTMLElement>()
-const releasesWrapRef = ref<HTMLElement>()
-const videosRef = ref<HTMLElement>()
-const similarRef = ref<HTMLElement>()
 const videoGridRef = ref<{ canPrev: boolean; canNext: boolean; move: (direction: number) => void } | null>(null)
-
-const stopPopular = ref('520px')
-const stopReleases = ref('980px')
-const stopAbout = ref('1480px')
-const stopEnd = ref('1860px')
 
 const heroBackdropOffset = ref('0px')
 
-/** The wash is painted on the whole content panel (.main-column), so the top bar takes the section colour as well. */
-let column: HTMLElement | null = null
-function paintColumn() {
-  if (!import.meta.client) return
-  column ??= document.querySelector<HTMLElement>('.main-column')
-  if (!column) return
-  column.classList.add('artist-tinted')
-  const values: Record<string, string> = {
-    '--artist-base': theme.value.base, '--artist-secondary': theme.value.secondary, '--artist-deep': theme.value.deep,
-    '--artist-stop-popular': stopPopular.value, '--artist-stop-releases': stopReleases.value, '--artist-stop-about': stopAbout.value, '--artist-stop-end': stopEnd.value,
-  }
-  for (const [name, value] of Object.entries(values)) column.style.setProperty(name, value)
-}
-function releaseColumn() {
-  if (!column) return
-  column.classList.remove('artist-tinted')
-  for (const name of ['--artist-base', '--artist-secondary', '--artist-deep', '--artist-stop-popular', '--artist-stop-releases', '--artist-stop-about', '--artist-stop-end']) column.style.removeProperty(name)
-  column = null
-}
-
-function updateStops() {
-  if (!import.meta.client) return
-  column ??= document.querySelector<HTMLElement>('.main-column')
-  const origin = (column || document.querySelector('.artist-page'))?.getBoundingClientRect().top
-  if (origin === undefined) return
-  if (stageRef.value) heroBackdropOffset.value = `${Math.max(0, Math.round(stageRef.value.getBoundingClientRect().top - origin))}px`
-  const bottom = (element: HTMLElement) => `${Math.round(element.getBoundingClientRect().bottom - origin)}px`
-  if (overviewRef.value) stopPopular.value = bottom(overviewRef.value)
-  if (releasesWrapRef.value) stopReleases.value = bottom(releasesWrapRef.value)
-  const finalSection = similarRef.value || videosRef.value || releasesWrapRef.value || overviewRef.value
-  if (finalSection) {
-    stopAbout.value = bottom(finalSection)
-    stopEnd.value = `${Math.round(finalSection.getBoundingClientRect().bottom - origin + 180)}px`
-  }
-  paintColumn()
+function updateHeroOffset() {
+  const stage = stageRef.value
+  const column = stage?.closest('.main-column')
+  if (!stage || !column) return
+  const offset = stage.getBoundingClientRect().top - column.getBoundingClientRect().top
+  heroBackdropOffset.value = `${Math.max(0, Math.round(offset))}px`
 }
 
 let heroObserver: IntersectionObserver | undefined
@@ -197,10 +159,9 @@ let titleObserver: IntersectionObserver | undefined
 let resizeObserver: ResizeObserver | undefined
 
 /** The sections render only once the profile has loaded, so observers follow the elements instead of the mount. */
-watch(() => [heroRef.value, titleRef.value, overviewRef.value, releasesWrapRef.value, videosRef.value, similarRef.value] as const, elements => {
+watch([heroRef, titleRef, stageRef], ([hero, titleEl, stage]) => {
   if (!import.meta.client) return
   heroObserver?.disconnect(); titleObserver?.disconnect(); resizeObserver?.disconnect()
-  const [hero, titleEl] = elements
   if (hero) {
     heroObserver = new IntersectionObserver(([entry]) => {
       heroVisible.value = !!entry?.isIntersecting
@@ -216,13 +177,14 @@ watch(() => [heroRef.value, titleRef.value, overviewRef.value, releasesWrapRef.v
   } else {
     titleScrolled.value = false
   }
-  resizeObserver = new ResizeObserver(() => { updateStops() })
-  for (const element of elements) if (element) resizeObserver.observe(element)
-  const topbar = column?.querySelector('.topbar')
-  if (topbar) resizeObserver.observe(topbar)
-  void nextTick(() => { updateStops() })
+  if (stage) {
+    resizeObserver = new ResizeObserver(updateHeroOffset)
+    resizeObserver.observe(stage)
+    const topbar = stage.closest('.main-column')?.querySelector('.topbar')
+    if (topbar) resizeObserver.observe(topbar)
+    updateHeroOffset()
+  }
 }, { flush: 'post' })
-watch(theme, () => { paintColumn() })
 
 onMounted(() => {
   document.addEventListener('visibilitychange', onVisibilityChange)
@@ -230,7 +192,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (headerState.value?.path === route.path) headerState.value = null
-  releaseColumn()
   heroObserver?.disconnect()
   titleObserver?.disconnect()
   resizeObserver?.disconnect()
@@ -246,10 +207,6 @@ onBeforeUnmount(() => {
       '--artist-secondary': theme.secondary,
       '--artist-deep': theme.deep,
       '--artist-surface': theme.surface,
-      '--artist-stop-popular': stopPopular,
-      '--artist-stop-releases': stopReleases,
-      '--artist-stop-about': stopAbout,
-      '--artist-stop-end': stopEnd,
       '--artist-cover-offset': heroBackdropOffset,
     }"
   >
@@ -323,7 +280,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <div ref="overviewRef" class="artist-overview" :class="{ 'with-latest': latest }">
+      <div class="artist-overview" :class="{ 'with-latest': latest }">
         <aside v-if="latest" class="catalog-section artist-latest" aria-labelledby="artist-latest-title">
           <div class="artist-latest-heading"><h2 id="artist-latest-title">Último lanzamiento</h2></div>
           <NuxtLink :to="`/music/album/${latest.album.id}`" class="artist-latest-card">
@@ -353,7 +310,7 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <div ref="releasesWrapRef" class="artist-releases">
+      <div class="artist-releases">
         <ArtistShelf
           v-for="release in visibleReleases"
           :key="release.kind"
@@ -375,7 +332,6 @@ onBeforeUnmount(() => {
 
       <section
         v-if="hasVideosSection"
-        ref="videosRef"
         class="artist-shelf artist-videos-shelf"
         :class="{ 'is-expanded': expandedShelves.videos }"
         aria-labelledby="artist-videos-title"
@@ -452,7 +408,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <div v-if="similar.length" ref="similarRef">
+      <div v-if="similar.length">
         <ArtistShelf
           kind="artist"
           heading-id="artist-similar-title"

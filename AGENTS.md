@@ -29,6 +29,10 @@ Web/PWA, Windows, Android e iOS deben comportarse igual: reglas, orden, límites
 - Actualiza [CLAUDE.md](CLAUDE.md) y este archivo si cambian los comandos, la arquitectura o los contratos.
 - En la entrega, indica qué documentos actualizaste o que no hacía falta ninguno.
 
+# Perfiles de artista
+
+Conserva la paleta compartida en `tests/fixtures/artist-theme-contract.json`. El degradado de los perfiles del catálogo en Windows y web/PWA sigue la referencia de iOS en `ArtistPage.swift`. Verifica las posiciones de `tests/fixtures/artist-viewport-contract.json` con `ArtistThemeTests`, `tests/e2e/artist-identity.spec.ts` y el [recorrido nativo](docs/platforms/windows/native-design-parity.md). La longitud de la discografía y la presencia de artistas similares no determinan los colores visibles.
+
 # Canales de actualización
 
 Usa `version` numérica y `openfyChannel` en `package.json` (estable si falta). Conserva `tests/fixtures/update-channel-contract.json` en TypeScript, C#, Kotlin y Swift. La final requiere una compilación mayor. La etapa `openfyStage` solo afecta al nombre. Publica 1.0.0 pre-release como estable y reserva la beta para macOS. Comprueba la Source estable de AltStore con `tests/unit/altstore-source.test.ts` y consulta [canales de actualización](docs/system/release-channels.md).

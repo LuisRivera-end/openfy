@@ -240,13 +240,24 @@ public sealed partial class MainWindow
         static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button)
             .GetPattern(PatternInterface.Invoke)).Invoke();
 
+        void CheckArtistBackdrop()
+        {
+            var stops = (pageWash?.Background as LinearGradientBrush)?.GradientStops;
+            Require(CurrentArtistTheme is { } palette && stops != null
+                && stops.Count == 4 && stops[0].Offset == 0 && stops[0].Color == ArtistThemes.Color(palette.Base)
+                && Math.Abs(stops[1].Offset - ArtistTheme.BaseEnd) < 1e-6 && stops[1].Color == stops[0].Color
+                && Math.Abs(stops[2].Offset - ArtistTheme.SecondaryPosition) < 1e-6 && stops[2].Color == ArtistThemes.Color(palette.Secondary)
+                && stops[3].Offset == 1 && stops[3].Color == ArtistThemes.Color(palette.Deep),
+                "El degradado del artista no conserva los tres tonos en el área visible.");
+        }
+
         async Task CheckArtistLayout(string slug)
         {
             var buttons = Elements(catalog).OfType<Button>();
             var info = buttons.FirstOrDefault(button => AutomationProperties.GetName(button) == $"Acerca de {model.Heading}");
             Require((info != null) == !string.IsNullOrWhiteSpace(model.Description), "El botón de información no coincide con la biografía.");
             Require(!Elements(catalogTail).OfType<TextBlock>().Any(text => text.Text == "Acerca de"), "La biografía sigue en la página.");
-            Require((artistDeepAnchor != null) == (model.SimilarArtists.Count > 0), "El lavado profundo no sigue a los artistas similares.");
+            CheckArtistBackdrop();
             if (info != null)
             {
                 Invoke(info);
@@ -338,7 +349,7 @@ public sealed partial class MainWindow
             int artistsArg = Array.IndexOf(arguments, "--visual-artists");
             if (artistsArg >= 0 && artistsArg + 1 < arguments.Length)
             {
-                // Opt-in artist identity review with real search results: featured result, header and the section tones.
+                // Opt-in artist identity review with real search results: featured result, header and the viewport gradient.
                 AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940));
                 var artistStates = new List<object>(); int index = 0;
                 foreach (var name in arguments[artistsArg + 1].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -356,8 +367,8 @@ public sealed partial class MainWindow
                     if (arguments.Contains("--visual-composed")) await CaptureComposedWindow(slug + "-hero");
                     else await Capture(slug + "-hero");
                     await CheckArtistLayout(slug);
-                    pageScroll.ChangeView(null, pageScroll.ScrollableHeight * .5, null, true); await Task.Delay(700); await Capture(slug + "-middle");
-                    pageScroll.ChangeView(null, pageScroll.ScrollableHeight, null, true); await Task.Delay(700); await Capture(slug + "-end");
+                    pageScroll.ChangeView(null, pageScroll.ScrollableHeight * .5, null, true); await Task.Delay(700); await Capture(slug + "-middle"); CheckArtistBackdrop();
+                    pageScroll.ChangeView(null, pageScroll.ScrollableHeight, null, true); await Task.Delay(700); await Capture(slug + "-end"); CheckArtistBackdrop();
                     pageScroll.ChangeView(null, 0, null, true);
                     var theme = CurrentArtistTheme;
                     artistStates.Add(new { name, artist = found.Name, banner = model.CatalogBanner != null, theme, video = ArtistVideoVisible });

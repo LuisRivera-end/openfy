@@ -252,7 +252,7 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
       <footer><NuxtLink to="/settings" :class="{ current: route.path === '/settings' || route.path.startsWith('/settings/') }"><OIcon name="settings" />{{ t('nav.settings') }}</NuxtLink><span class="connection" :class="{ connected: library.connected }"><i></i>{{ library.connected ? t('connection.pcConnected') : t('connection.pcDisconnected') }}</span></footer>
     </aside>
 
-    <div class="main-column" :class="{ 'search-active': route.path === '/search' }">
+    <div class="main-column" :class="{ 'search-active': route.path === '/search', 'artist-tinted': artistChrome && route.path.startsWith('/music/artist/') }">
       <header class="topbar" :class="{ 'topbar-scrolled': artistHeader?.scrolled }">
         <div class="topbar-left">
           <button v-if="artistHeader?.back" class="topbar-back" aria-label="Volver" @click="artistHeader.back()"><OIcon name="back" :size="20" /></button>

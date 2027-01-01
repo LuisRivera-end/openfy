@@ -230,6 +230,7 @@
 /* Unified centered Apple-Music-grade editorial hero across desktop and mobile. */
 :root .artist-page .artist-stage {
   --artist-glow-gutter: var(--artist-bleed);
+  background: transparent;
   overflow: visible;
   flex-direction: column;
   align-items: center;
@@ -256,7 +257,6 @@
   inset-block-end: 0;
   overflow: hidden;
   border-radius: 0;
-  mask-image: none;
 }
 
 /* Seamless mirrored banner continuation behind the frosted desktop sidebar (Apple Music Liquid Glass glow without shifting the hero focal point). */
@@ -307,23 +307,13 @@
     );
     pointer-events: none;
   }
-  :root .artist-page .has-media .artist-sidebar-bleed::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    background: linear-gradient(
-      to bottom,
-      transparent 34%,
-      color-mix(in srgb, var(--artist-base) 28%, #00000030) 58%,
-      color-mix(in srgb, var(--artist-base) 82%, transparent) 82%,
-      var(--artist-base) 100%
-    );
-    pointer-events: none;
-  }
 }
 
-/* Dedicated top protective vignette + smooth multi-stop bottom dissolve into var(--artist-base). */
+/* Fade the media itself so the edge always reveals the gradient at its current screen position. */
+:root .artist-page :is(.artist-backdrop, .artist-sidebar-bleed) {
+  mask-image: linear-gradient(to bottom, black 34%, rgb(0 0 0 / 72%) 56%, rgb(0 0 0 / 22%) 76%, rgb(0 0 0 / 4%) 90%, transparent);
+}
+
 :root .artist-page .has-media .artist-backdrop::before {
   content: '';
   position: absolute;
@@ -343,14 +333,7 @@
   position: absolute;
   inset: 0;
   z-index: 1;
-  background: linear-gradient(
-    to bottom,
-    transparent 34%,
-    color-mix(in srgb, var(--artist-base) 22%, #00000040) 56%,
-    color-mix(in srgb, var(--artist-base) 76%, #00000040) 78%,
-    color-mix(in srgb, var(--artist-base) 96%, transparent) 92%,
-    var(--artist-base) 100%
-  );
+  background: linear-gradient(to bottom, transparent 34%, #00000030 56%, #00000050 76%);
   pointer-events: none;
 }
 
@@ -358,7 +341,7 @@
 :root .artist-page .has-portrait .artist-stage {
   min-height: clamp(320px, 40vh, 420px);
   padding-top: 24px;
-  background: radial-gradient(ellipse 70% 80% at 50% 25%, color-mix(in srgb, var(--artist-surface) 75%, transparent), var(--artist-base) 78%);
+  background: radial-gradient(ellipse 70% 80% at 50% 25%, color-mix(in srgb, var(--artist-surface) 75%, transparent), transparent 78%);
 }
 
 :root .artist-page .has-media .catalog-artist-copy::before,

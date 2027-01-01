@@ -32,6 +32,9 @@ public sealed partial class MainWindow
     private readonly HashSet<string> artistMotionPending = [];
     private readonly Dictionary<string, double> artistShelfOffsets = [];
     private readonly LinearGradientBrush artistWashBrush = new() { StartPoint = new(0, 0), EndPoint = new(0, 1) };
+    private readonly LinearGradientBrush localArtistWash = new() { StartPoint = new(0, 0), EndPoint = new(0, 1) };
+    private LinearGradientBrush? artistHeroFade;
+    private ArtistThemeColors? paintedArtistTheme;
     private readonly List<Action<ArtistThemeColors>> artistRepaints = [];
     private Border? pageWash;
     private Grid? shellBody;
@@ -44,7 +47,7 @@ public sealed partial class MainWindow
     private string? artistThemeKey, artistVideoKey;
     private string? artistVideoUrl;
     private ArtistMotionEntry? artistMotionEntry;
-    private FrameworkElement? artistDeepAnchor, artistHeroStage, artistHeroTitle, artistSidebarBleed;
+    private FrameworkElement? artistHeroStage, artistHeroTitle, artistSidebarBleed;
     private LoopingVideo? artistVideo;
     private Action<double, bool>? layoutLatestRelease;
     private Action<double>? layoutArtistOverview;
@@ -59,7 +62,9 @@ public sealed partial class MainWindow
     {
         shellBody = body;
         pagePanel = page;
-        for (int i = 0; i < 7; i++) artistWashBrush.GradientStops.Add(new() { Offset = i / 6.0, Color = ArtistThemes.Color("#101012") });
+        foreach (double offset in new[] { 0, ArtistTheme.BaseEnd, ArtistTheme.SecondaryPosition, 1 })
+            artistWashBrush.GradientStops.Add(new() { Offset = offset });
+        for (int i = 0; i < 7; i++) localArtistWash.GradientStops.Add(new() { Offset = i / 6.0, Color = ArtistThemes.Color("#101012") });
         pageWash = new Border { IsHitTestVisible = false, Opacity = 0, Background = artistWashBrush };
         Grid.SetColumnSpan(pageWash, 2);
         body.Children.Insert(0, pageWash);
@@ -132,7 +137,7 @@ public sealed partial class MainWindow
     private void SyncArtistSurface()
     {
         string? key = ArtistSurfacePage ? ArtistThemeKey : null;
-        artistRepaints.Clear(); artistDeepAnchor = null; artistHeroStage = null; artistHeroTitle = null; artistSidebarBleed = null; layoutArtistOverview = null;
+        artistRepaints.Clear(); artistHeroFade = null; artistHeroStage = null; artistHeroTitle = null; artistSidebarBleed = null; layoutArtistOverview = null;
         if (key != artistThemeKey) {
             ReleaseArtistVideo();
             artistThemeKey = key;
@@ -176,6 +181,13 @@ public sealed partial class MainWindow
         SyncArtistVideo();
         UpdateArtistTopBarOnScroll();
         if (!visible) return;
+        if (model.Page == "artist")
+        {
+            if (pageWash.Background != artistWashBrush) pageWash.Background = artistWashBrush;
+            UpdateArtistBackdrop(artistTheme!, height: pageWash.ActualHeight);
+            return;
+        }
+        if (pageWash.Background != localArtistWash) pageWash.Background = localArtistWash;
         double offset = pageScroll.VerticalOffset, viewport = Math.Max(1, pageScroll.ViewportHeight), height = Math.Max(1, pageWash.ActualHeight);
         double top = Math.Max(0, height - viewport);
         try { top = Math.Clamp(pageScroll.TransformToVisual(pageWash).TransformPoint(new(0, 0)).Y, 0, height); } catch (ArgumentException) { }
@@ -184,19 +196,13 @@ public sealed partial class MainWindow
         double end = Math.Max(1, pagePanel.ActualHeight - pagePanel.Padding.Bottom);
         double heroEnd = artistHeroStage is { } hero ? Position(hero) + hero.ActualHeight : 0;
         if (!double.IsFinite(heroEnd)) heroEnd = 0;
-        double tail = catalogTail.Children.Count > 0 ? Position(catalogTail) : end;
-        if (!double.IsFinite(tail)) tail = end;
-        double deep = artistDeepAnchor is { } anchor ? Position(anchor) : end;
-        if (!double.IsFinite(deep)) deep = end;
-        double discographyHeight = Math.Max(0, deep - tail);
-        bool local = model.Page == "localartist";
+        double spread = Math.Max(1, (end - heroEnd) * .65);
         var theme = artistTheme!;
         var baseColor = ArtistThemes.Color(theme.Base);
-        var secondaryColor = ArtistThemes.Color(theme.Secondary);
         var deepColor = ArtistThemes.Color(theme.Deep);
         var appColor = ArtistThemes.Color(Ui.IsClay ? ClayVisuals.EffectivePalette(true).Bg : ThemeStartup.Light ? ThemePalette.Classic.Bg : NeutralFrame.Background);
 
-        var stops = artistWashBrush.GradientStops;
+        var stops = localArtistWash.GradientStops;
         stops[0].Offset = 0; stops[0].Color = ArtistColorAt(offset);
         for (int i = 1; i < 7; i++) {
             double along = (i - 1) / 5.0;
@@ -206,19 +212,41 @@ public sealed partial class MainWindow
 
         Color ArtistColorAt(double y)
         {
-            var color = baseColor;
-            if (local) {
-                double spread = Math.Max(1, (end - heroEnd) * .65);
-                color = ArtistThemes.Mix(color, deepColor, (y - heroEnd) / spread);
-            } else {
-                if (discographyHeight > 1) color = ArtistThemes.Mix(color, secondaryColor, (y - tail) / Math.Min(260, discographyHeight * .6));
-                if (artistDeepAnchor != null) {
-                    double spread = Math.Clamp(discographyHeight * .25, 80, 180);
-                    color = ArtistThemes.Mix(color, deepColor, (y - Math.Max(tail, deep - spread)) / spread);
-                }
-            }
+            var color = ArtistThemes.Mix(baseColor, deepColor, (y - heroEnd) / spread);
             double fade = Math.Max(48, Math.Min(240, (end - heroEnd) * .2));
             return ArtistThemes.Mix(color, appColor, (y - (end - fade)) / fade);
+        }
+    }
+
+    private void UpdateArtistBackdrop(ArtistThemeColors theme, double height)
+    {
+        var stops = artistWashBrush.GradientStops;
+        if (paintedArtistTheme != theme)
+        {
+            paintedArtistTheme = theme;
+            stops[0].Color = stops[1].Color = ArtistThemes.Color(theme.Base);
+            stops[2].Color = ArtistThemes.Color(theme.Secondary);
+            stops[3].Color = ArtistThemes.Color(theme.Deep);
+        }
+
+        // The artwork scrolls separately. Match its lower edge to the fixed gradient, even
+        // in short windows where the header extends beyond the secondary stop.
+        if (artistHeroFade == null || artistMedia == null || height <= 0) return;
+        double offset = pageScroll.VerticalOffset;
+        double heroHeight = artistMedia.Height;
+        if (!double.IsFinite(heroHeight) || heroHeight <= offset) return;
+        var fade = artistHeroFade.GradientStops;
+        for (int i = 0; i < fade.Count; i++)
+        {
+            var stop = fade[i];
+            double y = (heroHeight * stop.Offset - offset) / height;
+            var color = y <= ArtistTheme.BaseEnd ? stops[0].Color
+                : y <= ArtistTheme.SecondaryPosition
+                    ? ArtistThemes.Mix(stops[1].Color, stops[2].Color, (y - ArtistTheme.BaseEnd) / (ArtistTheme.SecondaryPosition - ArtistTheme.BaseEnd))
+                    : ArtistThemes.Mix(stops[2].Color, stops[3].Color, (y - ArtistTheme.SecondaryPosition) / (1 - ArtistTheme.SecondaryPosition));
+            if (i < 2) color = ArtistThemes.Mix(color, Color.FromArgb(255, 0, 0, 0), .24);
+            color.A = stop.Color.A;
+            if (stop.Color != color) stop.Color = color;
         }
     }
 
@@ -296,11 +324,7 @@ public sealed partial class MainWindow
         if (model.Videos.Count > 0)
             catalogTail.Children.Add(ArtistVideoShelf());
         if (model.SimilarArtists.Count > 0)
-        {
-            var similarShelf = ArtistSimilarShelf("Fans también escuchan", model.SimilarArtists);
-            artistDeepAnchor = similarShelf;
-            catalogTail.Children.Add(similarShelf);
-        }
+            catalogTail.Children.Add(ArtistSimilarShelf("Fans también escuchan", model.SimilarArtists));
 
         _ = string.IsNullOrWhiteSpace(model.CatalogBanner) ? LoadArtistThemeAsync(key, model.CatalogArtwork)
             : LoadArtistThemeAsync(key, model.CatalogBanner, model.CatalogArtwork);
@@ -364,7 +388,7 @@ public sealed partial class MainWindow
         ApplyParallax();
         Action motionChanged = () => DispatcherQueue.TryEnqueue(() => { if (artistMedia == media) ApplyParallax(); });
         MotionUi.Changed += motionChanged;
-        RoutedEventHandler stageLoaded = (_, _) => { LayoutArtistMedia(); UpdateArtistTopBarOnScroll(); };
+        RoutedEventHandler stageLoaded = (_, _) => UpdatePageWash();
         stage.Loaded += stageLoaded;
 
         bool portraitShown = !banner;
@@ -399,9 +423,6 @@ public sealed partial class MainWindow
         });
 
         AutomationProperties.SetName(stage, model.Heading);
-        var stageColor = new SolidColorBrush(); media.Background = stageColor;
-        PaintArtist(theme => stageColor.Color = ArtistThemes.Color(theme.Base));
-
         // Subtle radial glow behind portrait-only headers so they remain editorial without a banner.
         var portraitGlow = new Border { IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         var portraitGlowBrush = new RadialGradientBrush { Center = new(0.5, 0.28), GradientOrigin = new(0.5, 0.28), RadiusX = 0.65, RadiusY = 0.78 };
@@ -611,19 +632,10 @@ public sealed partial class MainWindow
         topBrush.GradientStops.Add(new() { Offset = 0.36, Color = Color.FromArgb(0x00, 0, 0, 0) });
         topScrim.Background = topBrush;
 
-        // Smooth multi-stop bottom editorial dissolve into exact theme.Base — zero horizontal seam.
         var bottomBrush = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
-        double[] offsets = [0.34, 0.56, 0.76, 0.90, 1.00];
-        foreach (var o in offsets) bottomBrush.GradientStops.Add(new() { Offset = o });
-        PaintArtist(theme => {
-            var baseCol = ArtistThemes.Color(theme.Base);
-            var darkMix = ArtistThemes.Mix(baseCol, ArtistThemes.Color("#000000"), .24);
-            bottomBrush.GradientStops[0].Color = Color.FromArgb(0x00, darkMix.R, darkMix.G, darkMix.B);
-            bottomBrush.GradientStops[1].Color = Color.FromArgb(0x52, darkMix.R, darkMix.G, darkMix.B);
-            bottomBrush.GradientStops[2].Color = Color.FromArgb(0xC8, baseCol.R, baseCol.G, baseCol.B);
-            bottomBrush.GradientStops[3].Color = Color.FromArgb(0xF5, baseCol.R, baseCol.G, baseCol.B);
-            bottomBrush.GradientStops[4].Color = Color.FromArgb(0xFF, baseCol.R, baseCol.G, baseCol.B);
-        });
+        foreach (var (offset, alpha) in new[] { (.34, 0x00), (.56, 0x52), (.76, 0xC8), (.90, 0xF5), (1.0, 0xFF) })
+            bottomBrush.GradientStops.Add(new() { Offset = offset, Color = Color.FromArgb((byte)alpha, 0, 0, 0) });
+        artistHeroFade = bottomBrush;
         bottomFade.Background = bottomBrush;
 
         AttachArtistVideo(heroContentHost, key, visible => { hasVideo = visible; UpdateMedia(); });

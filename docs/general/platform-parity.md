@@ -1,6 +1,6 @@
 # Paridad entre plataformas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Panel lateral de Amigos · Vigente para 1.0.0 pre-release con eventos, fragmentos de perfil, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Panel lateral de Amigos · Vigente para 1.0.0 pre-release con perfiles de artista, eventos, fragmentos de perfil, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
 
 Los [canales de actualización](../system/release-channels.md) comparten la selección de versiones. Windows, Android, iPhone y web/PWA en Windows o Linux muestran «1.0.0 pre-release» en el canal estable. Solo macOS usa el canal beta y una publicación separada. El instalador de Android exige además un código creciente. Windows admite un feed local explícito. La PWA sigue al servidor, también en Linux, y no consulta GitHub para instalar paquetes.
 
@@ -10,6 +10,10 @@ Todas las plataformas deben usar la misma lógica funcional. La regla completa e
 - **Diferencia pendiente:** la función podría comportarse igual y todavía no lo hace. Hay que corregirla.
 
 La presentación con controles nativos no cuenta como diferencia si las reglas y los resultados coinciden.
+
+## Perfiles del catálogo
+
+Las cuatro plataformas calculan los tonos de la imagen con `artist-theme-contract.json`. La presentación de Windows y web/PWA usa las posiciones de iOS Clásico y Glass en el área visible (`artist-viewport-contract.json`). Android interpola los mismos tonos entre secciones visibles. En iOS, Clay y Minimal conservan su fondo liso. Estas diferencias visuales mantienen las mismas reglas de selección de imagen, catálogo y reproducción.
 
 ## Amigos
 

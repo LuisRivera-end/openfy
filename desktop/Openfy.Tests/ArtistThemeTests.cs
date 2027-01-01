@@ -5,6 +5,14 @@ using Xunit;
 public sealed class ArtistThemeTests
 {
     [Fact]
+    public void CatalogGradientMatchesTheViewportContract()
+    {
+        using var fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "artist-viewport-contract.json")));
+        Assert.Equal(fixture.RootElement.GetProperty("baseEnd").GetDouble(), ArtistTheme.BaseEnd);
+        Assert.Equal(fixture.RootElement.GetProperty("secondaryPosition").GetDouble(), ArtistTheme.SecondaryPosition);
+    }
+
+    [Fact]
     public void MatchesTheSharedArtistThemeContract()
     {
         using var fixture = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "artist-theme-contract.json")));

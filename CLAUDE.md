@@ -186,6 +186,7 @@ Several rules are implemented once per platform and pinned by fixtures in `tests
 | Colorful palette | `palette-contract` | `palette.ts` | `Palette.cs` | `ui/Palette.kt` | `Theme/Palette.swift` |
 | theme preference migration | `theme-migration-contract` | `theme-colors.ts` | `ThemeColors.cs` | `ui/ThemeColors.kt` | `Theme/ThemeStore.swift` |
 | album, artist and Clay tints | `album-tint-`, `artist-theme-`, `clay-tint-contract` | `album-tint.ts`, `artist-theme.ts`, `clay-tint.ts` | `AlbumTint.cs`, `ArtistTheme.cs`, `ClayTint.cs` | `ui/` same names | `UI/Detail/DetailTint.swift`, `Theme/ClayTint.swift` |
+| catalog artist viewport (presentation) | `artist-viewport-contract` | `app/assets/main.css`, `artist-identity.spec.ts` | `ArtistTheme.cs`, `MainWindow.Artist.cs` | section-based | `UI/Detail/ArtistPage.swift` (visual reference) |
 | artwork URLs | `artwork-contract` | `artwork.ts` | — | `ui/ArtworkUrls.kt` | `Shared/ArtworkUrls.swift` |
 | equalizer and loudness | `audio-effects-contract` | `equalizer.ts`, `loudness.ts` | `Equalizer.cs`, `Loudness.cs` | `playback/` same names | `Playback/` same names |
 | Mixup analysis | `mix-contract` | `mix-analysis.ts` | `MixAnalysis.cs` | `playback/MixAnalysis.kt` | `Mix/MixAnalysis.swift` |

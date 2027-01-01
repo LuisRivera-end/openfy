@@ -8,6 +8,7 @@ import sharp from 'sharp'
 import { artistTheme } from '../../shared/utils/artist-theme'
 import type { MotionArtResult, YouTubeAlbum, YouTubeArtist, YouTubeArtistProfile, YouTubeSong } from '../../shared/types/music'
 import { importButton } from '../helpers/ui'
+import viewportStops from '../fixtures/artist-viewport-contract.json' with { type: 'json' }
 import { generateAudio } from '../helpers/audio'
 
 test.use({ serviceWorkers: 'block' })
@@ -91,6 +92,45 @@ test.describe('Artist visual identity and header motion', () => {
     await expect.poll(() => page.locator('.artist-page').evaluate(el => getComputedStyle(el).getPropertyValue('--artist-base').trim())).toBe(bannerTheme.base)
     await expect(page.locator('.artist-popular .track-duration').first()).toHaveCSS('color', 'rgb(212, 212, 220)')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
+  })
+
+  test('the artist gradient stays in the viewport without a similar-artists shelf', async ({ page }, info) => {
+    await page.route('**/api/motion/resolve', route => route.fulfill({ json: { status: 'none' } }))
+    await boot(page, `/music/artist/${artist.id}`)
+    const column = page.locator('.main-column.artist-tinted')
+    await expect.poll(() => column.evaluate(el => getComputedStyle(el).getPropertyValue('--artist-base').trim())).toBe(bannerTheme.base)
+    await expect(page.getByText('Fans también escuchan')).toHaveCount(0)
+    const checkGradient = async () => {
+      const style = await column.evaluate(el => {
+        const wash = getComputedStyle(el, '::before')
+        return { position: wash.position, height: parseFloat(wash.height), viewport: innerHeight, gradient: wash.backgroundImage }
+      })
+      expect(style.position).toBe('fixed')
+      expect(Math.abs(style.height - style.viewport)).toBeLessThanOrEqual(1)
+      expect(style.gradient).toContain(`${viewportStops.baseEnd * 100}%`)
+      expect(style.gradient).toContain(`${viewportStops.secondaryPosition * 100}%`)
+      return style.gradient
+    }
+    const initial = await checkGradient()
+    // Hold the catalog length independent of the viewport, then sample the actual rendered colors.
+    await page.addStyleTag({ content: '.artist-page { padding-bottom: 2400px !important; }' })
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }))
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(600)
+    expect(await checkGradient()).toEqual(initial)
+    if (info.project.name === 'chromium') {
+      const shot = await page.screenshot()
+      const { data, info: bitmap } = await sharp(shot).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+      for (const [position, hex] of [[viewportStops.baseEnd, bannerTheme.base], [viewportStops.secondaryPosition, bannerTheme.secondary], [0.995, bannerTheme.deep]] as const) {
+        const offset = (Math.floor(bitmap.height * position) * bitmap.width + bitmap.width - 32) * 3
+        for (let c = 0; c < 3; c++) {
+          expect(Math.abs(data[offset + c]! - parseInt(hex.slice(1 + 2 * c, 3 + 2 * c), 16))).toBeLessThanOrEqual(3)
+        }
+      }
+    }
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+    expect(await checkGradient()).toEqual(initial)
+    await page.goto('/library')
+    await expect(column).toHaveCount(0)
   })
 
   test('a missing banner falls back to the portrait on a narrow phone', async ({ page }) => {
