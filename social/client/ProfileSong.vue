@@ -75,17 +75,30 @@ watch([term, open], (_, __, cleanup) => {
   cleanup(() => clearTimeout(timer))
 })
 let pointer: number | undefined
+let grab = 0
+function move(e: PointerEvent) {
+  if (pointer !== e.pointerId || !selected.value) return
+  const rect = (e.currentTarget as HTMLInputElement).getBoundingClientRect()
+  const span = rect.width * (1 - width.value / 100)
+  if (span > 0) offset.value = Math.round(maxStart(selected.value) * Math.min(1, Math.max(0, (e.clientX - rect.left - grab) / span)))
+}
 const keyboard = ref(false)
 function press(e: PointerEvent) {
   if (!e.isPrimary || e.button !== 0 || pointer !== undefined) return
   keyboard.value = false
   pointer = e.pointerId
   const range = e.currentTarget as HTMLInputElement
+  e.preventDefault()
+  range.focus({ preventScroll: true })
   range.setPointerCapture(pointer)
+  const box = range.previousElementSibling!.getBoundingClientRect()
+  grab = e.clientX >= box.left && e.clientX <= box.right ? e.clientX - box.left : box.width / 2
   if (active.value) scrub()
+  move(e)
 }
 function release(e: PointerEvent) {
   if (e.pointerId !== pointer) return
+  if (e.type === 'pointerup') move(e)
   pointer = undefined
   if (dragging.value) scrub(offset.value)
 }
@@ -135,7 +148,7 @@ const width = computed(() => selected.value ? 100 * clipLength(selected.value) /
             <i v-if="active" class="of-playhead" :style="{width: Math.min(100, elapsed / clipLength(selected) * 100) + '%'}" />
           </span>
           <input type="range" min="0" :max="maxStart(selected)" :disabled="!maxStart(selected)" step="1" :value="offset"
-            @pointerdown="press" @pointerup="release" @pointercancel="release" @lostpointercapture="release"
+            @pointerdown="press" @pointermove="move" @pointerup="release" @pointercancel="release" @lostpointercapture="release"
             @keydown="keyboard = true" @focus="keyboard = pointer === undefined"
             :aria-valuetext="time(offset) + ' a ' + time(end)" aria-label="Inicio del fragmento" @input="adjust">
         </div>
