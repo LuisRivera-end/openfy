@@ -1392,9 +1392,17 @@ private struct ExpandedMixOverlay: View {
     @ObservedObject var mixSettings: MixSettings
     let mixFrames: MixAnchorFrames
     let containerWidth: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let scene = ExpandedMixSceneResolver.activeScene(playback: playback, enabled: true),
+        let scene = ExpandedMixSceneResolver.activeScene(playback: playback, enabled: true)
+        ZStack { overlay(scene) }
+            .mixSceneExit(scene, reduceMotion: reduceMotion)
+    }
+
+    @ViewBuilder
+    private func overlay(_ scene: MixSceneSnapshot?) -> some View {
+        if let scene,
            let art = mixFrames.art,
            let stage = mixFrames.stage,
            let buttons = mixFrames.buttons {
@@ -1410,6 +1418,7 @@ private struct ExpandedMixOverlay: View {
                 frozen: ScreenshotFixtures.mixScene?.progress
             )
             .id(scene.hostStart)
+            .transition(.asymmetric(insertion: .identity, removal: .opacity))
         }
     }
 }

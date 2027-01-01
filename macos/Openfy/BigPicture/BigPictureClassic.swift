@@ -572,9 +572,15 @@ struct BigPictureClassic: View {
 
     // MARK: - Cruce & Empty Stage
 
-    @ViewBuilder
     private func mixOverlay(_ anchors: [MixAnchor: Anchor<CGRect>]) -> some View {
-        if let scene = activeMixScene {
+        let scene = activeMixScene
+        return ZStack { mixScene(scene, anchors) }
+            .mixSceneExit(scene, reduceMotion: reduceMotion)
+    }
+
+    @ViewBuilder
+    private func mixScene(_ scene: MixSceneSnapshot?, _ anchors: [MixAnchor: Anchor<CGRect>]) -> some View {
+        if let scene {
             GeometryReader { bounds in
                 if let art = anchors[.art], let stage = anchors[.stage] {
                     let top = bounds[stage].minY + Self.topSlotHeight
@@ -591,6 +597,7 @@ struct BigPictureClassic: View {
                     .id(scene.hostStart)
                 }
             }
+            .transition(.asymmetric(insertion: .identity, removal: .opacity))
         }
     }
 

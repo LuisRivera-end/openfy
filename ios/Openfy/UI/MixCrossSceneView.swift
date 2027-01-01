@@ -22,6 +22,14 @@ extension View {
         opacity(hidden ? 0 : 1).allowsHitTesting(!hidden).accessibilityHidden(hidden)
     }
 
+    #if os(macOS)
+    /// A slow Mac may not have drawn the last steps of the cover when the mix ends. It fades over the player's own cover
+    /// instead of jumping to it. When the cover did arrive both are the same and nothing is seen.
+    func mixSceneExit(_ scene: MixSceneSnapshot?, reduceMotion: Bool) -> some View {
+        animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: scene?.hostStart)
+    }
+    #endif
+
     fileprivate func placed(in box: MixScene.Box, alignment: Alignment = .center) -> some View {
         frame(width: box.width, height: box.height, alignment: alignment)
             .position(x: box.x + box.width / 2, y: box.y + box.height / 2)
@@ -134,7 +142,8 @@ struct MixCrossSceneView: View {
     }
 
     private func cover(_ track: Track, _ box: MixScene.Box, _ opacity: Double) -> some View {
-        ArtworkView(source: track.artwork, resolution: .large, cornerRadius: colors.radii.art)
+        // The corners of the player's cover, which takes its place at the end.
+        ArtworkView(source: track.artwork, resolution: .large, cornerRadius: colors.radii.player)
             .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
             .placed(in: box)
             .opacity(opacity)

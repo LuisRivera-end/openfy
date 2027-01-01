@@ -645,7 +645,11 @@ private struct MainWindowSearchDropdownOverlay: View {
                 .padding(.top, ShellMetrics.toolbarHeight - 4 + ShellMetrics.searchDropdownTopOffset)
                 .padding(.leading, leadingOffset)
                 .zIndex(42)
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.97, anchor: .topLeading).combined(with: .opacity))
+                // It leaves at once: Return shows the results in the same place.
+                .transition(.asymmetric(
+                    insertion: reduceMotion ? .opacity : .scale(scale: 0.97, anchor: .topLeading).combined(with: .opacity),
+                    removal: .identity
+                ))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

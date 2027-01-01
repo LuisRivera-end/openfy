@@ -75,11 +75,20 @@ private struct LyricsSweepRenderer: TextRenderer {
     let current: ActiveLyricsWord
     let ink: Color
 
+    /// What a shadow of radius 5 reaches around the glyphs.
+    private static let glow: CGFloat = 16
+
     var displayPadding: EdgeInsets {
-        EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)
+        EdgeInsets(top: Self.glow, leading: Self.glow, bottom: Self.glow, trailing: Self.glow)
     }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        // The drawn area changes when the glow leaves the first word. The verse was then seen for an instant at the
+        // origin of the former area, without its first letter. An invisible fill keeps the area the same.
+        let area = layout.reduce(CGRect.null) { $0.union($1.typographicBounds.rect) }
+        if !area.isNull {
+            context.fill(Path(area.insetBy(dx: -Self.glow, dy: -Self.glow)), with: .color(ink.opacity(0.001)))
+        }
         let runs = layout.lazy.flatMap { $0 }
         let width = runs.reduce(CGFloat.zero) { total, run in
             run[WordIndex.self]?.index == current.index ? total + run.typographicBounds.rect.width : total
