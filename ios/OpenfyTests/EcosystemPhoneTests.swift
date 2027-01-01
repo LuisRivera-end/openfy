@@ -237,6 +237,12 @@ final class EcosystemPhoneTests: XCTestCase {
 
     private func cut() async throws {
         let target = try peer()
+        // The Mac stayed selected after the handoff: a song chosen now plays there, not on the phone.
+        player.play([try track(Self.songs[1])], startAt: 0)
+        try await onMac("la canción elegida en el iPhone suena en la Mac") { $0.status == "playing" && $0.title == Self.songs[1] }
+        try check(!player.isPlaying, "el iPhone no debe sonar con la Mac elegida")
+        _ = try await order("pausar")
+        link.select(nil)
         player.play([try track(Self.songs[0])], startAt: 0)
         try await playing(Self.songs[0])
         _ = try await order("cortar")
