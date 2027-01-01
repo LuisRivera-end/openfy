@@ -339,7 +339,7 @@ struct HomeView: View {
 
     private var suggestionsSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            OpenfySectionHeader("Sugerencias para ti", action: suggestionsHeaderAction)
+            OpenfySectionHeader(translated("Sugerencias para ti"), action: suggestionsHeaderAction)
                 .padding(.horizontal, horizontalPadding)
 
             if !home.suggestions.isEmpty || hasRecapCard {
@@ -382,7 +382,7 @@ struct HomeView: View {
 
     private var releasesSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            OpenfySectionHeader("Lanzamientos de \(home.currentYear)")
+            OpenfySectionHeader(String(format: translated("Lanzamientos de %lld"), Int64(home.currentYear)))
                 .padding(.horizontal, horizontalPadding)
 
             horizontalRail {
@@ -405,7 +405,7 @@ struct HomeView: View {
 
     private var recentSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            OpenfySectionHeader("Escuchado recientemente")
+            OpenfySectionHeader(translated("Escuchado recientemente"))
                 .padding(.horizontal, horizontalPadding)
 
             horizontalRail {
@@ -446,7 +446,7 @@ struct HomeView: View {
 
     private var collectionsSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            OpenfySectionHeader("Tus favoritas y playlists")
+            OpenfySectionHeader(translated("Tus favoritas y playlists"))
                 .padding(.horizontal, horizontalPadding)
 
             horizontalRail {
@@ -459,7 +459,7 @@ struct HomeView: View {
 
     private var emptyStateSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            OpenfySectionHeader("Empieza con tu música")
+            OpenfySectionHeader(translated("Empieza con tu música"))
 
             Text("Busca canciones o añade música a tu biblioteca para ver sugerencias y accesos rápidos aquí.")
                 .openfyFont(.bodyMedium)

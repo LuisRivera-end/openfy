@@ -532,7 +532,8 @@ jobs:
           retention-days: 14
 
   ecosistema:
-    # A smoke of both apps side by side on one machine. Pairing and transfer are not automated.
+    # Both apps linked for real on one machine: pairing, copy, sync, handoff and control. The iPhone test directs
+    # and the Mac test obeys; they share a folder (ios/OpenfyTests/EcosystemWire.swift).
     name: Mac y simulador
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.ecosistema }}
     runs-on: macos-26
@@ -551,41 +552,41 @@ jobs:
       - name: Compilar las dos apps
         run: |
           set -o pipefail
-          xcodebuild build -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS \
+          xcodebuild build-for-testing -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS \
             -derivedDataPath build/dd > build-mac.log 2>&1 || { grep -E 'error:' build-mac.log | head -100; exit 1; }
-          xcodebuild build -project ios/Openfy.xcodeproj -scheme Openfy -destination 'generic/platform=iOS Simulator' \
+          xcodebuild build-for-testing -project ios/Openfy.xcodeproj -scheme Openfy -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build/dd-ios ARCHS=arm64 CODE_SIGNING_ALLOWED=NO > build-ios.log 2>&1 || { grep -E 'error:' build-ios.log | head -100; exit 1; }
       - name: Las dos a la vez
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: |
           set -euo pipefail
-          mkdir -p build/ecosistema
+          out="$PWD/build/ecosistema"
+          mkdir -p "$out"
           udid=$(xcrun simctl list devices available -j | node -e '
             const data = JSON.parse(require("fs").readFileSync(0, "utf8"))
             const phones = Object.entries(data.devices).filter(([id]) => /iOS-/.test(id)).sort(([a], [b]) => b.localeCompare(a, undefined, { numeric: true }))
               .flatMap(([, devices]) => devices.filter(device => /^iPhone/.test(device.name)))
             if (!phones.length) process.exit(1)
             console.log(phones[0].udid)')
-          xcrun simctl bootstatus "$udid" -b
-          # Started from the shell and not with `open`: Local Network privacy then stays out of Bonjour.
-          build/dd/Build/Products/Debug/Openfy.app/Contents/MacOS/Openfy > build/ecosistema/mac.log 2>&1 &
+          xcrun simctl bootstatus "$udid" -b > "$out/arranque.txt"
+          export TEST_RUNNER_OPENFY_ECOSYSTEM="$out"
+          xcodebuild test-without-building -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS \
+            -derivedDataPath build/dd -only-testing:OpenfyMacTests/EcosystemMacTests > "$out/mac.log" 2>&1 &
           mac=$!
-          xcrun simctl install "$udid" build/dd-ios/Build/Products/Debug-iphonesimulator/Openfy.app
-          xcrun simctl launch "$udid" app.openfy.ios
-          sleep 45
-          dns-sd -B _openfy._tcp > build/ecosistema/bonjour.txt 2>&1 &
-          browser=$!
-          sleep 8
-          kill "$browser" || true
-          lsof -nP -iTCP -sTCP:LISTEN -a -p "$mac" > build/ecosistema/puertos.txt || true
-          xcrun simctl io "$udid" screenshot build/ecosistema/iphone.png
-          screencapture -x build/ecosistema/mac.png
-          kill -0 "$mac" || { echo "error: la app de Mac se cerró"; tail -40 build/ecosistema/mac.log; exit 1; }
-          xcrun simctl spawn "$udid" launchctl list | grep -q "app.openfy.ios" || { echo "error: la app de iPhone se cerró"; exit 1; }
-          kill "$mac"
-          { echo "### Mac y simulador"; echo "- Las dos apps siguen abiertas tras 45 s."
-            echo "- Anuncios Bonjour vistos:"; grep -c "_openfy" build/ecosistema/bonjour.txt || true
-            echo "- Puertos de la Mac:"; cat build/ecosistema/puertos.txt; } >> "$GITHUB_STEP_SUMMARY"
+          phone=0
+          xcodebuild test-without-building -project ios/Openfy.xcodeproj -scheme Openfy -destination "id=$udid" \
+            -derivedDataPath build/dd-ios -only-testing:OpenfyTests/EcosystemPhoneTests > "$out/iphone.log" 2>&1 || phone=$?
+          xcrun simctl io "$udid" screenshot "$out/iphone.png" || true
+          screencapture -x "$out/mac.png" || true
+          [ "$phone" = 0 ] || kill "$mac" 2> /dev/null || true
+          both=0
+          wait "$mac" || both=$?
+          { echo "### Mac e iPhone conectados"; echo; cat "$out/informe.md" 2> /dev/null || echo "Sin informe."; } | tee -a "$GITHUB_STEP_SUMMARY"
+          # A skipped test also ends well: the report says that it ran to the end.
+          if [ "$phone" != 0 ] || [ "$both" != 0 ] || ! grep -q "✅ Desvincular" "$out/informe.md"; then
+            grep -hE "error:|failed|Fatal" "$out/iphone.log" "$out/mac.log" | head -40 || true
+            exit 1
+          fi
       - *cierres
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
