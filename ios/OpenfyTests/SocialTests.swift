@@ -119,6 +119,7 @@ final class SocialTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let library = LibraryRepository(database: try LibraryDatabase.inMemory(), filesRoot: FileManager.default.temporaryDirectory,
                                         defaults: defaults)
+        try library.toggleFavorite(YouTubeSong(videoId: "cat11111111", title: "Río", artists: ["Eva"], duration: 194))
         let loader = YouTubeResourceLoader(catalog: Catalog(runtime: ProviderRuntime()))
         let playback = PlaybackController(loader: loader, store: PlaybackSessionStore(defaults: defaults))
         defer { playback.close() }
@@ -202,6 +203,19 @@ final class SocialTests: XCTestCase {
         try await waitFor("!document.querySelector('.of-dialog')", in: web)
         _ = try await web.evaluateJavaScript("button('Editar perfil').click();true")
         try await waitFor("button('Cambiar banner') && !button('Elegir banner')", in: web)
+        _ = try await web.evaluateJavaScript("document.querySelector('.of-anthem-picker .of-row').click();true")
+        try await waitFor("document.querySelector('.of-sheet-song .of-loved') && button('Cerrar')", in: web)
+        _ = try await web.evaluateJavaScript("document.querySelector('.of-loved').closest('button').click();true")
+        try await waitFor("document.querySelector('.of-song-list .of-row')?.innerText.includes('Río')", in: web)
+        _ = try await web.evaluateJavaScript("document.querySelector('.of-song-list .of-row').click();true")
+        try await waitFor("document.querySelector('.of-timeline input')", in: web)
+        _ = try await web.evaluateJavaScript("field('.of-timeline input','42');true")
+        try await waitFor("document.querySelector('.of-times strong')?.innerText.includes('0:42 – 1:12') && button('Escuchar fragmento')", in: web)
+        try await capture(web, name: "Amigos-iOS-fragmento")
+        _ = try await web.evaluateJavaScript("button('Usar fragmento').click();true")
+        try await waitFor("!document.querySelector('.of-dialog') && document.querySelector('.of-anthem-picker')?.innerText.includes('0:42 – 1:12')", in: web)
+        _ = try await web.evaluateJavaScript("button('Quitar canción de perfil').click();true")
+        try await waitFor("button('Elegir canción')", in: web)
         _ = try await web.evaluateJavaScript("button('Cambiar banner').click();true")
         try await waitFor("button('Elegir banner') && button('Ver banner').disabled && button('Quitar banner').disabled", in: web)
         try await capture(web, name: "Amigos-iOS-editor")
