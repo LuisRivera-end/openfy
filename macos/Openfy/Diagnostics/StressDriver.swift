@@ -86,7 +86,7 @@ final class StressDriver {
             try await checkpoint("previo")
             for index in (warmup / 2)..<warmup { try await iterate(index) }
             try await checkpoint("warm")
-            try provokeFailure()
+            try await provokeFailure()
             for index in 0..<(iterations / 2) { try await iterate(index) }
             try await checkpoint("mid")
             if provoke == "cierre" { fatalError("Openfy provoked crash") }
@@ -679,7 +679,7 @@ final class StressDriver {
         var next: ProvokedLeakNode?
     }
 
-    private func provokeFailure() throws {
+    private func provokeFailure() async throws {
         switch provoke {
         case "fuga":
             for _ in 0..<100 {
@@ -689,8 +689,16 @@ final class StressDriver {
                 second.next = first
             }
         case "bloqueo":
-            // Longer than what the slowest machine takes for the control window.
-            Thread.sleep(forTimeInterval: 4)
+            // The two things that bloqueos.mjs must reject: five seconds without an answer, even waiting, and an
+            // action that usually works for longer than the control window on the slowest machine.
+            Thread.sleep(forTimeInterval: 7)
+            for _ in 0..<12 {
+                try await begin("provoked")
+                let end = ContinuousClock.now + .seconds(2)
+                while ContinuousClock.now < end {}
+                try await pause(150)
+            }
+            MacDiagnostics.step = nil
         default:
             break
         }
