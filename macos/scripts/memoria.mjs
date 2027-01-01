@@ -117,20 +117,25 @@ const own = (name, folder = dir) => {
   return sample && { ...sample, appBytes: sample.appBytes - toolBytes(name, folder) - frames(name, folder).reduce((sum, size) => sum + size, 0) }
 }
 // The twin repeats the system controls of this group in a plain window: what it keeps growing is not Openfy's. Only a
-// steady growth is discounted, so the smaller of its two stretches counts, and the 5 % limits never discount it. The app
+// steady growth is discounted, so the smaller of its two stretches counts. The 5 % limits discount it once per stretch
+// since the reference, and never more than the twin itself grew since its own. The app
 // and WebKit are compared apart, and neither gives more than what grew there: the twin of one never hides the other.
 const twinDir = join(dir, 'gemelo')
 const steady = { appBytes: 0, webKitBytes: 0 }
+const sinceWarm = { end: { appBytes: 0, webKitBytes: 0 }, extra: { appBytes: 0, webKitBytes: 0 } }
 const parts = Object.keys(steady)
-const discount = (from, to) => !from || !to ? 0
-  : parts.reduce((sum, part) => sum + Math.min(steady[part], Math.max(0, to[part] - from[part])), 0)
+const discount = (from, to, limit = steady) => !from || !to ? 0
+  : parts.reduce((sum, part) => sum + Math.min(limit[part], Math.max(0, to[part] - from[part])), 0)
 if (process.env.GEMELO === '1') {
   const twinDone = json(twinDir, 'done.json')
-  const [middle, last, more] = ['mid', 'end', 'extra'].map(name => own(name, twinDir))
+  const [first, middle, last, more] = ['warm', 'mid', 'end', 'extra'].map(name => own(name, twinDir))
   if (!twinDone || twinDone.notes?.length || !middle || !last || !more) {
     failures.push(`La ventana de control no terminó su recorrido${twinDone?.notes?.length ? ` (${twinDone.notes.join(', ')})` : ''}.`)
   } else {
     for (const part of parts) steady[part] = Math.max(0, Math.min(last[part] - middle[part], more[part] - last[part]))
+    for (const [name, sample, stretches] of [['end', last, 2], ['extra', more, 3]]) {
+      for (const part of parts) sinceWarm[name][part] = first ? Math.max(0, Math.min(steady[part] * stretches, sample[part] - first[part])) : 0
+    }
     lines.push(`- Control con los mismos elementos de Apple: ${mb(total(middle))} → ${mb(total(last))} → ${mb(total(more))}; se descuentan hasta ${mb(steady.appBytes)} de la app y ${mb(steady.webKitBytes)} de WebKit por tramo.`)
   }
 }
@@ -173,8 +178,10 @@ if (warm && end) {
       if (slope >= 1) failures.push(`La memoria sube ${slope.toFixed(2)} MB por hora.`)
     }
   } else if (group !== 'reposo' && group !== 'bloqueos' && group !== 'corto' && group !== 'control') {
-    if (total(end) > total(warm) * 1.05) failures.push(`La memoria final supera en más del 5 % a la del calentamiento (${mb(total(warm))} → ${mb(total(end))}).`)
-    if (extra && total(extra) > total(warm) * 1.05) failures.push(`La memoria del tramo adicional supera en más del 5 % a la del calentamiento (${mb(total(warm))} → ${mb(total(extra))}).`)
+    const beyond = [discount(warm, end, sinceWarm.end), discount(warm, extra, sinceWarm.extra)]
+    if (beyond[0] || beyond[1]) lines.push('', `Descontado del tope del 5 %: ${mb(beyond[0])} al final y ${mb(beyond[1])} en el tramo adicional.`)
+    if (total(end) - beyond[0] > total(warm) * 1.05) failures.push(`La memoria final supera en más del 5 % a la del calentamiento (${mb(total(warm))} → ${mb(total(end))}).`)
+    if (extra && total(extra) - beyond[1] > total(warm) * 1.05) failures.push(`La memoria del tramo adicional supera en más del 5 % a la del calentamiento (${mb(total(warm))} → ${mb(total(extra))}).`)
     // 1 % of noise allowed. A single jump of up to 3 MB that then stays flat is a warning, not a trend: the memory of a
     // trend also rises in the additional stretch, which runs as many repetitions as the second half. Measured jumps moved
     // 0.1 MB there at most, and real growth 2.8 MB at least.
