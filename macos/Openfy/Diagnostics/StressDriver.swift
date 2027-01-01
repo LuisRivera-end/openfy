@@ -633,13 +633,21 @@ final class StressDriver {
         let pages: [SidebarItem] = [.home, .library, .favorites, .mostPlayed, .downloads, .search]
         // Without visits, what grows comes from playing or from time.
         let visits = ScreenshotFixtures.argument("-openfyVisits") != "0"
-        for minute in 0..<minutes {
-            if minute == minutes / 2 { try await checkpoint("mid") }
+        // Experiment: the same visits closer together, and only pages or only the expanded player.
+        let seconds = ScreenshotFixtures.argument("-openfyVisitSeconds").flatMap(Int.init) ?? 60
+        let only = ScreenshotFixtures.argument("-openfyVisitOnly")
+        let count = minutes * 60 / seconds
+        for visit in 0..<count {
+            if visit == count / 2 { try await checkpoint("mid") }
             if visits {
-                mac.navigation.select(pages[minute % pages.count])
-                mac.navigation.expanded = minute % 5 == 4
+                if only != "expandido" { mac.navigation.select(pages[visit % pages.count]) }
+                if only == "expandido" {
+                    mac.navigation.expanded = visit % 2 == 0
+                } else if only == nil {
+                    mac.navigation.expanded = visit % 5 == 4
+                }
             }
-            try await pause(60_000)
+            try await pause(seconds * 1_000)
             countAudioErrors()
         }
         try await checkpoint("end")
