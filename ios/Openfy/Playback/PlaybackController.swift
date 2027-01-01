@@ -1602,6 +1602,10 @@ final class PlaybackController: ObservableObject {
 
     // MARK: - Items & Asset Resolution
 
+    func downloadedPreviewURL(_ videoID: String) -> URL? {
+        downloads?.readyURL(forSongId: "youtube:" + videoID)
+    }
+
     private func localAudioURL(for track: Track) -> URL? {
         if track.isLocal {
             return library?.songsById[track.songId].flatMap { library?.localFileURL(for: $0) }

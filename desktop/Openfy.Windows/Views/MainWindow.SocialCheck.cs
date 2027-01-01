@@ -184,6 +184,19 @@ public sealed partial class MainWindow
                     if (profileTint != null) throw new IOException("Inicio conservó el tinte del perfil.");
                     continue;
                 }
+                if (target == "edit" && sidebarIdentity?.Anthem != null && args.Contains("--social-capture")) {
+                    await socialCore.ExecuteScriptAsync("document.querySelector('.of-anthem-picker .of-row').click()");
+                    await WaitFor("document.querySelector('.of-sheet-song .of-row')", "No se abrió el selector.");
+                    await socialCore.ExecuteScriptAsync("document.querySelector('.of-sheet-song .of-row').click()");
+                    await WaitFor("document.querySelector('.of-timeline input')", "No se abrió la línea de tiempo.");
+                    await socialCore.ExecuteScriptAsync("fill('.of-timeline input','42')");
+                    await WaitFor("document.querySelector('.of-times').innerText.includes('0:42')", "El inicio no se actualizó.");
+                    if (model.Playing || profileAudio != null) throw new IOException("El editor inició el audio por sí solo.");
+                    await Task.Delay(300);
+                    await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "clip.png"));
+                    await socialCore.ExecuteScriptAsync("document.querySelector('.of-dialog-head button').click()");
+                    await WaitFor("!document.querySelector('.of-sheet-song')", "No se cerró el selector.");
+                }
                 if (target == "account") {
                     await socialCore.ExecuteScriptAsync("button('Cerrar sesión').click()");
                     await WaitFor("button('Iniciar sesión')", "No se volvió al acceso sin cuenta.");

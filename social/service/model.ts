@@ -9,7 +9,7 @@ const HOUR = 3_600_000
 export const retention = (until: number) => Math.ceil(until / HOUR) * HOUR
 
 export interface Account extends Owner {
-  anthem?: YouTubeSong
+  anthem?: import('../shared/anthem').Anthem
   handle: string, name: string, bio: string, version: number, epoch: number,
   search: SearchMode, discover: boolean, home: boolean, privacy: Privacy, mood: Mood,
   avatar?: MediaRef, banner?: MediaRef, pending: Partial<Record<MediaKind, string>>,

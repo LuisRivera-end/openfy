@@ -50,8 +50,13 @@ test('a profile song requires approval, stays out of search and is removed expli
   const a = await login('musica', 'private'), b = await login('visita')
   const song = fixture.profileSong
   expect(song.autoplay).toBe(false)
-  const me = await update(a, { anthem: { ...songs.find(t => t.videoId === song.videoId), artwork: song.cover + '?secret=1', path: 'PERSONAL' } })
-  expect(me.anthem).toMatchObject({ videoId: song.videoId, artwork: song.cover })
+  const track = songs.find(t => t.videoId === song.videoId)!
+  const me = await update(a, { anthem: { ...track, start: song.start, artwork: song.cover + '?secret=1', path: 'PERSONAL' } })
+  expect(me.anthem).toMatchObject({ videoId: song.videoId, artwork: song.cover, start: song.start })
+  expect((await update(a, { anthem: { ...track, artwork: song.cover } })).anthem.start).toBe(song.start)
+  for (const start of [-1, 0.5, 165, '0']) {
+    await call('profile/update', a, { version: (await call('me', a)).version, anthem: { ...track, start } }, 400)
+  }
   expect(JSON.stringify(me.anthem)).not.toContain('PERSONAL')
   const visit = () => call('profile', b, { id: a.owner })
   expect((await visit()).anthem).toBeUndefined()

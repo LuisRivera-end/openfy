@@ -112,6 +112,14 @@ public class SocialTests
         Assert.Equal(3600000, sample.GetProperty("events").GetProperty("maxTrackMs").GetInt32());
         var anthem = sample.GetProperty("profileSong");
         Assert.False(anthem.GetProperty("autoplay").GetBoolean());
+        Assert.Equal(SocialContract.ClipSeconds, anthem.GetProperty("clipSeconds").GetInt32());
+        int maxCue = anthem.GetProperty("maxCue").GetInt32();
+        Assert.True(SocialContract.ValidCue(maxCue));
+        Assert.False(SocialContract.ValidCue(maxCue + 1));
+        Assert.False(SocialContract.ValidCue(-1));
+        Assert.Equal(anthem.GetProperty("cover").GetString(), SocialContract.Cover(songs[0] with {
+            Artwork = anthem.GetProperty("blocked").GetString()
+        })?.AbsoluteUri);
         Assert.Equal(anthem.GetProperty("videoId").GetString(), songs[0].VideoId);
         Assert.True(SocialContract.Valid(songs[0]));
         Assert.Single(filtered.Favorites);

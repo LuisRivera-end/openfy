@@ -7,6 +7,19 @@ public static class SocialContract
     public const string Page = "https://" + Host + "/index.html";
     public static readonly Guid Service = Guid.Parse("e8c70319-bc3b-458c-bfc8-1d580e7ffa14");
     public static readonly Guid Characteristic = Guid.Parse("f56f102a-de51-4d88-9746-3b2fba8729f0");
+    public const int ClipSeconds = 30;
+    public static bool ValidCue(int seconds) => seconds is >= 0 and <= (86400 - ClipSeconds);
+    public static bool Video(string? video) => video is { Length: 11 } &&
+        video.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+    public static Uri? Cover(YouTubeSong? song)
+    {
+        if (!Valid(song)) return null;
+        if (Uri.TryCreate(song!.Artwork, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
+            uri.UserInfo == "" && uri.IsDefaultPort && new[] { ".ytimg.com", ".googleusercontent.com", ".ggpht.com" }
+                .Any(suffix => uri.Host.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)))
+            return uri;
+        return new Uri($"https://i.ytimg.com/vi/{song.VideoId}/hqdefault.jpg");
+    }
     public const int TokenLength = 16;
     public static byte[]? Beacon(string? value) => Id(value) ? Convert.FromHexString(value!) : null;
     public static string? Peer(ReadOnlySpan<byte> bytes, string current)

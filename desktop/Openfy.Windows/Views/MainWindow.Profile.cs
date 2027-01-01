@@ -14,7 +14,7 @@ namespace Openfy.Windows.Views;
 public sealed partial class MainWindow
 {
     private sealed record SidebarIdentity(string? Owner, string? Name, string? Handle, string? Bio,
-        string? Visibility, string? Color, string? Avatar, string? Banner, bool Connected, YouTubeSong? Anthem);
+        string? Visibility, string? Color, string? Avatar, string? Banner, bool Connected, YouTubeSong? Anthem, int AnthemStart);
 
     private SidebarIdentity? sidebarIdentity;
     private BitmapImage? profilePhoto, profileCover;
@@ -28,6 +28,7 @@ public sealed partial class MainWindow
         if (value == null || !SocialContract.Id(value.Owner) || string.IsNullOrWhiteSpace(value.Name) ||
             string.IsNullOrWhiteSpace(value.Handle)) value = null;
         var previous = sidebarIdentity;
+        if (previous?.Anthem?.VideoId != value?.Anthem?.VideoId || previous?.AnthemStart != value?.AnthemStart) EndProfileAudio("card");
         if (previous?.Owner != value?.Owner || value == null) profileCard?.Hide();
         if (previous?.Owner != value?.Owner || previous?.Avatar != value?.Avatar) profilePhoto = null;
         if (previous?.Owner != value?.Owner || previous?.Banner != value?.Banner) profileCover = null;
@@ -186,14 +187,24 @@ public sealed partial class MainWindow
         songRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         songRow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         Grid.SetColumn(songText, 1);
+        var thumbnail = new Image { Width = 38, Height = 38, Stretch = Stretch.UniformToFill };
+        var placeholder = new FontIcon { Glyph = "\uE8D6", FontSize = 18, Foreground = Ui.Brush(Ui.P.TextMuted) };
+        var sleeve = new Border {
+            CornerRadius = new(6), Background = Ui.Brush(Ui.P.Raised),
+            Child = new Grid { Width = 38, Height = 38, Children = { placeholder, thumbnail } }
+        };
+        var stop = new FontIcon { Glyph = "\uE71A", FontSize = 15, Foreground = Ui.Brush(Ui.P.Text) };
+        songRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Grid.SetColumn(play, 2);
+        Grid.SetColumn(stop, 2);
+        songRow.Children.Add(sleeve);
         songRow.Children.Add(play);
+        songRow.Children.Add(stop);
         songRow.Children.Add(songText);
         var anthem = Ui.Button("Reproducir canción de perfil", () => {
             if (sidebarIdentity?.Anthem is not { } song || !SocialContract.Valid(song)) return;
-            flyout.Hide();
-            var row = new SongRow(new PlaybackEntry("youtube", Song: song), song.Title,
-                string.Join(", ", song.Artists), song.Album ?? "", song.Duration ?? 0, song.Artwork);
-            _ = model.RunAsync(() => model.PlayAsync(row, new[] { row }));
+            if (profileAudioKey == "card") EndProfileAudio("card");
+            else _ = model.RunAsync(() => ListenToProfileAsync("card", song.VideoId, sidebarIdentity.AnthemStart));
         });
         AutomationProperties.SetAutomationId(anthem, "profile.anthem");
         anthem.HorizontalAlignment = anthem.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -245,9 +256,14 @@ public sealed partial class MainWindow
             audienceIcon.Glyph = me.Visibility == "public" ? "\uE774" : "\uE72E";
             audience.Text = me.Visibility == "public" ? "Perfil público" : "Perfil privado";
             anthem.Visibility = SocialContract.Valid(me.Anthem) ? Visibility.Visible : Visibility.Collapsed;
+            var art = SocialContract.Cover(me.Anthem);
+            if ((thumbnail.Source as BitmapImage)?.UriSource != art)
+                thumbnail.Source = art == null ? null : new BitmapImage(art) { DecodePixelWidth = 90 };
+            stop.Visibility = profileAudioKey == "card" ? Visibility.Visible : Visibility.Collapsed;
+            play.Visibility = profileAudioKey == "card" ? Visibility.Collapsed : Visibility.Visible;
             songName.Text = me.Anthem?.Title ?? "";
             artist.Text = string.Join(", ", me.Anthem?.Artists ?? []);
-            AutomationProperties.SetName(anthem, $"Reproducir canción de perfil: {songName.Text} · {artist.Text}");
+            AutomationProperties.SetName(anthem, profileAudioKey == "card" ? "Detener fragmento" : $"Reproducir canción de perfil: {songName.Text} · {artist.Text}");
             bio.Text = me.Bio ?? "";
             bio.Visibility = string.IsNullOrWhiteSpace(me.Bio) ? Visibility.Collapsed : Visibility.Visible;
         };
@@ -256,6 +272,7 @@ public sealed partial class MainWindow
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         flyout.Closed += (_, _) => {
             paintProfileCard = null;
+            EndProfileAudio("card");
             profileCard = null;
             Ui.ReleaseTree(panel, permanent: true);
             PostSocial(new { v = 1, action = "card", expanded = false });

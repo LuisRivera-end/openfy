@@ -1,3 +1,4 @@
+import { maxStart } from '../shared/anthem'
 import { array, cleanText, portableSong, record, unique } from '../shared/catalog'
 import { activePrivate, changeEdge, DAY, permits, relationship, sever, signals, type VisibleProfile, type Mood, type SelfProfile } from '../shared/policy'
 import { checkName, getAccount, handleOf, listPolicy, policy, retention, save, strictId, type Account, type Activity, type Context, type Identified, type ListMetadata } from './model'
@@ -91,7 +92,13 @@ export async function profileUpdate(ctx: Identified) {
   else if (body.anthem !== undefined) {
     const song = portableSong(body.anthem)
     requireThat(song, 'catalog', 'Elige una canción del catálogo.')
-    a.anthem = song
+    const supplied = record(body.anthem).start
+    // A client without the clip editor must not reset the cue on an unrelated edit.
+    const start = supplied === undefined && a.anthem?.videoId === song.videoId
+      ? Math.min(a.anthem.start ?? 0, maxStart(song)) : supplied ?? 0
+    requireThat(typeof start === 'number' && Number.isInteger(start) && start >= 0 && start <= maxStart(song),
+      'catalog', 'Revisa el inicio del fragmento.')
+    a.anthem = { ...song, start }
   }
   if (body.search !== undefined) {
     requireThat(body.search === 'name' || body.search === 'exact' || body.search === 'hidden')

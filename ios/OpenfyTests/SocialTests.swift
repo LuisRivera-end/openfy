@@ -49,6 +49,11 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(cache["accessCheckMs"] as? Int, 0)
         let anthem = try XCTUnwrap(contract["profileSong"] as? [String: Any])
         XCTAssertEqual(anthem["autoplay"] as? Bool, false)
+        XCTAssertEqual(anthem["clipSeconds"] as? Int, SocialWire.clipSeconds)
+        let maxCue = try XCTUnwrap(anthem["maxCue"] as? Int)
+        XCTAssertTrue(SocialWire.validCue(maxCue))
+        XCTAssertFalse(SocialWire.validCue(maxCue + 1))
+        XCTAssertFalse(SocialWire.validCue(-1))
         let candidate = Track(videoId: try XCTUnwrap(anthem["videoId"] as? String), title: "Río",
                               artists: ["Eva"], album: nil, artwork: anthem["cover"] as? String, duration: 194, source: "youtube")
         XCTAssertEqual(SocialWire.song(candidate)?.videoId, "cat11111111")

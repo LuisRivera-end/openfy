@@ -31,6 +31,9 @@ enum SocialWire {
         url.password == nil && url.port == nil && url.path == "/o/oauth2/v2/auth" && url.query != nil
     }
 
+    static let clipSeconds = 30
+    static func validCue(_ seconds: Int) -> Bool { (0...(86400 - clipSeconds)).contains(seconds) }
+
     static func video(_ id: String) -> Bool {
         id.utf8.count == 11 && id.range(of: "^[a-zA-Z0-9_-]{11}$", options: .regularExpression) != nil
     }

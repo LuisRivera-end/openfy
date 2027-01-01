@@ -132,6 +132,7 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val active = lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
     val scope = rememberCoroutineScope()
+    val clip = remember(vm) { ProfileClip(vm, scope) }
     val manual by vm.socialManual.collectAsStateWithLifecycle()
     var lastManual by remember { mutableLongStateOf(manual) }
     var scanning by rememberSaveable { mutableStateOf(false) }
@@ -174,7 +175,7 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
         val action = input.str("action")
         if (!social.showing && action !in setOf("ready", "catalog", "status", "near")) return
         val id = input.str("id")
-        if (action in setOf("catalog", "save", "export") && SocialWire.bytes(id) == null) return
+        if (action in setOf("catalog", "save", "export", "searchSongs", "preview") && SocialWire.bytes(id) == null) return
         val target = page ?: return
         scope.launch {
             try {
@@ -212,7 +213,29 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
                             export.launch("Openfy-biblioteca.json")
                         }
                     }
+                    "searchSongs" -> {
+                        val query = input.str("query")
+                        val cursor = input.str("cursor")
+                        require(query.length in 2..120 && cursor.length <= 8192)
+                        val result = vm.app.provider.call("search", buildJsonObject {
+                            put("query", query)
+                            put("kind", "songs")
+                            if (cursor.isNotBlank()) put("cursor", cursor)
+                        })
+                        target.reply(id, buildJsonObject {
+                            put("songs", JsonArray(result["songs"]?.jsonArray.orEmpty().mapNotNull { SocialWire.song(it.jsonObject) }))
+                            result["nextCursor"]?.let { put("nextCursor", it) }
+                        })
+                    }
+                    "preview" -> {
+                        require(canFind)
+                        clip.play(input.str("token"), input.str("videoId"), input.getValue("start").jsonPrimitive.int) {
+                            target.reply(id, error = if (it) "No se pudo escuchar el fragmento." else null)
+                        }
+                    }
+                    "stopPreview" -> clip.stop(input.str("token"))
                     "play" -> {
+                        clip.stop(restore = false)
                         val json = input.getValue("songs").jsonArray
                         val index = input.getValue("start").jsonPrimitive.int
                         require(index in json.indices && json.size <= 5000)
@@ -245,6 +268,7 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
         }
         lifecycle.addObserver(observer)
         onDispose {
+            clip.stop()
             lifecycle.removeObserver(observer)
             ble.stop()
             page?.close()
@@ -252,7 +276,7 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
         }
     }
     LaunchedEffect(initialized, social.showing, active, scanning, colors, social.source) {
-        if (!canFind) ble.stop()
+        if (!canFind) { ble.stop(); clip.stop() }
         if (!social.showing) { scanning = false; asked = false }
         if (initialized) page?.send("visibility") {
             put("visible", social.showing)

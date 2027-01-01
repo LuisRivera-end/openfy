@@ -1,6 +1,6 @@
 # Plataforma · Web y PWA (iPhone / Navegador)
 
-> **Categoría:** Índice de plataforma · Web/PWA | **Plataformas:** Web/PWA | **Estado:** Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto). Estudio de Escenas, perfil musical y caché de playlists compartidos con Windows, iOS y Android | **Código:** `app/`, `app/service-worker/`, `tests/e2e/`
+> **Categoría:** Índice de plataforma · Web/PWA | **Plataformas:** Web/PWA | **Estado:** Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto). Estudio de Escenas, fragmentos de perfil y caché de playlists compartidos con Windows, iOS y Android | **Código:** `app/`, `app/service-worker/`, `tests/e2e/`
 
 Nuxt expone `runtimeConfig.public.release.channel` y la etapa visual `runtimeConfig.public.release.stage` junto a la versión y compilación del servidor. La PWA sigue ese canal al actualizar su service worker. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -10,7 +10,7 @@ Aplicación web SPA (`ssr: false` en Nuxt 4) e instalable como PWA en iPhone (v�
 
 ## Amigos
 
-En `/friends` la vista de perfil reutiliza `useArtistShellTheme`, `useArtistHeaderState` y `useProvidePageChrome` para teñir el marco, la navegación y el reproductor con los colores del banner. La barra se superpone al banner. Cuando el nombre deja de verse, la barra muestra el nombre y la opción de reproducir la canción, si existe. Al cambiar de vista se retira la paleta. La canción elegida se reproduce solo al pulsarla. Las playlists muestran carátulas, duración y búsqueda local.
+En `/friends` la vista de perfil reutiliza `useArtistShellTheme`, `useArtistHeaderState` y `useProvidePageChrome` para teñir el marco, la navegación y el reproductor con los colores del banner. La barra se superpone al banner. Cuando el nombre deja de verse, la barra muestra el nombre y la opción de reproducir la canción, si existe. Al cambiar de vista se retira la paleta. El selector mantiene los controles visibles y combina la biblioteca con la búsqueda de catálogo. Solo al pulsar reproducir, `playProfileClip` pausa la píldora y usa otro elemento de audio durante un máximo de 30 s desde el punto elegido. Una intervención manual cancela la reanudación automática. Las playlists muestran carátulas, duración y búsqueda local.
 
 La PWA utiliza Web Locks y BroadcastChannel para compartir el canal por dispositivo sin incluir la sesión en la URL. Al ocultar todas las pestañas sin reproducción remota se cierra el canal. Sin soporte de ambas API cada contexto gestiona su conexión. Consulta [Eventos y presencia](../../system/social.md#eventos-y-presencia).
 

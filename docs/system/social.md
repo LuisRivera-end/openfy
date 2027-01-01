@@ -1,6 +1,6 @@
 # Openfy Social · Amigos, privacidad y biblioteca
 
-> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** 1.0.0 pre-release con eventos activos en el piloto, Firebase Spark, Workers Free y D1. Perfil musical activo en el piloto | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
+> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** 1.0.0 pre-release con eventos activos en el piloto, Firebase Spark, Workers Free y D1. Perfil musical con selección de fragmentos | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
 
 ## Acceso al piloto
 
@@ -23,16 +23,18 @@ El reproductor, las descargas y la biblioteca local siguen funcionando sin regis
 | Estado activo, canción actual y última escucha | Estado temporal de la cuenta | Tres selectores independientes, inicialmente Solo yo |
 | Biblioteca privada | Copia local y catálogo de referencias musicales en la cuenta | El propietario. En protección avanzada se cifra en el cliente |
 | Playlist publicada | Copia independiente de referencias remotas y sus permisos | La audiencia autorizada. Una lista compuesta solo de archivos locales se excluye |
-| Canción de perfil | Referencia opcional de catálogo en la cuenta | Quien puede abrir el perfil completo. No aparece en resultados de búsqueda ni en grupos |
+| Canción de perfil | Referencia opcional de catálogo e inicio en segundos | Quien puede abrir el perfil completo. No aparece en resultados de búsqueda ni en grupos |
 | Foto y banner | Versiones reducidas en el servicio y caché en el dispositivo visitante | Según acceso al perfil y aprobación de moderación |
 
 Un tema de catálogo que también se haya descargado conserva su referencia del catálogo. Un archivo importado nunca aporta una pista, un título, una ruta, un recuento de pistas ocultas ni una portada a otra persona. La proyección se construye con una lista de campos admitidos. El servicio vuelve a comprobarla. Una descripción, una imagen o un nombre que el usuario escriba o elija deliberadamente sí pueden contener información personal.
 
 ## Perfil musical y colecciones
 
-En **Editar perfil → Elegir canción** se puede buscar por título, artista o álbum entre la música disponible en la biblioteca y la canción actual del catálogo. Se puede cambiar o quitar antes de guardar. La canción se muestra debajo de la biografía y en la tarjeta de Windows. Solo se reproduce al pulsar el botón. Al escuchar la de otra persona se vuelven a comprobar el acceso y la selección. Es una elección del perfil independiente de la actividad de escucha.
+En **Editar perfil → Elegir canción** se muestran primero las favoritas, las playlists y los álbumes guardados. La búsqueda local se amplía al catálogo general desde dos caracteres tras una pausa de 380 ms. Solo se desplaza la lista de resultados. Al elegir un tema se puede mover el inicio en pasos de un segundo, escuchar el fragmento y confirmar antes de guardar el perfil. También se puede cambiar o quitar. La canción se muestra debajo de la biografía y en la tarjeta de Windows. Solo se reproduce al pulsar el botón. Al escuchar la de otra persona se vuelven a comprobar el acceso y la selección. Es una elección del perfil independiente de la actividad de escucha.
 
-El campo opcional `anthem` admite una referencia de catálogo validada, se elimina con `null` y se conserva si el cliente anterior lo omite. No requiere migrar D1. El Worker del piloto admite su guardado desde la versión `6b064aca`. El cliente comprueba la respuesta al guardar y avisa si el servicio aún no lo admite.
+El fragmento dura como máximo 30 segundos. Si el tema dura menos, se escucha una vez desde el principio. Si falta la duración, empieza en cero y se detiene al final o a los 30 s. La escucha pausa la píldora sin cambiar su cola. Al terminar o detener el fragmento se reanuda lo que estaba sonando si no cambió la canción ni hubo intervención manual. Los puentes nativos usan `searchSongs`, `preview` y `stopPreview` con identificadores de solicitud y de escucha.
+
+`anthem.start` indica el segundo inicial entero desde cero hasta la duración redondeada hacia abajo menos 30, con mínimo cero. Si se omite en una canción nueva, vale cero. Se conserva al editar la misma canción desde clientes anteriores. El servicio guarda la referencia y el inicio sin recibir audio. El campo opcional `anthem` admite una referencia de catálogo validada, se elimina con `null` y se conserva si el cliente anterior lo omite. No requiere migrar D1. El Worker del piloto admite su guardado desde la versión `6b064aca`. El cliente comprueba la respuesta al guardar y avisa si el servicio aún no lo admite.
 
 El dispositivo extrae una paleta de una muestra de 16 × 16 del primer fotograma del banner. Si falta, usa el color del fondo. Un 60 % o más de píxeles claros con luminancia ponderada de al menos 200 sobre 255 activa texto oscuro. El tinte abarca el marco visible de la aplicación y se retira al dejar el perfil. La barra superior se superpone al banner y muestra el nombre al desplazarlo fuera de la vista. Si hay canción, la cabecera compacta conserva un control de reproducción manual. No se envía el muestreo al servidor.
 
@@ -380,9 +382,13 @@ El Worker nuevo falla al guardar si falta `social_usage`, por lo que el primer p
 
 El 31 de diciembre de 2026 se ensayó este orden con los dos paquetes generados por `wrangler deploy --dry-run` sobre una misma base D1 local. Se conservaron la sesión, la biblioteca y la playlist. Sin migrar, el Worker nuevo rechazó el guardado y mantuvo la copia anterior. Tras retirar el índice, el Worker anterior no pudo guardar hasta recrearlo.
 
+### Fragmentos de perfil del piloto verificados el 1 de enero de 2027
+
+La versión `6148b116-2970-4ddb-b0f9-574d53507f9b` de `openfy-social` recibe el 100 % del tráfico. Conserva los nueve enlaces de configuración, Durable Objects, D1 y la tarea de limpieza de cada 15 minutos. El despliegue solo cambió el código del Worker. Se verificaron el SHA-256 del código desplegado, la configuración pública, el rechazo sin sesión y la respuesta del WebSocket. Las pruebas de escritura y de permisos se hicieron en local con cuentas ficticias. Se puede volver a `6b064aca` sin migraciones. Esa versión anterior no permite elegir el inicio.
+
 ### Perfil musical del piloto verificado el 1 de enero de 2027
 
-El Worker `openfy-social` atiende el 100 % del tráfico con la versión `6b064aca-67c2-44fe-8f00-3a0470c428b4`, compilada desde `fdaa9760` con Wrangler y minificación. Incorpora la canción de perfil y la primera referencia de catálogo para las portadas. La actualización conserva los nueve enlaces de configuración, el canal de eventos y la limpieza cada 15 minutos. No necesita una migración de D1. Para revertir este cambio se puede restaurar la versión `21093d91` sin modificar el esquema.
+El Worker `openfy-social` atendía el 100 % del tráfico con la versión `6b064aca-67c2-44fe-8f00-3a0470c428b4`, compilada desde `fdaa9760` con Wrangler y minificación. Incorpora la canción de perfil y la primera referencia de catálogo para las portadas. La actualización conserva los nueve enlaces de configuración, el canal de eventos y la limpieza cada 15 minutos. No necesita una migración de D1. Para revertir este cambio se puede restaurar la versión `21093d91` sin modificar el esquema.
 
 Se comprobó que el código servido coincide con el paquete local, que la configuración pública responde a `configure-social.mjs --verify` y que `/v1/me` rechaza las solicitudes sin sesión. El WebSocket respondió a `ping` y completó el cierre con código 1000. El panel de Cloudflare mostró Workers Free activo y sin método de pago antes y después del despliegue.
 

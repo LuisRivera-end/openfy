@@ -12,6 +12,49 @@ namespace Openfy.Windows.Views;
 
 public sealed partial class MainWindow
 {
+    private CancellationTokenSource? profileAudio;
+    private string? profileAudioKey;
+    private bool resumeAfterClip;
+    private long clipControl;
+    private SongRow? clipEntry;
+
+    private void EndProfileAudio(string? key = null, bool restore = true)
+    {
+        if (profileAudio == null || (key != null && key != profileAudioKey)) return;
+        var audio = profileAudio;
+        profileAudio = null;
+        profileAudioKey = null;
+        bool resume = restore && resumeAfterClip && !released && model.SocialManual == clipControl &&
+            model.Current == clipEntry && !model.Playing;
+        resumeAfterClip = false;
+        clipEntry = null;
+        audio.Cancel();
+        paintProfileCard?.Invoke();
+        if (resume) model.Engine.Toggle();
+    }
+
+    private async Task ListenToProfileAsync(string key, string video, int start)
+    {
+        if (!model.MainWindowVisible || !SocialContract.Video(video) || !SocialContract.ValidCue(start))
+            throw new IOException("No se puede reproducir el fragmento.");
+        bool resume = resumeAfterClip || model.Playing;
+        EndProfileAudio(restore: false);
+        using var source = new CancellationTokenSource(TimeSpan.FromSeconds(50));
+        profileAudio = source;
+        profileAudioKey = key;
+        resumeAfterClip = resume;
+        clipEntry = model.Current;
+        clipControl = model.SocialManual;
+        paintProfileCard?.Invoke();
+        try
+        {
+            if (model.Playing) model.Engine.Pause();
+            await model.RecapAudio.PlayProfileClipAsync(video, start, source.Token);
+        }
+        catch (Exception) when (profileAudio != source) { }
+        finally { if (profileAudio == source) EndProfileAudio(); }
+    }
+
     private WebView2? socialBrowser;
     private Grid? socialLayer;
     private Grid socialHost = null!;
@@ -109,6 +152,7 @@ public sealed partial class MainWindow
 
     private void CloseFriends()
     {
+        if (profileAudioKey != "card") EndProfileAudio();
         socialOpen = false;
         socialSource = "";
         bool fromShortcut = profileShortcut != null;
@@ -227,6 +271,7 @@ public sealed partial class MainWindow
 
     private void UpdateSocialVisibility()
     {
+        if (!model.MainWindowVisible) EndProfileAudio();
         if (!socialOpen || !model.MainWindowVisible) StopSocialRadio();
         if (socialLayer == null) return;
         // Keep a signed-in WebView alive for the account lease even while the panel is closed.
@@ -287,6 +332,9 @@ public sealed partial class MainWindow
 
     private void SocialChanged(string? name)
     {
+        if (profileAudio != null && (name == nameof(model.Playing) && model.Playing ||
+            name == nameof(model.Current) && model.Current != clipEntry || name == nameof(model.SocialManual) && model.SocialManual != clipControl))
+            EndProfileAudio(restore: false);
         if (!socialReady) return;
         if (name == nameof(model.Library)) PostSocial(new { v = 1, action = "changed" });
         else if (name == nameof(model.SocialPlaylistEdit)) PostSocial(new { v = 1, action = "changed", edited = model.SocialPlaylistEdit });
@@ -336,7 +384,7 @@ public sealed partial class MainWindow
             if (m.GetProperty("v").GetInt32() != 1) return;
             var action = m.GetProperty("action").GetString();
             if (!socialOpen && action is not ("status" or "ready" or "catalog" or "identity" or "portrait")) return;
-            if (action is "catalog" or "save" or "export")
+            if (action is "catalog" or "save" or "export" or "preview" or "searchSongs")
             {
                 id = m.GetProperty("id").GetString();
                 if (!SocialContract.Id(id)) return;
@@ -403,7 +451,26 @@ public sealed partial class MainWindow
                     await File.WriteAllTextAsync(file.Path, JsonSerializer.Serialize(new { version = 1, library }, Contracts.Json));
                     Reply();
                     break;
+                case "searchSongs":
+                    string q = m.GetProperty("query").GetString()?.Trim() ?? "";
+                    string? cursor = m.TryGetProperty("cursor", out var more) ? more.GetString() : null;
+                    if (q.Length is < 2 or > 120 || cursor?.Length > 8192) throw new ArgumentException();
+                    string request = "api/music/search?q=" + Uri.EscapeDataString(q) +
+                        (cursor == null ? "" : "&cursor=" + Uri.EscapeDataString(cursor));
+                    Reply(await model.Api.GetAsync<SongPage>(request));
+                    break;
+                case "preview":
+                    string clipKey = m.GetProperty("token").GetString() ?? "";
+                    if (!SocialContract.Id(clipKey)) throw new ArgumentException();
+                    await ListenToProfileAsync(clipKey, m.GetProperty("videoId").GetString() ?? "", m.GetProperty("start").GetInt32());
+                    Reply();
+                    break;
+                case "stopPreview":
+                    string stopKey = m.GetProperty("token").GetString() ?? "";
+                    if (SocialContract.Id(stopKey)) EndProfileAudio(stopKey);
+                    break;
                 case "play":
+                    EndProfileAudio(restore: false);
                     var songs = m.GetProperty("songs").Deserialize<YouTubeSong[]>(Contracts.Json);
                     int start = m.GetProperty("start").GetInt32();
                     if (songs == null || songs.Length > 5000 || start < 0 || start >= songs.Length || !songs.All(SocialContract.Valid)) break;
@@ -442,6 +509,7 @@ public sealed partial class MainWindow
         ReleaseSocialBrowser();
         if (socialLayer != null) socialHost.Children.Remove(socialLayer);
         socialLayer = null;
+        EndProfileAudio(restore: false);
         socialOpen = false;
     }
 }

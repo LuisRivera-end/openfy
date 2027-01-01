@@ -94,9 +94,9 @@ async function update(data: object) {
     throw e
   })
   await c.refresh(next)
-  if ('anthem' in data && draft.anthem?.videoId !== next.anthem?.videoId) {
+  if ('anthem' in data && (draft.anthem?.videoId !== next.anthem?.videoId || (draft.anthem?.start ?? 0) !== (next.anthem?.start ?? 0))) {
     draft.version = next.version
-    throw new Error('El servicio aún no admite la canción de perfil. Los demás cambios se guardaron.')
+    throw new Error('El servicio aún no admite este fragmento. Los demás cambios se guardaron.')
   }
   s.notice = 'Cambios guardados.'
   emit('saved')

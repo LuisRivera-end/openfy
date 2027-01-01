@@ -238,12 +238,61 @@ test('the profile song is opt-in, searchable, removable and never starts on a vi
   await button(page, 'Editar perfil').click()
   await button(page, 'Elegir canción').click()
   await expect(page.locator('.of-dialog')).not.toContainText('PERSONAL')
+  const dialog = page.locator('.of-sheet-song')
+  await expect(dialog).toContainText('Tus favoritas')
+  await expect(dialog).toContainText('Viaje')
+  await inspect(page, 'selector-colecciones')
+  await dialog.locator('.of-row').filter({ hasText: 'Viaje' }).click()
+  await expect(dialog.locator('.of-row')).toHaveCount(2)
+  await page.route('**/api/music/search?**', r => r.fulfill({ json: { songs: Array.from({ length: 44 }, (_, n) => ({
+    videoId: 'mockSong' + String(n).padStart(3, '0'), title: 'Fuera de la biblioteca ' + n, artists: ['Prueba'], duration: 18,
+  })) } }))
+  await field(page, 'Buscar en tu música').fill('Prueba')
+  await expect(dialog).toContainText('Fuera de la biblioteca')
+  const more = button(page, 'Ver más canciones')
+  await more.scrollIntoViewIfNeeded()
+  await expect(dialog.getByRole('button', { name: 'Cerrar', exact: true })).toBeInViewport()
+  await expect(field(page, 'Buscar en tu música')).toBeInViewport()
+  await more.click()
+  await expect(dialog).toContainText('Fuera de la biblioteca 43')
+  await dialog.locator('.of-row').last().click()
+  await expect(dialog).toContainText('0:00 – 0:18')
+  await expect(field(page, 'Inicio del fragmento')).toBeDisabled()
+  await button(page, 'Volver a las canciones').click()
   await field(page, 'Buscar en tu música').fill('Eva')
   await page.locator('.of-dialog .of-row').filter({ hasText: 'Río' }).click()
+  const slider = field(page, 'Inicio del fragmento')
+  await expect(slider).toHaveAttribute('max', '164')
+  await slider.fill(String(sample.profileSong.start))
+  await expect(dialog).toContainText('0:42 – 1:12')
+  await inspect(page, 'selector-fragmento')
+  await button(page, 'Usar fragmento').click()
   await button(page, 'Guardar perfil').click()
   await expect(button(page, 'Reproducir canción de perfil: Río')).toBeVisible()
   await expect(page.locator('.of-anthem img')).toHaveAttribute('src', sample.profileSong.cover)
   await expect(page.locator('.of-anthem')).toContainText('Eva')
+  await expect(page.locator('.of-anthem')).toContainText('30 s')
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'Audio', { value: class {
+      volume = 1; currentTime = 0; src = ''
+      onplaying?: () => void
+      play() {
+        document.body.dataset.preview = [this.currentTime, this.src.split('#')[1]].join('/')
+        this.onplaying?.()
+        return Promise.resolve()
+      }
+      pause() { document.body.dataset.stopped = 'true' }
+      removeAttribute() {}
+      load() {}
+    } })
+  })
+  const pill = page.locator('.player-bar')
+  const old = await pill.textContent()
+  await button(page, 'Reproducir canción de perfil: Río').click()
+  await expect(page.locator('body')).toHaveAttribute('data-preview', '42/t=42,72')
+  await button(page, 'Detener fragmento: Río').click()
+  await expect(page.locator('body')).toHaveAttribute('data-stopped', 'true')
+  expect(await pill.textContent()).toEqual(old)
   await expect(page.locator('.of-social')).toHaveClass(/of-profile/)
   expect(await page.locator('audio').evaluateAll(els => els.every(e => (e as HTMLAudioElement).paused))).toBe(true)
   const root = page.locator('html')

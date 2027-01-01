@@ -1,0 +1,24 @@
+.of-social .of-dialog .of-sheet-song {
+  display:flex;flex-direction:column;width:min(480px,100%);max-width:none;max-height:min(640px,100%);
+  overflow:hidden;min-height:0;
+}
+.of-social.of-windows .of-anthem-picker .of-dialog[open] {padding-bottom:clamp(92px,13vh,136px)}
+.of-social .of-sheet-song :is(.of-dialog-head,.of-filter,.of-return) {flex-shrink:0}
+.of-social .of-sheet-song .of-filter {margin-bottom:18px}
+.of-social .of-sheet-song .of-return {justify-content:flex-start;font-weight:600;min-height:36px;max-width:100%;overflow:hidden;gap:10px}
+.of-social .of-sheet-song :is(.of-song-list,.of-clip) {overflow-y:auto;overflow-x:hidden;min-height:0;overscroll-behavior:contain;scrollbar-width:thin;padding:0 6px 4px 0}
+.of-social .of-song-list h4 {margin:4px 0 10px;color:var(--of-muted);font-size:13px}
+.of-social .of-song-list .of-chip {margin:12px 0 4px;width:100%}
+.of-social .of-loved {display:grid;place-items:center;width:42px;height:42px;border-radius:8px;background:linear-gradient(135deg,#513fa4,#acc7d4);color:white}
+.of-social .of-clip .of-row {display:flex;align-items:center;margin:12px 0 20px}
+.of-social .of-clip .of-icon {background:var(--of-accent);color:var(--of-ink)}
+.of-social .of-clip .of-primary {width:100%;margin-top:22px}
+.of-social .of-times {display:flex;justify-content:space-between;align-items:center;font-variant-numeric:tabular-nums;margin:8px 0}
+.of-social .of-timeline {position:relative;height:50px;border-radius:10px;background:repeating-linear-gradient(90deg,var(--of-hair) 0 2px,transparent 2px 8px),var(--of-lift)}
+.of-social .of-timeline span {position:absolute;inset-block:0;border:2px solid var(--of-accent);border-inline-width:5px;border-radius:9px;background:color-mix(in srgb,var(--of-accent) 25%,transparent);min-width:5px;box-sizing:border-box}
+.of-social .of-timeline input[type=range] {opacity:0;position:absolute;inset:0;cursor:ew-resize;width:100%;height:100%;margin:0;touch-action:none}
+.of-social .of-timeline:focus-within {outline:2px solid var(--text);outline-offset:3px}
+@media(max-height:430px) {
+  .of-social .of-dialog .of-sheet-song {padding:10px 14px}
+  .of-social .of-sheet-song :is(.of-filter,.of-dialog-head){margin-bottom:8px}
+}

@@ -1,3 +1,5 @@
+import { reactive } from 'vue'
+import { playProfileClip } from '../../app/lib/profile-clip'
 import { afterEach, expect, test, vi } from 'vitest'
 import { centered, cropRect, maxZoom, moveCrop } from '../../social/client/crop'
 import { officialOrigin } from '../../social/client/controller'
@@ -70,4 +72,34 @@ test('dragging, pinching, edge clamping and re-centering use the same crop for p
       }
     }
   }
+})
+
+test.each([false, true])('a delayed pill pause preserves the clip and respects manual overrides (%s)', async (override) => {
+  vi.useFakeTimers()
+  const done = vi.fn()
+  const audio = { pause: vi.fn(), load: vi.fn(), play: vi.fn().mockResolvedValue(undefined), removeAttribute: vi.fn(),
+    currentTime: 0, onplaying: () => {}, src: '' }
+  vi.stubGlobal('Audio', class { constructor() { return audio } })
+  const player = reactive({
+    playing: true, volume: 0.5, manualControl: 0, queue: [{ queueId: 'original' }], index: 0,
+    toggle() {
+      this.manualControl++
+      void Promise.resolve().then(() => { this.playing = !this.playing })
+    },
+  })
+  const stop = playProfileClip(player, 'preview', 42, done)
+  await Promise.resolve()
+  expect(player.playing).toBe(false)
+  expect(audio.src).toBe('preview#t=42,72')
+  expect(audio.currentTime).toBe(42)
+  audio.onplaying()
+  await vi.advanceTimersByTimeAsync(29999)
+  expect(done).not.toHaveBeenCalled()
+  if (override) player.manualControl++
+  await vi.advanceTimersByTimeAsync(1)
+  stop()
+  expect(done).toHaveBeenCalledTimes(1)
+  expect(done).toHaveBeenCalledWith(false)
+  expect(player.playing).toBe(!override)
+  expect(player.queue).toEqual([{ queueId: 'original' }])
 })

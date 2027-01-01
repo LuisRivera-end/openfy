@@ -1,3 +1,7 @@
+import { assetUrl } from '../../shared/utils/media'
+import { youtubeStreamUrl } from '../../shared/utils/playback'
+import { playProfileClip } from '../lib/profile-clip'
+import type { YouTubeSong } from '../../shared/types/music'
 import type { SocialController } from '../../social/client/controller'
 import { catalog } from '../../social/shared/catalog'
 import { saveFile } from '../../social/client/host'
@@ -23,6 +27,14 @@ export function useSocial() {
       async save(value) {
         await $fetch('/api/library-backup', { method: 'POST', body: catalog(value), retry: 0 })
         await library.refresh()
+      },
+      searchSongs: (q, cursor) => $fetch<{ songs: YouTubeSong[], nextCursor?: string }>('/api/music/search', {
+        query: { q, cursor }, timeout: 20000, retry: 0,
+      }),
+      preview(song, start, done) {
+        const saved = library.youtubeSongMap.get(song.videoId)?.localAudio?.asset.id
+        const source = saved ? assetUrl(saved) : youtubeStreamUrl(song.videoId)
+        return playProfileClip(player, source, start, done)
       },
       play: (songs, index) => player.playYouTube(songs, index),
       external(url) { window.open(url, '_blank', 'noopener,noreferrer') },
