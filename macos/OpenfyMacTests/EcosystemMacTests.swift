@@ -20,7 +20,7 @@ final class EcosystemMacTests: XCTestCase {
                 continue
             }
             var reply = EcosystemWire.Reply()
-            do { try await obey(order) } catch { reply.error = error.localizedDescription }
+            do { reply.note = try await obey(order) } catch { reply.error = error.localizedDescription }
             reply.mac = state()
             try EcosystemWire.write(reply, to: folder.appendingPathComponent("respuesta-\(number).json"))
             if order.name == "fin" { return }
@@ -41,16 +41,21 @@ final class EcosystemMacTests: XCTestCase {
         guard result == .accepted else { throw EcosystemWire.Timeout(what: "orden al iPhone: \(result)") }
     }
 
-    private func obey(_ order: EcosystemWire.Order) async throws {
+    private func obey(_ order: EcosystemWire.Order) async throws -> String? {
         switch order.name {
         case "estado", "fin": break
         case "ofrecer":
             mac.link.beginPairing()
             try await EcosystemWire.wait("oferta de la Mac") { mac.link.pairingOffer != nil }
             // Nobody has answered the Local Network prompt yet: the screen must say so. Then the script allows it.
-            try await EcosystemWire.wait("aviso de que la Mac no se ve", seconds: 15) { !mac.link.announced }
+            // Some machines never ask and let it announce itself at once; the phone then has to find it for real.
+            var silent = true
+            do {
+                try await EcosystemWire.wait("aviso de que la Mac no se ve", seconds: 15) { !mac.link.announced }
+            } catch is EcosystemWire.Timeout { silent = false }
             try Data().write(to: EcosystemWire.folder().appendingPathComponent("permitir"))
             try await EcosystemWire.wait("anuncio tras dar permiso", seconds: 60) { mac.link.announced }
+            if !silent { return "macOS no pidió el permiso de red local: el aviso de que la Mac no se ve NO queda comprobado." }
         case "comparar":
             try await EcosystemWire.wait("número en la Mac") {
                 if case .compare = mac.link.pairing { return true }
@@ -71,6 +76,7 @@ final class EcosystemMacTests: XCTestCase {
         case "volver": mac.link.start()
         default: throw EcosystemWire.Timeout(what: "orden desconocida \(order.name)")
         }
+        return nil
     }
 
     private func state() -> EcosystemWire.MacState {

@@ -367,6 +367,7 @@ final class EcosystemPhoneTests: XCTestCase {
             return reply != nil
         }
         if let error = reply?.error { throw EcosystemWire.Timeout(what: "«\(name)» en la Mac: \(error)") }
+        if let note = reply?.note { report.append("- ⚠️ \(note)") }
         return try XCTUnwrap(reply).mac
     }
 }

@@ -12,6 +12,8 @@ enum EcosystemWire {
 
     struct Reply: Codable {
         var error: String?
+        /// Something that this run could not check. It goes to the report.
+        var note: String?
         var mac = MacState()
     }
 
