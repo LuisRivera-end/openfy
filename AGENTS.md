@@ -45,6 +45,8 @@ El canal de eventos comparte `social/client/live.ts`, `social/service/live.ts` y
 
 `node scripts/bench-social.mjs --test` mide el recorrido de alta, edición y publicación con datos ficticios. `node scripts/test-social-d1.mjs <miniflare> --playlists` mide las solicitudes, los cuerpos JSON, el espacio y las filas D1 de las playlists. Conserva `sharing` y `playlistCache` en el contrato de las cuatro plataformas. Revalida el acceso al abrir, volver, reproducir y copiar. La caché solo contiene metadatos y el catálogo común solo admite canciones de listas publicadas.
 
+Conserva `friendsPanel` del contrato social en los cuatro clientes. El acceso a Amigos muestra el panel derecho y **Compartir playlist** abre un diálogo sobre el perfil. Comprueba que al cerrar se conserva la vista inicial.
+
 En el contrato social, `profileSong` solo admite canciones de catálogo y fragmentos manuales de hasta 30 s. Conserva el inicio entero `anthem.start`, la cola de la píldora y la prioridad del control manual. Prueba `searchSongs`, `preview`, `scrubPreview`, `previewProgress` y `stopPreview` en los puentes nativos. Al modificar el perfil comprueba los colores del marco completo y su restauración al salir con `tests/e2e/social.spec.ts` y `--social-check --social-capture` en Windows.
 
 Consulta [Amigos](docs/system/social.md) y `tests/fixtures/social-contract.json`. Las cuatro plataformas usan `social/client/` y `social/shared/`. El Worker de `social/service/` y su D1 son independientes de la biblioteca de reproducción. Preserva el modo local sin cuenta, el filtrado de archivos importados, las comprobaciones de audiencia en servidor y los planes gratuitos sin facturación. Usa solo identidades ficticias en `node scripts/social-local.mjs --test --memory`.

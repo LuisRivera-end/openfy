@@ -25,8 +25,11 @@ public sealed partial class MainWindow
         }
         await WaitFor("document.querySelector('.of-native .of-title') && crypto.subtle && indexedDB", "No se abrió el panel local.");
         if (profileButton.ActualWidth <= 0 || socialLayer?.Parent != socialHost || Grid.GetColumn(socialHost) != 1 ||
-            Grid.GetRow(socialLayer) != 2 || socialLayer.ActualWidth > socialHost.ActualWidth + 1)
+            Grid.GetRow(socialLayer) != 2 || socialLayer.ActualWidth > Math.Min(SocialContract.DrawerWidth, socialHost.ActualWidth) + 1 ||
+            socialLayer.HorizontalAlignment != HorizontalAlignment.Right || SocialPageOpen ||
+            pageScroll.Visibility != Visibility.Visible && searchSurface.Visibility != Visibility.Visible)
             throw new IOException("Amigos cubre la barra lateral.");
+        await WaitFor("document.querySelector('.of-drawer') && !document.querySelector('[aria-label=\"Tu música\"]')", "El panel derecho conserva el acceso antiguo.");
         if (socialCore!.Source != SocialContract.Page) throw new IOException("Origen inesperado.");
         await socialCore.ExecuteScriptAsync("crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']).then(k=>window.keyReady=!k.extractable)");
         await WaitFor("window.keyReady && document.documentElement.scrollWidth <= innerWidth + 1", "No se validó el almacenamiento o el tamaño del panel.");
@@ -101,6 +104,10 @@ public sealed partial class MainWindow
             reader = true;
             await socialCore.ExecuteScriptAsync("document.querySelector('.of-title').click()");
             await WaitFor("button('Sesión privada')", "Falta la sesión privada.");
+            if (args.Contains("--social-capture")) {
+                await Task.Delay(450);
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "friends-drawer.png"));
+            }
             await socialCore.ExecuteScriptAsync("button('Sesión privada').click()");
             await WaitFor("document.body.innerText.includes('Tu actividad está oculta')", "No se confirmó la sesión privada.");
             account = model.SocialSigned && File.Exists(ViewModels.MainViewModel.SocialFlag);
@@ -166,6 +173,12 @@ public sealed partial class MainWindow
                         await socialCore.ExecuteScriptAsync("window.scrollTo(0,0);document.querySelector('.of-profile').style.removeProperty('min-height')");
                         await Task.Delay(300);
                         if (profileScrolled) throw new IOException("La barra no volvió al estado inicial.");
+                        await socialCore.ExecuteScriptAsync("button('Compartir playlist').click()");
+                        await WaitFor("document.querySelector('.of-profile .of-sheet-collection .of-tabs')", "Se perdió el perfil al compartir.");
+                        await Task.Delay(350);
+                        await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "share-playlist.png"));
+                        await socialCore.ExecuteScriptAsync("document.querySelector('.of-sheet-collection .of-dialog-head button').click()");
+                        await WaitFor("document.querySelector('.of-profile') && !document.querySelector('.of-dialog')", "No se volvió al perfil.");
                         if (await socialCore.ExecuteScriptAsync("!!document.querySelector('.of-profile-list .of-row')") == "true") {
                             await socialCore.ExecuteScriptAsync("document.querySelector('.of-profile-list .of-row').click()");
                             await WaitFor("document.querySelector('.of-track')", "No se abrió la colección.");

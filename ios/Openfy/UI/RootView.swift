@@ -122,10 +122,13 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in social.update(colors, active: phase == .active) }
         .onChange(of: colors) { _, palette in social.update(palette, active: scenePhase == .active) }
-        .sheet(isPresented: $social.presented) {
-            SocialPanel(session: social)
-                .environment(\.openfyColors, colors)
-                .presentationDragIndicator(.visible)
+        .overlay(alignment: .trailing) {
+            if social.presented {
+                SocialPanel(session: social)
+                    .environment(\.openfyColors, colors)
+                    .frame(maxWidth: social.drawer ? CGFloat(SocialWire.drawerWidth) : .infinity, maxHeight: .infinity)
+                    .shadow(color: .black.opacity(social.drawer ? 0.14 : 0), radius: 16, x: -4)
+            }
         }
         .fullScreenCover(isPresented: $isPlayerPresented) {
             PlayerView(onOpenDetail: { target in

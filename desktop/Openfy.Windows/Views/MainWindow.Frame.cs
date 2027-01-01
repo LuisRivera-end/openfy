@@ -98,7 +98,7 @@ public sealed partial class MainWindow
     private Brush PlaybackBackground(GlassBrush glass)
     {
         if (!Ui.IsClay) return PlaybackGlassEnabled ? glass : playbackFallback;
-        bool tinted = socialOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
+        bool tinted = SocialPageOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
         return ClayVisuals.MoldedFill(ClayVisuals.EffectivePalette(tinted).Raised, tinted);
     }
 
@@ -116,18 +116,18 @@ public sealed partial class MainWindow
     private void ApplySidebarBackground()
     {
         if (artistSidebarBleed != null)
-            artistSidebarBleed.Visibility = !socialOpen && ArtistSurfacePage && PlaybackGlassEnabled ? Visibility.Visible : Visibility.Collapsed;
+            artistSidebarBleed.Visibility = !SocialPageOpen && ArtistSurfacePage && PlaybackGlassEnabled ? Visibility.Visible : Visibility.Collapsed;
         if (sidebarShell == null) return;
         if (Ui.IsMinimal) { sidebarShell.Background = frameBackground; return; }
         // On artist pages, use Win2D GaussianBlur GlassBrush so the hero banner softly diffuses through the sidebar like Apple Music;
         // when transparency is disabled (or on opaque clay themes), paint solid backgrounds so no unblurred image or acrylic peeks through.
         if (Ui.IsClay)
         {
-            bool tinted = socialOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
+            bool tinted = SocialPageOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
             sidebarShell.Background = ClayVisuals.MoldedFill(ClayVisuals.ChromeFill(tinted), tinted);
             return;
         }
-        sidebarShell.Background = !socialOpen && ArtistSurfacePage
+        sidebarShell.Background = !SocialPageOpen && ArtistSurfacePage
             ? (PlaybackGlassEnabled ? sidebarArtistGlass : frameBackground)
             : (sidebarGlass ?? (Brush)sidebarSolid);
     }
@@ -151,19 +151,19 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Artist pages show their header art through the top bar, unless transparency is off (setting or system).</summary>
-    private bool TopBarGlass => (socialOpen ? profileTint != null : ArtistSurfacePage) && PlaybackGlassEnabled;
+    private bool TopBarGlass => (SocialPageOpen ? profileTint != null : ArtistSurfacePage) && PlaybackGlassEnabled;
 
     private void UpdateFrameTint()
     {
         var tint = NeutralFrame;
-        if (socialOpen) tint = profileTint ?? NeutralFrame;
+        if (SocialPageOpen) tint = profileTint ?? NeutralFrame;
         else if (AlbumSurfacePage) tint = albumTintTarget;
         else if (ArtistSurfacePage)
         {
             var theme = artistTheme ?? PendingArtistTheme;
             tint = new(theme.Base, theme.Surface, ArtistSecondaryText, theme.Deep);
         }
-        bool tinted = socialOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
+        bool tinted = SocialPageOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
         ClayTint? clayTint = Ui.IsClay && tinted && !model.ContentLoading && model.PageLoadError.Length == 0
             ? ClayTint.From(tint.Background)
             : null;
@@ -382,17 +382,17 @@ public sealed partial class MainWindow
 
     private void UpdateTopBarScrollState(bool scrolled)
     {
-        var heading = socialOpen ? profileHeading : model.Heading;
-        bool show = socialOpen ? profileTint != null && profileScrolled && heading.Length > 0 :
+        var heading = SocialPageOpen ? profileHeading : model.Heading;
+        bool show = SocialPageOpen ? profileTint != null && profileScrolled && heading.Length > 0 :
             ArtistSurfacePage && model.Page == "artist" && scrolled && !string.IsNullOrWhiteSpace(heading);
-        if (topbarArtistPlay != null) topbarArtistPlay.Visibility = socialOpen && !profileCanPlay ? Visibility.Collapsed : Visibility.Visible;
+        if (topbarArtistPlay != null) topbarArtistPlay.Visibility = SocialPageOpen && !profileCanPlay ? Visibility.Collapsed : Visibility.Visible;
         if (topbarArtistName != null && show)
         {
             topbarArtistName.Text = heading;
             topbarArtistName.Foreground = frameText;
             if (topbarArtistPlay != null)
             {
-                topbarArtistPlay.IsEnabled = socialOpen ? profileCanPlay : model.Songs.Count > 0;
+                topbarArtistPlay.IsEnabled = SocialPageOpen ? profileCanPlay : model.Songs.Count > 0;
                 AutomationProperties.SetName(topbarArtistPlay, "Reproducir " + heading);
             }
         }
@@ -538,7 +538,7 @@ public sealed partial class MainWindow
 
     private void ApplyTopBarStyle()
     {
-        bool tinted = socialOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
+        bool tinted = SocialPageOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
         UpdateClayTopbarChrome(tinted);
         if (Ui.IsClay)
         {
@@ -555,8 +555,8 @@ public sealed partial class MainWindow
     private void UpdateTopBar()
     {
         if (topbarBack == null) return;
-        topbarBack.Visibility = (socialOpen ? profileTint != null : ArtistSurfacePage) ? Visibility.Visible : Visibility.Collapsed;
-        AutomationProperties.SetName(topbarBack, socialOpen ? I18n.T("common.back") : I18n.T("common.backTo", ("label", I18n.T("nav.search"))));
+        topbarBack.Visibility = (SocialPageOpen ? profileTint != null : ArtistSurfacePage) ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(topbarBack, SocialPageOpen ? I18n.T("common.back") : I18n.T("common.backTo", ("label", I18n.T("nav.search"))));
         LayoutTopBarShortcut();
         ApplyTopBarStyle();
     }

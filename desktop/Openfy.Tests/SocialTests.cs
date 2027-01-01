@@ -110,6 +110,7 @@ public class SocialTests
         Assert.Equal(0, cache.GetProperty("accessCheckMs").GetInt32());
         Assert.Equal(1, sample.GetProperty("events").GetProperty("protocol").GetInt32());
         Assert.Equal(3600000, sample.GetProperty("events").GetProperty("maxTrackMs").GetInt32());
+        Assert.Equal(SocialContract.DrawerWidth, sample.GetProperty("friendsPanel").GetProperty("width").GetInt32());
         var anthem = sample.GetProperty("profileSong");
         Assert.False(anthem.GetProperty("autoplay").GetBoolean());
         Assert.True(anthem.GetProperty("resumeOnRelease").GetBoolean());

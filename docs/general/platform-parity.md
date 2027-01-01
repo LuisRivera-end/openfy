@@ -1,6 +1,6 @@
 # Paridad entre plataformas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente para 1.0.0 pre-release con eventos, fragmentos de perfil, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Panel lateral de Amigos · Vigente para 1.0.0 pre-release con eventos, fragmentos de perfil, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
 
 Los [canales de actualización](../system/release-channels.md) comparten la selección de versiones. Windows, Android, iPhone y web/PWA en Windows o Linux muestran «1.0.0 pre-release» en el canal estable. Solo macOS usa el canal beta y una publicación separada. El instalador de Android exige además un código creciente. Windows admite un feed local explícito. La PWA sigue al servidor, también en Linux, y no consulta GitHub para instalar paquetes.
 
@@ -12,6 +12,8 @@ Todas las plataformas deben usar la misma lógica funcional. La regla completa e
 La presentación con controles nativos no cuenta como diferencia si las reglas y los resultados coinciden.
 
 ## Amigos
+
+`friendsPanel` define la apertura a la derecha con un máximo de 408 unidades, sin acceso directo a «Tu música». Compartir una playlist desde el perfil abre el mismo diálogo en las cuatro plataformas. El ancho se adapta al espacio seguro del dispositivo. En Windows se reserva espacio para la píldora y en móviles se aprovecha la pantalla estrecha. Los enlaces directos siguen abriendo el destino completo.
 
 [Openfy Social](../system/social.md) aplica las mismas reglas de cuentas, privacidad, presencia, bloqueo, permisos de playlist, protección de biblioteca y conservación de archivos locales. `tests/fixtures/social-contract.json` comprueba las audiencias, las caducidades, la exclusión de pistas locales, las invitaciones y los destinos de enlaces. Se ejecuta con Vitest, `SocialTests.cs`, `SocialTest.kt` y `SocialTests.swift`. El cliente de las cuatro plataformas comparte `social/client/` y `social/shared/`. La cuenta es opcional y el servicio se resuelve automáticamente. `sharing` fija el origen oficial, la audiencia inicial, los límites de espera y el encuadre. `playlistCache` fija el orden de las referencias, los límites de memoria y la revalidación en primer plano. Una respuesta sin cambios solo reutiliza canciones después de verificar la audiencia. Los archivos importados se excluyen antes de elaborar la lista.
 

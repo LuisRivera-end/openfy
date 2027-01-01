@@ -34,6 +34,20 @@ watch(() => library.connected, (connected) => {
   void $fetch('/api/lyrics/backfill', { method: 'POST', retry: 0 }).catch(() => {})
 })
 const route = useRoute()
+const friendsOpen = useState('friends-open', () => false)
+const friendsDrawer = ref(true)
+const friendsSurface = ref<{ friends(): void }>()
+const friendsVisible = computed(() => friendsOpen.value || route.path === '/friends')
+watch(() => route.fullPath, () => { friendsOpen.value = false; friendsDrawer.value = true })
+function closeFriends() {
+  friendsOpen.value = false
+  if (route.path === '/friends') void navigateTo('/', { replace: true })
+}
+function toggleFriends() {
+  if (!friendsVisible.value) { friendsDrawer.value = true; friendsOpen.value = true }
+  else if (!friendsDrawer.value) friendsSurface.value?.friends()
+  else closeFriends()
+}
 const artistPalette = useArtistShellPalette()
 const artistChrome = computed(() => artistPalette.value?.path === route.path ? artistPalette.value.theme : undefined)
 const artistHeaderState = useArtistHeaderState()
@@ -227,7 +241,6 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
     <aside class="sidebar glass" :aria-label="t('nav.mainLabel')">
       <NuxtLink to="/" class="brand" :aria-label="t('nav.brandHome')"><img :src="chromeLogo.logoUrl" :class="{ 'is-custom': chromeLogo.isCustom }" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
       <nav ref="sidebarNavRef"><NuxtLink v-for="item in nav.filter(item => item.to !== '/search')" :key="item.to" :to="item.to" :class="{ current: currentNav(item.to) }"><OIcon :name="item.icon" />{{ item.label }}</NuxtLink>
-        <NuxtLink to="/friends" :class="{ current: currentNav('/friends') }"><OIcon name="friends" />Amigos</NuxtLink>
       </nav>
       <div class="sidebar-library"><header><span>{{ t('nav.yourCollection') }}</span><button class="icon-button" :disabled="!library.connected" :aria-label="t('collection.createPlaylist')" @click="playlistOpen = true"><OIcon name="plus" :size="19" /></button></header>
         <NuxtLink to="/most-played" class="collection-link" :class="{ current: route.path === '/most-played' || route.path === '/recap' || route.path.startsWith('/recap/') }"><span class="download-cover"><OIcon name="headphones" :size="23" /></span><span class="track-copy"><strong>{{ t('nav.mostPlayed') }}</strong><span>{{ t('nav.historySubtitle') }}</span></span></NuxtLink>
@@ -262,7 +275,7 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
         </div>
         <GlobalSearchField />
         <div class="topbar-actions"><button class="button subtle import-top" :disabled="!library.connected || library.importing" @click="importOpen = true"><OIcon :name="library.importing ? 'loading' : 'plus'" :size="18" :class="{ spin: library.importing }" />{{ library.importing ? t('import.importingButton') : t('home.importMusic') }}</button>
-          <NuxtLink class="icon-button phone-inline" to="/friends" aria-label="Amigos"><OIcon name="friends" :size="21"/></NuxtLink>
+          <button class="icon-button open-friends" aria-label="Amigos" title="Amigos" :aria-expanded="friendsVisible && friendsDrawer" @click="toggleFriends"><OIcon name="friends" :size="21"/></button>
           <NuxtLink class="avatar" to="/settings" :aria-label="t('nav.openSettings')" :title="t('nav.settings')"><OIcon name="settings" :size="18" /></NuxtLink></div>
       </header>
       <main id="main" ref="mainRef" tabindex="-1" @click="onMainClick">
@@ -270,6 +283,7 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
         <Transition name="notice"><div v-if="library.importing" class="notice" role="status"><OIcon name="loading" class="spin" :size="18" /><span>{{ t('import.importingLabel', { label: library.importLabel }) }}</span></div></Transition>
         <Transition name="notice"><div v-if="updates.available && route.path !== '/settings'" class="notice" role="status"><span>{{ updates.status }}</span><button @click="updates.apply(true)">{{ t('settings.updates.applyAndRestart') }}</button><button @click="updates.postpone">{{ t('settings.updates.postpone') }}</button></div></Transition>
         <NuxtPage v-if="ready" />
+        <LazyFriendsSurface v-if="ready && friendsVisible" ref="friendsSurface" :key="route.fullPath" @drawer="friendsDrawer = $event" @close="closeFriends" />
       </main>
     </div>
     <PlayerBar />

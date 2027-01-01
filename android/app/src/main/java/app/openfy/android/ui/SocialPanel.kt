@@ -139,6 +139,7 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
     var requestToken by remember { mutableStateOf("") }
     var asked by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf<SocialPage?>(null) }
+    var drawer by remember(social.showing, social.source) { mutableStateOf(social.source.isEmpty()) }
     var profileBackground by remember(social.showing) { mutableStateOf<Color?>(null) }
     var failure by remember { mutableStateOf(false) }
     var initialized by remember { mutableStateOf(false) }
@@ -180,6 +181,7 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
         scope.launch {
             try {
                 when (action) {
+                    "drawer" -> drawer = input["active"]?.jsonPrimitive?.booleanOrNull == true
                     "profileTheme" -> {
                         val hex = input.str("background")
                         profileBackground = if (hex.matches(Regex("#[0-9a-fA-F]{6}"))) Color(android.graphics.Color.parseColor(hex)) else null
@@ -320,56 +322,59 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
     }
     BackHandler(enabled = social.showing) { ble.stop(); social.showing = false }
     val updatedReceiver by rememberUpdatedState<(JsonObject) -> Unit> { receive(it) }
-    val modifier = if (social.showing) Modifier.fillMaxSize().background(if (failure) colors.bg else profileBackground ?: colors.bg).safeDrawingPadding().imePadding()
-                   else Modifier.size(1.dp).clearAndSetSemantics { }
-    Box(modifier, contentAlignment = Alignment.Center) {
-        if (!failure) {
-            key(generation) {
-                LaunchedEffect(Unit) {
-                    delay(12_000)
-                    if (!initialized) { ble.stop(); failure = true }
-                }
-                AndroidView(modifier = Modifier.fillMaxSize().testTag("social-panel"), factory = { owner ->
-                    val bridge = SocialPage(owner.applicationContext, { updatedReceiver(it) }) {
-                        ble.stop()
-                        initialized = false
-                        failure = true
-                        social.summary = emptyList()
+    Box(if (social.showing) Modifier.fillMaxSize() else Modifier.size(1.dp), contentAlignment = Alignment.CenterEnd) {
+        val bounds = if (drawer) Modifier.widthIn(max = SocialWire.DRAWER_WIDTH.dp) else Modifier
+        val modifier = if (social.showing) bounds.fillMaxSize().background(if (failure) colors.bg else profileBackground ?: colors.bg).safeDrawingPadding().imePadding()
+                       else Modifier.size(1.dp).clearAndSetSemantics { }
+        Box(modifier, contentAlignment = Alignment.Center) {
+            if (!failure) {
+                key(generation) {
+                    LaunchedEffect(Unit) {
+                        delay(12_000)
+                        if (!initialized) { ble.stop(); failure = true }
                     }
-                    page = bridge
-                    WebView(owner).apply {
-                        settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            allowFileAccess = false
-                            allowContentAccess = true
-                            javaScriptCanOpenWindowsAutomatically = false
-                            setSupportMultipleWindows(false)
-                            mediaPlaybackRequiresUserGesture = false
-                            mixedContentMode = if (BuildConfig.DEBUG) WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE else WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    AndroidView(modifier = Modifier.fillMaxSize().testTag("social-panel"), factory = { owner ->
+                        val bridge = SocialPage(owner.applicationContext, { updatedReceiver(it) }) {
+                            ble.stop()
+                            initialized = false
+                            failure = true
+                            social.summary = emptyList()
                         }
-                        webViewClient = bridge
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onShowFileChooser(webView: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-                                if (!social.showing || webView.url != SocialWire.PAGE) return false
-                                fileCallback?.onReceiveValue(null)
-                                fileCallback = callback
-                                choose.launch(if (params.acceptTypes.any { it.contains("video") }) arrayOf("image/*", "video/*") else arrayOf("image/*"))
-                                return true
+                        page = bridge
+                        WebView(owner).apply {
+                            settings.apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = true
+                                allowFileAccess = false
+                                allowContentAccess = true
+                                javaScriptCanOpenWindowsAutomatically = false
+                                setSupportMultipleWindows(false)
+                                mediaPlaybackRequiresUserGesture = false
+                                mixedContentMode = if (BuildConfig.DEBUG) WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE else WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             }
+                            webViewClient = bridge
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onShowFileChooser(webView: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                                    if (!social.showing || webView.url != SocialWire.PAGE) return false
+                                    fileCallback?.onReceiveValue(null)
+                                    fileCallback = callback
+                                    choose.launch(if (params.acceptTypes.any { it.contains("video") }) arrayOf("image/*", "video/*") else arrayOf("image/*"))
+                                    return true
+                                }
+                            }
+                            loadUrl(SocialWire.PAGE)
                         }
-                        loadUrl(SocialWire.PAGE)
-                    }
-                }, update = { it.visibility = if (social.showing) View.VISIBLE else View.INVISIBLE },
-                    onRelease = { page?.close(); it.destroy() })
+                    }, update = { it.visibility = if (social.showing) View.VISIBLE else View.INVISIBLE },
+                        onRelease = { page?.close(); it.destroy() })
+                }
             }
-        }
-        if (social.showing && !initialized) {
-            if (failure) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("No se pudo abrir Amigos.", color = colors.text)
-                Button(onClick = { generation++; failure = false }) { Text("Reintentar") }
-                TextButton(onClick = { social.showing = false }) { Text("Cerrar") }
-            } else CircularProgressIndicator(color = colors.accent)
+            if (social.showing && !initialized) {
+                if (failure) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("No se pudo abrir Amigos.", color = colors.text)
+                    Button(onClick = { generation++; failure = false }) { Text("Reintentar") }
+                    TextButton(onClick = { social.showing = false }) { Text("Cerrar") }
+                } else CircularProgressIndicator(color = colors.accent)
+            }
         }
     }
     if (scanning && social.showing) {

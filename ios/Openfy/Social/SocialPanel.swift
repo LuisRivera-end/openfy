@@ -31,6 +31,7 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
     private var failureTimer: Task<Void, Never>?
     var startupTimeout: Duration = .seconds(15)
     private(set) var web: WKWebView?
+    @Published var drawer = true
     @Published var profileBackground: Color?
     @Published var presented = false { didSet { if !presented { profileBackground = nil }; visibility() } }
     @Published var scanning = false { didSet { visibility() } }
@@ -50,6 +51,7 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
     }
 
     func open(source: String = "") {
+        drawer = source.isEmpty
         self.source = source
         prepare()
         presented = true
@@ -301,6 +303,7 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
                 let rows = Array((input["summary"] as? [String] ?? []).prefix(4))
                 if summary != rows { summary = signed ? rows : [] }
                 if !signed { nearby.stop() }
+            case "drawer": drawer = input["active"] as? Bool == true
             case "profileTheme":
                 let hex = input["background"] as? String ?? ""
                 if hex.count == 7, hex.first == "#", let rgb = UInt32(hex.dropFirst(), radix: 16) {

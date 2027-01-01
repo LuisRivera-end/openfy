@@ -1,6 +1,6 @@
 # Openfy en iOS nativo
 
-> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, fragmentos de perfil y playlists por versión | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Panel lateral de Amigos · Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, fragmentos de perfil y playlists por versión | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
 El flujo pasa `OPENFY_VERSION`, `OPENFY_STAGE` y `OPENFY_CHANNEL` desde `package.json` al simulador y al IPA. Comprueba `OpenfyStage` y `OpenfyChannel` en Info.plist. El buscador filtra por canal y mantiene cachés separadas. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -12,7 +12,7 @@ El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción
 
 ## Amigos
 
-La hoja de Amigos aplica la paleta del perfil a la vista de WKWebView y a sus márgenes mediante `profileTheme`. Al cerrarla se limpia el color. El selector compartido consulta el catálogo y permite elegir el inicio de un fragmento. Al pulsar reproducir, un AVPlayer independiente salta al segundo elegido y limita la escucha a 30 s con `forwardPlaybackEndTime`. Aprovecha la descarga disponible y conserva la cola. Al mover el bloque se pausa AVPlayer, se invalidan las búsquedas de posición anteriores y al soltar se ajusta el final antes de reanudar. El contador usa el tiempo de AVPlayer. Al cerrar el panel se detiene el fragmento.
+`RootView` presenta Amigos en el borde derecho sobre la pestaña actual. El mensaje `drawer` limita el ancho a 408 puntos o al espacio disponible. El perfil usa toda la vista y un diálogo para compartir playlists. El panel aplica la paleta del perfil a la vista de WKWebView y a sus márgenes mediante `profileTheme`. Al cerrarlo se limpia el color. El selector compartido consulta el catálogo y permite elegir el inicio de un fragmento. Al pulsar reproducir, un AVPlayer independiente salta al segundo elegido y limita la escucha a 30 s con `forwardPlaybackEndTime`. Aprovecha la descarga disponible y conserva la cola. Al mover el bloque se pausa AVPlayer, se invalidan las búsquedas de posición anteriores y al soltar se ajusta el final antes de reanudar. El contador usa el tiempo de AVPlayer. Al cerrar el panel se detiene el fragmento.
 
 El reproductor comunica la posición y los saltos manuales por el puente de WKWebView. La suspensión de iOS puede interrumpir una conexión incluso con audio en segundo plano. Al volver se comprueban las versiones y la audiencia. Consulta [Eventos y presencia](../../system/social.md#eventos-y-presencia).
 

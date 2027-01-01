@@ -117,6 +117,7 @@ function receive(input: unknown) {
     }
     case 'profileAction':
       if (platform === 'Windows' && m.visit === visit.value && visible.value) {
+        if (m.command === 'friends') panel.value?.friends()
         if (m.command === 'back') panel.value?.back()
         if (m.command === 'play') panel.value?.playProfile()
       }
@@ -166,6 +167,7 @@ createApp({ setup: () => () => {
   if (!visible.value) return null
   const target = parseReference(source.value)
   return h(SocialPanel, { ref: panel, onPalette,
+    onDrawer(active) { send('drawer', { visit: visit.value, active }) },
     onHeading(value) { if (card) send('profileHeading', { visit: visit.value, ...value }) },
     key: visit.value + source.value, client, target, shortcut: shortcut.value, source: target ? undefined : source.value })
 } }).mount('#social')

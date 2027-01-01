@@ -7,6 +7,7 @@ import kotlinx.serialization.json.*
 internal object SocialWire {
     const val ORIGIN = "https://social.openfy.invalid"
     const val PAGE = ORIGIN + "/index.html"
+    const val DRAWER_WIDTH = 408
     const val CLIP_SECONDS = 30
     const val PROGRESS_MS = 125
     fun validCue(seconds: Int) = seconds in 0..(86400 - CLIP_SECONDS)

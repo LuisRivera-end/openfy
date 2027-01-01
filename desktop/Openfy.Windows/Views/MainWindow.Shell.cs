@@ -146,6 +146,7 @@ public sealed partial class MainWindow
         }
         var main = socialHost = new Grid(); main.RowDefinitions.Add(new() { Height = new(82) }); main.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
         Grid.SetColumn(main, 1); body.Children.Add(main);
+        main.SizeChanged += (_, _) => SizeFriendsLayer();
         var topbar = new Grid { Padding = new(36, 0, 36, 0), ColumnSpacing = 16 };
         topbar.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); topbar.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         topbarScrollBackdrop = new Border { IsHitTestVisible = false, Opacity = 0, Background = PlaybackGlassEnabled ? topbarScrollGlass : topbarScrollFill, BorderBrush = Ui.Brush("#FFFFFF16"), BorderThickness = new(0, 0, 0, 1) };
@@ -169,12 +170,12 @@ public sealed partial class MainWindow
         search.Loaded += searchLoaded;
         detach.Add(() => { search.TextChanged -= clearChanged; search.Loaded -= searchLoaded; });
         topbarShortcut = shortcut;
-        topbarBack = Ui.IconButton("back", I18n.T("common.back"), () => { if (socialOpen) { ProfileAction("back"); return; } pendingNavNudge = -20f; pendingNavNudgeTime = Environment.TickCount64; ReturnToSearch(); }, 44);
+        topbarBack = Ui.IconButton("back", I18n.T("common.back"), () => { if (SocialPageOpen) { ProfileAction("back"); return; } pendingNavNudge = -20f; pendingNavNudgeTime = Environment.TickCount64; ReturnToSearch(); }, 44);
         topbarBack.CornerRadius = new(22);
         topbarBack.Visibility = Visibility.Collapsed;
         AutomationProperties.SetName(topbarBack, I18n.T("common.backTo", ("label", I18n.T("nav.search"))));
         ToolTipService.SetToolTip(topbarBack, I18n.T("common.back"));
-        topbarArtistPlay = Ui.PlayButton(() => { if (socialOpen) { if (profileCanPlay) ProfileAction("play"); return; } if (model.Songs.Count > 0) _ = model.RunAsync(() => model.PlayAsync(model.Songs[0], model.Songs.ToArray(), model.PageContext)); }, 32);
+        topbarArtistPlay = Ui.PlayButton(() => { if (SocialPageOpen) { if (profileCanPlay) ProfileAction("play"); return; } if (model.Songs.Count > 0) _ = model.RunAsync(() => model.PlayAsync(model.Songs[0], model.Songs.ToArray(), model.PageContext)); }, 32);
         if (Ui.IsMinimal) MinimalVisuals.Play(topbarArtistPlay, MinimalVisuals.Dark);
         else if (Ui.IsClay) ClayVisuals.StyleTintedPlayDisc(topbarArtistPlay, 15);
         else
@@ -797,7 +798,7 @@ public sealed partial class MainWindow
         if (model.Page is not ("search" or "localSearch")) debounce?.Cancel();
         UpdateSearchSurface();
         UpdateTopBar();
-        bool wantBack = socialOpen ? profileTint != null : ArtistSurfacePage;
+        bool wantBack = SocialPageOpen ? profileTint != null : ArtistSurfacePage;
         if (wantBack != wasTopbarBackVisible)
         {
             wasTopbarBackVisible = wantBack;
@@ -811,13 +812,13 @@ public sealed partial class MainWindow
         Button? selectedPrimary = null;
         foreach (var (key, button) in navButtons)
         {
-            bool selected = !socialOpen && (key == model.Page || key == "library" && model.Page is "localalbum" or "localartist");
+            bool selected = !SocialPageOpen && (key == model.Page || key == "library" && model.Page is "localalbum" or "localartist");
             if (selected && navPrimaryButtons.Contains(button)) selectedPrimary = button;
             StyleNavigationSelection(button, selected);
         }
         navSelectionPill?.Select(selectedPrimary);
         foreach (var button in playlists.Children.OfType<Button>())
-            StyleNavigationSelection(button, !socialOpen && model.CurrentPlaylist?.Name == AutomationProperties.GetName(button));
+            StyleNavigationSelection(button, !SocialPageOpen && model.CurrentPlaylist?.Name == AutomationProperties.GetName(button));
         string currentNavPage = model.Page == "settings" ? model.Route : model.Page;
         if (currentNavPage != previousPage) { previousPage = currentNavPage; pageScroll.ChangeView(null, 0, null, true); }
         ResizeTracks();
@@ -836,11 +837,11 @@ public sealed partial class MainWindow
         if (!Ui.IsClay) return;
         foreach (var (key, button) in navButtons)
         {
-            bool selected = !socialOpen && (key == model.Page || key == "library" && model.Page is "localalbum" or "localartist");
+            bool selected = !SocialPageOpen && (key == model.Page || key == "library" && model.Page is "localalbum" or "localartist");
             StyleNavigationSelection(button, selected);
         }
         foreach (var button in playlists.Children.OfType<Button>())
-            StyleNavigationSelection(button, !socialOpen && model.CurrentPlaylist?.Name == AutomationProperties.GetName(button));
+            StyleNavigationSelection(button, !SocialPageOpen && model.CurrentPlaylist?.Name == AutomationProperties.GetName(button));
     }
 
     private void StyleNavigationSelection(Button button, bool selected)

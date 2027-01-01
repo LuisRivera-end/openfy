@@ -108,7 +108,7 @@ public sealed partial class MainWindow
         if (!showing) { profileScrolled = profileCanPlay = false; profileHeading = ""; }
         UpdateTopBarGlassColors();
         UpdateTopBar();
-        if (socialOpen) UpdateTopBarScrollState(profileScrolled);
+        if (SocialPageOpen) UpdateTopBarScrollState(profileScrolled);
         else UpdateArtistTopBarOnScroll();
     }
 
@@ -142,6 +142,17 @@ public sealed partial class MainWindow
     private CoreWebView2? socialCore;
     private global::Windows.Foundation.TypedEventHandler<CoreWebView2, CoreWebView2WebMessageReceivedEventArgs>? socialReceiver;
     private bool socialOpen, socialReady, socialContentVisible;
+    private bool friendsDrawer;
+    private bool SocialPageOpen => socialOpen && !friendsDrawer;
+    private void SizeFriendsLayer()
+    {
+        if (socialLayer == null) return;
+        bool narrow = socialOpen && friendsDrawer;
+        socialLayer.HorizontalAlignment = narrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        socialLayer.Width = !socialOpen ? 1 : narrow ? Math.Min(SocialContract.DrawerWidth, socialHost.ActualWidth) : double.NaN;
+        socialLayer.Height = socialOpen ? double.NaN : 1;
+        socialLayer.Margin = narrow && socialHost.ActualHeight >= 480 ? new Thickness(0, 0, 0, 94) : new Thickness(0);
+    }
     private string socialSource = "";
     private string[] socialSummary = [];
     private long socialControl;
@@ -152,7 +163,7 @@ public sealed partial class MainWindow
 
     private Button FriendsButton()
     {
-        var button = Ui.Button("Amigos", () => { if (socialOpen) CloseFriends(); else OpenFriends(); });
+        var button = Ui.Button("Amigos", () => { if (SocialPageOpen) ProfileAction("friends"); else if (socialOpen) CloseFriends(); else OpenFriends(); });
         button.MinWidth = button.Width = button.Height = button.MinHeight = 38;
         button.Padding = new(0);
         button.CornerRadius = new(19);
@@ -173,6 +184,7 @@ public sealed partial class MainWindow
         if (released) return;
         profileCard?.Hide();
         socialVisit++;
+        friendsDrawer = shortcut == null && source.Length == 0;
         SetProfileTint(null);
         profileShortcut = shortcut;
         socialSource = source;
@@ -309,13 +321,13 @@ public sealed partial class MainWindow
         if (!socialOpen || !model.MainWindowVisible) StopSocialRadio();
         if (socialLayer == null) return;
         // Keep a signed-in WebView alive for the account lease even while the panel is closed.
-        socialLayer.Width = socialLayer.Height = socialOpen ? double.NaN : 1;
+        SizeFriendsLayer();
         socialLayer.Opacity = socialOpen ? 1 : 0;
         // Foreground changes only affect the bridge. Keep the underlying page and scroll position intact.
-        if (socialContentVisible != socialOpen)
+        if (socialContentVisible != SocialPageOpen)
         {
-            socialContentVisible = socialOpen;
-            if (socialOpen)
+            socialContentVisible = SocialPageOpen;
+            if (socialContentVisible)
             {
                 pageScroll.Visibility = searchSurface.Visibility = Visibility.Collapsed;
                 if (pageWash != null) pageWash.Visibility = Visibility.Collapsed;
@@ -444,6 +456,15 @@ public sealed partial class MainWindow
                         profileCanPlay = m.TryGetProperty("canPlay", out var play) && play.GetBoolean();
                         profileScrolled = m.TryGetProperty("scrolled", out var small) && small.GetBoolean();
                         UpdateTopBarScrollState(profileScrolled);
+                    }
+                    break;
+                case "drawer":
+                    if (socialOpen && m.GetProperty("visit").GetInt32() == socialVisit &&
+                        m.GetProperty("active").GetBoolean() != friendsDrawer)
+                    {
+                        friendsDrawer = !friendsDrawer;
+                        UpdateSocialVisibility();
+                        UpdateNavigation();
                     }
                     break;
                 case "profileTheme":

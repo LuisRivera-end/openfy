@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { X } from '@lucide/vue'
-const props = defineProps<{ title: string, size?: 'wide'|'crop'|'song', locked?: boolean }>()
+const props = defineProps<{ title: string, size?: 'wide'|'crop'|'song'|'collection', locked?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const sheet = ref<HTMLDialogElement>()
 const previous = document.activeElement as HTMLElement | null
@@ -33,7 +33,7 @@ onBeforeUnmount(() => {
     <section class="of-modal of-sheet" :class="size && 'of-sheet-' + size">
       <header class="of-dialog-head">
         <h3>{{ title }}</h3>
-        <button type="button" class="of-icon" aria-label="Cerrar" :disabled="locked" @click="close"><X :size="19"/></button>
+        <button type="button" class="of-icon" :aria-label="size === 'collection' ? 'Cerrar selector de playlists' : 'Cerrar'" :disabled="locked" @click="close"><X :size="19"/></button>
       </header>
       <slot/>
     </section>
