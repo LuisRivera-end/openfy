@@ -465,7 +465,7 @@ final class LibraryRepositoryTests: XCTestCase {
 
     @MainActor
     func testSelectionsAreOneChange() async throws {
-        let (repo, db) = try makeRepository()
+        let (repo, _) = try makeRepository()
         let songs = (0..<40).map { sampleSong(videoId: String(format: "batch%06d", $0), title: "\($0)") }
         let ids = songs.map { SongRecord.youtubeId($0.videoId) }
         var sent = 0
@@ -490,7 +490,6 @@ final class LibraryRepositoryTests: XCTestCase {
         try repo.removeFromPlaylist(id: list.id, at: IndexSet(1..<39))
         XCTAssertEqual(repo.playlists.first { $0.id == list.id }?.entryIds, [ids[2], ids[1]])
         XCTAssertEqual(sent, 3)
-        let pending = try await db.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sync_journal WHERE kind='playlist'") }
-        XCTAssertEqual(pending, 1)
+        XCTAssertEqual(try repo.pendingOperations().filter { $0.entityId == list.id }.count, 1)
     }
 }
