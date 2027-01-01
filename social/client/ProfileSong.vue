@@ -15,7 +15,7 @@ const open = ref(false), query = ref(''), group = ref(''), limit = ref(40)
 const list = ref<HTMLElement>()
 const selected = ref<Anthem>()
 const offset = ref(0)
-const { active, failure, toggle, stop } = useProfilePreview(props.client)
+const { active, failure, toggle, stop, elapsed, dragging, scrub } = useProfilePreview(props.client)
 const library = computed(() => {
   const { local, cloud, otherLibrary } = props.client.state
   return otherLibrary ? cloud : mergeCatalog(cloud, local)
@@ -74,7 +74,40 @@ watch([term, open], (_, __, cleanup) => {
   const timer = setTimeout(search, 380)
   cleanup(() => clearTimeout(timer))
 })
+let pointer: number | undefined
+let grab = 0
+function move(e: PointerEvent) {
+  if (pointer !== e.pointerId || !selected.value) return
+  const rect = (e.currentTarget as HTMLInputElement).getBoundingClientRect()
+  const span = rect.width * (1 - width.value / 100)
+  if (span > 0) offset.value = Math.round(maxStart(selected.value) * Math.min(1, Math.max(0, (e.clientX - rect.left - grab) / span)))
+}
+const keyboard = ref(false)
+function press(e: PointerEvent) {
+  if (!e.isPrimary || e.button !== 0 || pointer !== undefined) return
+  keyboard.value = false
+  pointer = e.pointerId
+  const range = e.currentTarget as HTMLInputElement
+  e.preventDefault()
+  range.focus({ preventScroll: true })
+  range.setPointerCapture(pointer)
+  const box = range.previousElementSibling!.getBoundingClientRect()
+  grab = e.clientX >= box.left && e.clientX <= box.right ? e.clientX - box.left : box.width / 2
+  if (active.value) scrub()
+  move(e)
+}
+function release(e: PointerEvent) {
+  if (e.pointerId !== pointer) return
+  if (e.type === 'pointerup') move(e)
+  pointer = undefined
+  if (dragging.value) scrub(offset.value)
+}
+function adjust(e: Event) {
+  offset.value = (e.target as HTMLInputElement).valueAsNumber
+  if (active.value && pointer === undefined) scrub(offset.value)
+}
 function pick(song?: Anthem) {
+  pointer = undefined
   stop()
   failure.value = ''
   selected.value = song
@@ -109,11 +142,15 @@ const width = computed(() => selected.value ? 100 * clipLength(selected.value) /
             <component :is="active ? Square : Play" fill="currentColor" :size="16"/>
           </button>
         </div>
-        <div class="of-times"><strong>{{ time(offset) }} – {{ time(end) }}</strong><small>{{ clipLength(selected) }} s</small></div>
-        <div class="of-timeline">
-          <span :style="{width: width + '%', left: (100-width)*offset/(maxStart(selected)||1) + '%'}"></span>
-          <input type="range" min="0" :max="maxStart(selected)" :disabled="!maxStart(selected)" step="1" v-model.number="offset"
-            :aria-valuetext="time(offset) + ' a ' + time(end)" aria-label="Inicio del fragmento" @input="stop">
+        <div class="of-times"><strong>{{ time(offset) }} – {{ time(end) }}</strong><small v-if="active" class="of-playing-time">{{ time(offset + Math.floor(Math.min(elapsed,clipLength(selected)))) }} / {{ time(end) }}</small><small v-else>{{ clipLength(selected) }} s</small></div>
+        <div class="of-timeline" :class="{ 'of-pointer': !keyboard }">
+          <span :style="{width: width + '%', left: (100-width)*offset/(maxStart(selected)||1) + '%'}">
+            <i v-if="active" class="of-playhead" :style="{width: Math.min(100, elapsed / clipLength(selected) * 100) + '%'}" />
+          </span>
+          <input type="range" min="0" :max="maxStart(selected)" :disabled="!maxStart(selected)" step="1" :value="offset"
+            @pointerdown="press" @pointermove="move" @pointerup="release" @pointercancel="release" @lostpointercapture="release"
+            @keydown="keyboard = true" @focus="keyboard = pointer === undefined"
+            :aria-valuetext="time(offset) + ' a ' + time(end)" aria-label="Inicio del fragmento" @input="adjust">
         </div>
         <div class="of-times"><small>0:00</small><small>{{ selected.duration ? time(selected.duration) : 'Duración desconocida' }}</small></div>
         <small v-if="maxStart(selected)">Desliza para elegir los 30 segundos que se escucharán en tu perfil.</small>

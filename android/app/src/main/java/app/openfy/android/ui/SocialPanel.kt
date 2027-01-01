@@ -229,10 +229,16 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
                     }
                     "preview" -> {
                         require(canFind)
-                        clip.play(input.str("token"), input.str("videoId"), input.getValue("start").jsonPrimitive.int) {
+                        val key = input.str("token")
+                        clip.play(key, input.str("videoId"), input.getValue("start").jsonPrimitive.int, { cue, elapsed ->
+                            target.send("previewProgress") {
+                                put("id", id); put("token", key); put("start", cue); put("elapsed", elapsed)
+                            }
+                        }) {
                             target.reply(id, error = if (it) "No se pudo escuchar el fragmento." else null)
                         }
                     }
+                    "scrubPreview" -> if (canFind) clip.scrub(input.str("token"), input["start"]?.jsonPrimitive?.int)
                     "stopPreview" -> clip.stop(input.str("token"))
                     "play" -> {
                         clip.stop(restore = false)

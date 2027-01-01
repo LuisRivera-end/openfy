@@ -17,7 +17,11 @@
 .of-social .of-timeline {position:relative;height:50px;border-radius:10px;background:repeating-linear-gradient(90deg,var(--of-hair) 0 2px,transparent 2px 8px),var(--of-lift)}
 .of-social .of-timeline span {position:absolute;inset-block:0;border:2px solid var(--of-accent);border-inline-width:5px;border-radius:9px;background:color-mix(in srgb,var(--of-accent) 25%,transparent);min-width:5px;box-sizing:border-box}
 .of-social .of-timeline input[type=range] {opacity:0;position:absolute;inset:0;cursor:ew-resize;width:100%;height:100%;margin:0;touch-action:none}
-.of-social .of-timeline:focus-within {outline:2px solid var(--text);outline-offset:3px}
+.of-social .of-timeline:not(.of-pointer):focus-within {outline:2px solid var(--text);outline-offset:3px}
+.of-social .of-timeline span {pointer-events:none;overflow:hidden}
+.of-social .of-playing-time {font-weight:600;color:var(--text)}
+.of-social .of-playhead {display:block;height:100%;box-sizing:border-box;background:color-mix(in srgb,var(--of-accent) 60%,transparent);border-right:3px solid white;box-shadow:1px 0 2px #0009;transition:width .12s linear}
+@media(prefers-reduced-motion:reduce) {.of-social .of-playhead {transition:none}}
 @media(max-height:430px) {
   .of-social .of-dialog .of-sheet-song {padding:10px 14px}
   .of-social .of-sheet-song :is(.of-filter,.of-dialog-head){margin-bottom:8px}

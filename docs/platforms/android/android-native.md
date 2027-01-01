@@ -8,7 +8,7 @@ Abrir `android/` en Android Studio. Producción usa `app.openfy.android` y debug
 
 ## Amigos
 
-El panel de Amigos usa `profileTheme` para extender el color del banner a los márgenes seguros de Compose. Las miniaturas remotas solo admiten las direcciones de catálogo validadas en `SocialWire.cover`. El selector consulta el catálogo y permite elegir el inicio. Al pulsar reproducir, `ProfileClip` utiliza un ExoPlayer independiente con recorte de hasta 30 s, pausa la reproducción principal y conserva su cola.
+El panel de Amigos usa `profileTheme` para extender el color del banner a los márgenes seguros de Compose. Las miniaturas remotas solo admiten las direcciones de catálogo validadas en `SocialWire.cover`. El selector consulta el catálogo y permite elegir el inicio. Al pulsar reproducir, `ProfileClip` utiliza un ExoPlayer independiente con recorte de hasta 30 s, pausa la reproducción principal y conserva su cola. El contador usa la posición del recorte. Si se ajusta el bloque durante la escucha, se pausa y se reanuda con el nuevo intervalo al soltar.
 
 Android convierte la posición del reproductor de milisegundos a segundos. La vista comunica también los saltos manuales. La reproducción activa puede mantener el canal mientras la WebView siga ejecutándose. Al volver se recuperan los cambios pendientes. Consulta [Eventos y presencia](../../system/social.md#eventos-y-presencia).
 

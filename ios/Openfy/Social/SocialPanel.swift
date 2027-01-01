@@ -171,10 +171,12 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
     private var previewResume: (() -> Void)?
     private var previewObservers = Set<AnyCancellable>()
     private var previewTimeout: Task<Void, Never>?
+    private var previewRevision = 0
 
     private func endPreview(restore: Bool = true, failed: Bool = false) {
         guard let player = preview else { return }
         preview = nil
+        previewRevision += 1
         previewObservers.removeAll()
         previewTimeout?.cancel()
         player.pause()
@@ -199,7 +201,6 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
             asset.resourceLoader.setDelegate(previewLoader, queue: previewLoader.queue)
         }
         let item = AVPlayerItem(asset: asset)
-        item.forwardPlaybackEndTime = CMTime(seconds: Double(start + SocialWire.clipSeconds), preferredTimescale: 600)
         item.preferredForwardBufferDuration = 5
         let player = AVPlayer(playerItem: item)
         preview = player
@@ -217,15 +218,36 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
             guard self?.previewToken == token, status == .failed else { return }
             self?.endPreview(failed: true)
         }.store(in: &previewObservers)
-        previewTimeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(50))
-            guard !Task.isCancelled, self?.previewToken == token else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        movePreview(start)
+    }
+
+    private func movePreview(_ start: Int?) {
+        guard let player = preview, let item = player.currentItem else { return }
+        previewRevision += 1
+        let revision = previewRevision
+        previewTimeout?.cancel()
+        player.pause()
+        item.cancelPendingSeeks()
+        previewTimeout = Task { [weak self, weak player] in
+            for _ in 0..<400 {
+                try? await Task.sleep(for: .milliseconds(SocialWire.progressMs))
+                guard !Task.isCancelled, let self, let player, self.previewRevision == revision else { return }
+                if let start, player.timeControlStatus == .playing {
+                    let seconds = player.currentTime().seconds - Double(start)
+                    if seconds.isFinite && seconds >= 0 {
+                        self.send("previewProgress", ["token": self.previewToken, "id": self.previewRequest,
+                                                      "start": start, "elapsed": seconds])
+                    }
+                }
+            }
             self?.endPreview(failed: true)
         }
-        try? AVAudioSession.sharedInstance().setActive(true)
+        guard let start else { return }
+        item.forwardPlaybackEndTime = CMTime(seconds: Double(start + SocialWire.clipSeconds), preferredTimescale: 600)
         player.seek(to: CMTime(seconds: Double(start), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] ok in
             Task { @MainActor in
-                guard let self, self.previewToken == token, let current = self.preview else { return }
+                guard let self, self.previewRevision == revision, let current = self.preview else { return }
                 if ok { current.play() } else { self.endPreview(failed: true) }
             }
         }
@@ -318,6 +340,11 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
             case "preview":
                 try listen(input["videoId"] as? String ?? "", start: input["start"] as? Int ?? -1,
                            token: input["token"] as? String ?? "", request: id)
+            case "scrubPreview":
+                guard input["token"] as? String == previewToken, canFind else { return }
+                let cue = input["start"] as? Int
+                guard cue.map({ SocialWire.validCue($0) }) ?? true else { return }
+                movePreview(cue)
             case "stopPreview":
                 if input["token"] as? String == previewToken { endPreview() }
             case "play":

@@ -31,10 +31,10 @@ export function useSocial() {
       searchSongs: (q, cursor) => $fetch<{ songs: YouTubeSong[], nextCursor?: string }>('/api/music/search', {
         query: { q, cursor }, timeout: 20000, retry: 0,
       }),
-      preview(song, start, done) {
+      preview(song, start, done, progress) {
         const saved = library.youtubeSongMap.get(song.videoId)?.localAudio?.asset.id
         const source = saved ? assetUrl(saved) : youtubeStreamUrl(song.videoId)
-        return playProfileClip(player, source, start, done)
+        return playProfileClip(player, source, start, done, progress)
       },
       play: (songs, index) => player.playYouTube(songs, index),
       external(url) { window.open(url, '_blank', 'noopener,noreferrer') },

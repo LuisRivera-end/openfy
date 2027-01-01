@@ -49,6 +49,8 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(cache["accessCheckMs"] as? Int, 0)
         let anthem = try XCTUnwrap(contract["profileSong"] as? [String: Any])
         XCTAssertEqual(anthem["autoplay"] as? Bool, false)
+        XCTAssertEqual(anthem["resumeOnRelease"] as? Bool, true)
+        XCTAssertEqual(anthem["progressMs"] as? Int, SocialWire.progressMs)
         XCTAssertEqual(anthem["clipSeconds"] as? Int, SocialWire.clipSeconds)
         let maxCue = try XCTUnwrap(anthem["maxCue"] as? Int)
         XCTAssertTrue(SocialWire.validCue(maxCue))

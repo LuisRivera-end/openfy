@@ -15,6 +15,7 @@ public sealed partial class MainWindow
     private CancellationTokenSource? profileAudio;
     private string? profileAudioKey;
     private bool resumeAfterClip;
+    private Action<int?>? moveProfileClip;
     private long clipControl;
     private SongRow? clipEntry;
 
@@ -24,6 +25,7 @@ public sealed partial class MainWindow
         var audio = profileAudio;
         profileAudio = null;
         profileAudioKey = null;
+        moveProfileClip = null;
         bool resume = restore && resumeAfterClip && !released && model.SocialManual == clipControl &&
             model.Current == clipEntry && !model.Playing;
         resumeAfterClip = false;
@@ -33,7 +35,7 @@ public sealed partial class MainWindow
         if (resume) model.Engine.Toggle();
     }
 
-    private async Task ListenToProfileAsync(string key, string video, int start)
+    private async Task ListenToProfileAsync(string key, string video, int start, string? requestId = null)
     {
         if (!model.MainWindowVisible || !SocialContract.Video(video) || !SocialContract.ValidCue(start))
             throw new IOException("No se puede reproducir el fragmento.");
@@ -49,7 +51,39 @@ public sealed partial class MainWindow
         try
         {
             if (model.Playing) model.Engine.Pause();
-            await model.RecapAudio.PlayProfileClipAsync(video, start, source.Token);
+            int? cue = start;
+            int revision = 0;
+            CancellationTokenSource? segment = null;
+            var releasedCue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            moveProfileClip = next => {
+                source.CancelAfter(TimeSpan.FromSeconds(50));
+                revision++;
+                cue = next;
+                segment?.Cancel();
+                releasedCue.TrySetResult();
+            };
+            while (!source.IsCancellationRequested)
+            {
+                if (cue is not int from)
+                {
+                    releasedCue = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    await releasedCue.Task.WaitAsync(source.Token);
+                    continue;
+                }
+                int owned = revision;
+                using var slice = CancellationTokenSource.CreateLinkedTokenSource(source.Token);
+                segment = slice;
+                try
+                {
+                    await model.RecapAudio.PlayProfileClipAsync(video, from, slice.Token, requestId == null ? null : elapsed => {
+                        if (profileAudio == source && revision == owned)
+                            PostSocial(new { v = 1, action = "previewProgress", token = key, id = requestId, start = from, elapsed });
+                    });
+                }
+                catch (Exception) when (revision != owned) { }
+                finally { segment = null; }
+                if (revision == owned) break;
+            }
         }
         catch (Exception) when (profileAudio != source) { }
         finally { if (profileAudio == source) EndProfileAudio(); }
@@ -462,8 +496,14 @@ public sealed partial class MainWindow
                 case "preview":
                     string clipKey = m.GetProperty("token").GetString() ?? "";
                     if (!SocialContract.Id(clipKey)) throw new ArgumentException();
-                    await ListenToProfileAsync(clipKey, m.GetProperty("videoId").GetString() ?? "", m.GetProperty("start").GetInt32());
+                    await ListenToProfileAsync(clipKey, m.GetProperty("videoId").GetString() ?? "", m.GetProperty("start").GetInt32(), id);
                     Reply();
+                    break;
+                case "scrubPreview":
+                    string? token = m.GetProperty("token").GetString();
+                    if (token != profileAudioKey || !SocialContract.Id(token)) break;
+                    int? cue = m.TryGetProperty("start", out var requested) ? requested.GetInt32() : null;
+                    if (cue == null || SocialContract.ValidCue(cue.Value)) moveProfileClip?.Invoke(cue);
                     break;
                 case "stopPreview":
                     string stopKey = m.GetProperty("token").GetString() ?? "";

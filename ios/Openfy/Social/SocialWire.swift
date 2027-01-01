@@ -32,6 +32,7 @@ enum SocialWire {
     }
 
     static let clipSeconds = 30
+    static let progressMs = 125
     static func validCue(_ seconds: Int) -> Bool { (0...(86400 - clipSeconds)).contains(seconds) }
 
     static func video(_ id: String) -> Bool {

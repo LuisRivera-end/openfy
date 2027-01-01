@@ -8,6 +8,7 @@ public static class SocialContract
     public static readonly Guid Service = Guid.Parse("e8c70319-bc3b-458c-bfc8-1d580e7ffa14");
     public static readonly Guid Characteristic = Guid.Parse("f56f102a-de51-4d88-9746-3b2fba8729f0");
     public const int ClipSeconds = 30;
+    public const int ProgressMs = 125;
     public static bool ValidCue(int seconds) => seconds is >= 0 and <= (86400 - ClipSeconds);
     public static bool Video(string? video) => video is { Length: 11 } &&
         video.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');

@@ -383,7 +383,7 @@ public sealed class RecapAudioPlayer : IAsyncDisposable
     }
 
     // Independent session. Never touch the queue, Recap's mute preference, or the main deck's decoder.
-    internal async Task PlayProfileClipAsync(string video, int start, CancellationToken cancellation)
+    internal async Task PlayProfileClipAsync(string video, int start, CancellationToken cancellation, Action<double>? report = null)
     {
         if (!SocialContract.Video(video) || !SocialContract.ValidCue(start)) throw new ArgumentException();
         var (source, stream) = await Task.Run(() => OpenDecoderForTrackKeyAsync("youtube:" + video, cancellation), cancellation);
@@ -399,18 +399,30 @@ public sealed class RecapAudioPlayer : IAsyncDisposable
         cancellation.ThrowIfCancellationRequested();
         int rate = device.DeviceMixFormat is { SampleRate: >= 8000 } mix ? mix.SampleRate : 48000;
         var gain = new GainWaveProvider(rate);
-        gain.SetSource(new ProfileWindow(reader));
+        var window = new ProfileWindow(reader);
+        gain.SetSource(window);
         gain.SetImmediateGain(1);
         device.Init(gain);
         device.Volume = (float)Math.Clamp(mainEngine.Volume, 0, 1);
         device.Play();
-        try { await Task.Delay(TimeSpan.FromSeconds(Math.Min(SocialContract.ClipSeconds, duration)), cancellation); }
+        try
+        {
+            double length = Math.Min(SocialContract.ClipSeconds, duration);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (length - clock.Elapsed.TotalSeconds > 0)
+            {
+                var delay = Math.Clamp((length - clock.Elapsed.TotalSeconds) * 1000, 1, SocialContract.ProgressMs);
+                await Task.Delay(TimeSpan.FromMilliseconds(delay), cancellation);
+                report?.Invoke(Math.Min(window.SecondsRead, clock.Elapsed.TotalSeconds));
+            }
+        }
         finally { gain.SetSource(null); }
     }
 
     private sealed class ProfileWindow(IWaveProvider source) : IWaveProvider
     {
         private int remaining = source.WaveFormat.AverageBytesPerSecond * SocialContract.ClipSeconds;
+        internal double SecondsRead => SocialContract.ClipSeconds - (double)Volatile.Read(ref remaining) / WaveFormat.AverageBytesPerSecond;
         public WaveFormat WaveFormat => source.WaveFormat;
         public int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
         public int Read(Span<byte> buffer)

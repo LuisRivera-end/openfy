@@ -37,6 +37,8 @@ class SocialTest {
         assertEquals(0, cache.getValue("accessCheckMs").jsonPrimitive.int)
         val anthem = sample.getValue("profileSong").jsonObject
         assertEquals(anthem.getValue("clipSeconds").jsonPrimitive.int, SocialWire.CLIP_SECONDS)
+        assertEquals("true", anthem.getValue("resumeOnRelease").jsonPrimitive.content)
+        assertEquals(SocialWire.PROGRESS_MS, anthem.getValue("progressMs").jsonPrimitive.int)
         val maxCue = anthem.getValue("maxCue").jsonPrimitive.int
         assertTrue(SocialWire.validCue(maxCue))
         assertFalse(SocialWire.validCue(maxCue + 1))

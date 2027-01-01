@@ -12,7 +12,7 @@ El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción
 
 ## Amigos
 
-La hoja de Amigos aplica la paleta del perfil a la vista de WKWebView y a sus márgenes mediante `profileTheme`. Al cerrarla se limpia el color. El selector compartido consulta el catálogo y permite elegir el inicio de un fragmento. Al pulsar reproducir, un AVPlayer independiente salta al segundo elegido y limita la escucha a 30 s con `forwardPlaybackEndTime`. Aprovecha la descarga disponible y conserva la cola. Al cerrar el panel se detiene el fragmento.
+La hoja de Amigos aplica la paleta del perfil a la vista de WKWebView y a sus márgenes mediante `profileTheme`. Al cerrarla se limpia el color. El selector compartido consulta el catálogo y permite elegir el inicio de un fragmento. Al pulsar reproducir, un AVPlayer independiente salta al segundo elegido y limita la escucha a 30 s con `forwardPlaybackEndTime`. Aprovecha la descarga disponible y conserva la cola. Al mover el bloque se pausa AVPlayer, se invalidan las búsquedas de posición anteriores y al soltar se ajusta el final antes de reanudar. El contador usa el tiempo de AVPlayer. Al cerrar el panel se detiene el fragmento.
 
 El reproductor comunica la posición y los saltos manuales por el puente de WKWebView. La suspensión de iOS puede interrumpir una conexión incluso con audio en segundo plano. Al volver se comprueban las versiones y la audiencia. Consulta [Eventos y presencia](../../system/social.md#eventos-y-presencia).
 

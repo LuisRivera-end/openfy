@@ -25,7 +25,8 @@ const visit = ref(0)
 const panel = ref<InstanceType<typeof SocialPanel>>()
 const visible = ref(false)
 const source = ref('')
-const requests = new Map<string, { accept: (value: unknown) => void, reject: (reason: Error) => void, timer: number }>()
+let previewClock: { token: string, cue: number, update?: (seconds: number) => void } | undefined
+const requests = new Map<string, { accept: (value: unknown) => void, reject: (reason: Error) => void, timer: number, renew: () => void }>()
 function send(action: string, body: object = {}) {
   if (!bridge) throw new Error('El reproductor no está disponible.')
   bridge.postMessage(JSON.stringify({ v: 1, action, ...body }))
@@ -33,11 +34,16 @@ function send(action: string, body: object = {}) {
 function request(action: string, payload: object = {}) {
   const id = randomId()
   return new Promise<unknown>((accept, reject) => {
-    const timer = window.setTimeout(() => {
+    const expire = () => {
       requests.delete(id)
       reject(new Error('El reproductor no respondió. Vuelve a intentarlo.'))
-    }, action === 'export' ? 180000 : action === 'preview' ? 56000 : 30000)
-    requests.set(id, { accept, reject, timer })
+    }
+    const timeout = action === 'export' ? 180000 : action === 'preview' ? 56000 : 30000
+    const call = { accept, reject, timer: window.setTimeout(expire, timeout), renew() {
+      clearTimeout(this.timer)
+      this.timer = window.setTimeout(expire, timeout)
+    } }
+    requests.set(id, call)
     send(action, { id, ...payload })
   })
 }
@@ -55,13 +61,23 @@ const host: Host = {
   async searchSongs(query, cursor) {
     return await request('searchSongs', { query, cursor }) as { songs: YouTubeSong[], nextCursor?: string }
   },
-  preview(song, start, done) {
+  preview(song, start, done, progress) {
     const token = randomId()
-    void request('preview', { videoId: song.videoId, start, token }).then(() => done(), () => {
-      send('stopPreview', { token })
-      done(true)
+    const clock = { token, cue: start, update: progress }
+    previewClock = clock
+    const complete = (failed = false) => {
+      if (previewClock === clock) previewClock = undefined
+      done(failed)
+    }
+    const stop = () => send('stopPreview', { token })
+    void request('preview', { videoId: song.videoId, start, token }).then(() => complete(), () => {
+      stop()
+      complete(true)
     })
-    return () => send('stopPreview', { token })
+    return Object.assign(stop, { scrub(cue?: number) {
+      clock.cue = cue ?? -1
+      send('scrubPreview', { token, start: cue })
+    } })
   },
   play(songs, start) { send('play', { songs, start }) },
   external(url) { send('external', { url }) },
@@ -80,6 +96,14 @@ function receive(input: unknown) {
   const m = record(input)
   if (m.v !== 1) return
   switch (m.action) {
+    case 'previewProgress': {
+      const clock = previewClock
+      if (clock && clock.token === m.token && clock.cue === m.start && typeof m.elapsed === 'number') {
+        requests.get(String(m.id))?.renew()
+        clock.update?.(m.elapsed)
+      }
+      break
+    }
     case 'hello': if (!started) send('ready'); break
     case 'reply': {
       const id = String(m.id)

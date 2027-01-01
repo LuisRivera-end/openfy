@@ -266,19 +266,15 @@ test('the profile song is opt-in, searchable, removable and never starts on a vi
   await slider.fill(String(sample.profileSong.start))
   await expect(dialog).toContainText('0:42 – 1:12')
   await inspect(page, 'selector-fragmento')
-  await button(page, 'Usar fragmento').click()
-  await button(page, 'Guardar perfil').click()
-  await expect(button(page, 'Reproducir canción de perfil: Río')).toBeVisible()
-  await expect(page.locator('.of-anthem img')).toHaveAttribute('src', sample.profileSong.cover)
-  await expect(page.locator('.of-anthem')).toContainText('Eva')
-  await expect(page.locator('.of-anthem')).toContainText('30 s')
   await page.evaluate(() => {
     Object.defineProperty(window, 'Audio', { value: class {
       volume = 1; currentTime = 0; src = ''
       onplaying?: () => void
       play() {
         document.body.dataset.preview = [this.currentTime, this.src.split('#')[1]].join('/')
+        document.body.dataset.stopped = 'false'
         this.onplaying?.()
+        this.currentTime += 9
         return Promise.resolve()
       }
       pause() { document.body.dataset.stopped = 'true' }
@@ -286,6 +282,33 @@ test('the profile song is opt-in, searchable, removable and never starts on a vi
       load() {}
     } })
   })
+  await button(page, 'Escuchar fragmento').click()
+  await expect(dialog.locator('.of-playing-time')).toHaveText('0:51 / 1:12')
+  await expect(dialog.locator('.of-playhead')).toHaveAttribute('style', /30%/)
+  await inspect(page, 'fragmento-progreso')
+  const bounds = (await slider.boundingBox())!
+  await page.mouse.move(bounds.x + bounds.width * 0.25, bounds.y + 15)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + bounds.width * 0.65, bounds.y + 15, { steps: 8 })
+  await expect(page.locator('body')).toHaveAttribute('data-stopped', 'true')
+  await expect(dialog.locator('.of-playhead')).toHaveAttribute('style', /width: 0%/)
+  await page.mouse.up()
+  const cue = Number(await slider.inputValue())
+  expect(cue).toBeGreaterThan(60)
+  await expect(page.locator('body')).toHaveAttribute('data-preview', cue + '/t=' + cue + ',' + (cue + 30))
+  await expect(page.locator('body')).toHaveAttribute('data-stopped', 'false')
+  await expect(dialog.locator('.of-timeline')).toHaveCSS('outline-style', 'none')
+  await button(page, 'Detener fragmento').click()
+  await slider.press('ArrowLeft')
+  await expect(dialog.locator('.of-timeline')).toHaveCSS('outline-style', 'solid')
+  await slider.fill(String(sample.profileSong.start))
+  await expect(page.locator('body')).toHaveAttribute('data-stopped', 'true')
+  await button(page, 'Usar fragmento').click()
+  await button(page, 'Guardar perfil').click()
+  await expect(button(page, 'Reproducir canción de perfil: Río')).toBeVisible()
+  await expect(page.locator('.of-anthem img')).toHaveAttribute('src', sample.profileSong.cover)
+  await expect(page.locator('.of-anthem')).toContainText('Eva')
+  await expect(page.locator('.of-anthem')).toContainText('30 s')
   const pill = page.locator('.player-bar')
   const old = await pill.textContent()
   await button(page, 'Reproducir canción de perfil: Río').click()

@@ -3,12 +3,13 @@ import type { Catalog } from '../shared/catalog'
 
 export type Playback = { position?: number, song?: YouTubeSong | null, playing: boolean, manual?: boolean, event?: string }
 export type NativeStatus = { private: boolean, epoch: number, enabled: boolean, ready: boolean, expires: number, summary: string[], signed: boolean }
+export type PreviewControl = (() => void) & { scrub?: (start?: number) => void }
 export interface Host {
   platform: 'Android'|'iPhone'|'Windows'|'Web'
   export(): Promise<Catalog>
   save(c: Catalog): Promise<void>
   searchSongs?(query: string, cursor?: string): Promise<{ songs: YouTubeSong[], nextCursor?: string | null }>
-  preview?(song: YouTubeSong, start: number, done: (failed?: boolean) => void): () => void
+  preview?(song: YouTubeSong, start: number, done: (failed?: boolean) => void, progress?: (elapsed: number) => void): PreviewControl
   play(songs: YouTubeSong[], start: number): void
   external(url: string): void
   status(state: NativeStatus): void
