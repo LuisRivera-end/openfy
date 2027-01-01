@@ -405,6 +405,13 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.sesion_larga }}
     runs-on: macos-26
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variante: normal, extra: '-openfyTrackSeconds 180 -openfyMinutes 120' }
+          - { variante: canciones, extra: '-openfyTrackSeconds 20 -openfyMinutes 60' }
+          - { variante: quieta, extra: '-openfyTrackSeconds 180 -openfyMinutes 60 -openfyVisits 0' }
     steps:
       - *checkout
       - *node
@@ -417,11 +424,11 @@ jobs:
           LIMIT: '8400'
         run: |
           bash macos/scripts/leaks.sh build/dd/Build/Products/Release/Openfy.app larga build/estabilidad/larga \
-            -openfyLibrarySize 500 -openfyTrackSeconds 180 -openfyMinutes 120
+            -openfyLibrarySize 500 ${{ matrix.extra }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: macos-sesion-larga
+          name: macos-sesion-larga-${{ matrix.variante }}
           path: build/estabilidad
           retention-days: 14
 
