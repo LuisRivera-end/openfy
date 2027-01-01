@@ -1,3 +1,4 @@
+import Network
 import XCTest
 @testable import Openfy
 
@@ -29,6 +30,33 @@ final class EcosystemMacTests: XCTestCase {
         XCTFail("El iPhone no terminó")
     }
 
+    /// What Bonjour tells this process: the result of publishing from it and every service it sees.
+    private func reportBonjour() async throws {
+        final class Watcher: NSObject, NetServiceDelegate {
+            var result = "sin respuesta"
+            func netServiceDidPublish(_ sender: NetService) { result = "publicado" }
+            func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) { result = "rechazado \(errorDict)" }
+        }
+        var lines: [String] = []
+        for peerToPeer in [false, true] {
+            let watcher = Watcher()
+            let service = NetService(domain: "local.", type: SyncProtocol.serviceType + ".", name: "Prueba \(peerToPeer)", port: 45679)
+            service.includesPeerToPeer = peerToPeer
+            service.delegate = watcher
+            service.publish()
+            try await Task.sleep(for: .seconds(2))
+            lines.append("Publicar desde la app (directo: \(peerToPeer)): \(watcher.result)")
+            service.stop()
+        }
+        let browser = NWBrowser(for: .bonjour(type: SyncProtocol.serviceType, domain: "local."), using: NWParameters())
+        browser.start(queue: .main)
+        try await Task.sleep(for: .seconds(3))
+        lines.append("La Mac ve (\(browser.state)): \(browser.browseResults.map { "\($0.endpoint)" })")
+        browser.cancel()
+        try lines.joined(separator: "\n").write(to: EcosystemWire.folder().appendingPathComponent("bonjour-mac.txt"),
+                                                 atomically: true, encoding: .utf8)
+    }
+
     private func phone() throws -> LinkPeer {
         guard let peer = mac.link.peers.first(where: \.canControl) else { throw LinkFailure.unavailable }
         return peer
@@ -47,6 +75,7 @@ final class EcosystemMacTests: XCTestCase {
         case "ofrecer":
             mac.link.beginPairing()
             try await EcosystemWire.wait("oferta de la Mac") { mac.link.pairingOffer != nil }
+            try await reportBonjour()
         case "comparar":
             try await EcosystemWire.wait("número en la Mac") {
                 if case .compare = mac.link.pairing { return true }

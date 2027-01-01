@@ -73,7 +73,7 @@ final class EcosystemPhoneTests: XCTestCase {
         var service: DiscoveredPC?
         do {
             try await EcosystemWire.wait("Bonjour", seconds: 40) {
-                service = services.sync.discoveredPCs.first { $0.kind == .mac && $0.supportsLink }
+                service = services.sync.discoveredPCs.first { $0.serviceId == offer.serviceId && $0.kind == .mac && $0.supportsLink }
                 return service != nil
             }
             report.append("- Bonjour: el iPhone encontró la Mac.")
