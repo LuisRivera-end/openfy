@@ -2,6 +2,7 @@ import Foundation
 
 /// Values exchanged with the bundled page and with other foreground Openfy devices.
 enum SocialWire {
+    static let drawerWidth = 408
     static let service = "e8c70319-bc3b-458c-bfc8-1d580e7ffa14"
     static let characteristic = "f56f102a-de51-4d88-9746-3b2fba8729f0"
     static let prefix = "openfy-social:v1:"

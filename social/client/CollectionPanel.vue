@@ -15,7 +15,7 @@ import { SocialError } from './transport'
 import AudiencePicker from './AudiencePicker.vue'
 import PermissionPreview from './PermissionPreview.vue'
 const names = ref<Record<string, string>>({})
-const props = defineProps<{ client: SocialController, list?: string, source?: string }>()
+const props = defineProps<{ client: SocialController, list?: string, source?: string, modal?: boolean }>()
 const emit = defineEmits<{ back: [], open: [id: string], report: [p: Publication], auth: [] }>()
 const c = props.client, s = c.state
 const selected = ref<Publication>()
@@ -250,6 +250,9 @@ function play(items: YouTubeSong[], index = 0) {
     c.host.play(p.songs, n)
   })
 }
+watch(source, () => {
+  if (props.modal) document.querySelector('.of-collection-scroll')?.scrollTo(0, 0)
+}, { flush: 'post' })
 function back() {
   if (editing.value) editing.value = false
   else if (source.value && permissions.value && linked.value?.rule) {
@@ -287,7 +290,7 @@ function savePrivate(remove = false) {
 </script>
 <template>
   <div class="of-stack of-library" :class="{ 'of-form': source || !list, 'of-sharing': source && permissions && !editing }">
-    <button class="of-link" @click="back"><ArrowLeft :size="17"/> {{ source && !list && !props.source && !(permissions && linked) ? 'Mis playlists' : 'Volver' }}</button>
+    <button v-if="!modal || source" class="of-link" @click="back"><ArrowLeft :size="17"/> {{ source && !list && !props.source && !(permissions && linked) ? 'Mis playlists' : 'Volver' }}</button>
     <template v-if="source">
       <div class="of-share-heading">
         <CatalogCover :id="source.id" :video="tracks[0]?.videoId" :artwork="tracks[0]?.artwork"/>
@@ -404,7 +407,7 @@ function savePrivate(remove = false) {
       <p v-if="filter && !rows.length" class="of-hint">No hay coincidencias en esta playlist.</p>
     </div>
     <template v-else-if="!list && !source">
-      <h2>Tu música</h2>
+      <h2 v-if="!modal">Tu música</h2>
       <p v-if="props.source && !localSource && !s.locked && !offline" class="of-note" role="status">No se puede compartir esta playlist. Comprueba que siga en la biblioteca y tenga canciones del catálogo. Las listas de archivos locales son privadas.</p>
       <p v-if="offline" class="of-note">Última copia guardada en este equipo. Solo podrás escuchar música que tengas disponible sin conexión.</p>
       <div class="of-tabs">

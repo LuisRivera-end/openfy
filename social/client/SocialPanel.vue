@@ -20,9 +20,11 @@ import SettingsPanel from './SettingsPanel.vue'
 import NearPanel from './NearPanel.vue'
 import ModerationPanel from './ModerationPanel.vue'
 import CollectionPanel from './CollectionPanel.vue'
+import SocialDialog from './SocialDialog.vue'
 import './social.css'
 import './profile.css'
 const props = defineProps<{ client: SocialController, source?: string, target?: SocialTarget, shortcut?: 'mine'|'edit'|'privacy'|'account' }>()
+import './friends-drawer.css'
 const c = props.client, s = c.state
 type View = 'friends'|'search'|'mine'|'profile'|'collection'|'playlist'|'edit'|'privacy'|'account'|'backup'|'near'|'auth'|'moderation'
 type Group = 'friends'|'incoming'|'followers'|'following'
@@ -38,7 +40,7 @@ const profile = computed(() => {
 const profileOpen = computed(() => (view.value === 'mine' || view.value === 'profile') && !!profile.value)
 const poster = ref<ReturnType<typeof sampleBanner>>()
 watch(() => profileOpen.value && [profile.value?.id, profile.value?.banner?.id].join(':'), () => { poster.value = undefined })
-const emit = defineEmits<{ palette: [value: ProfilePalette | undefined], heading: [value: { name: string, canPlay: boolean, scrolled: boolean } | undefined] }>()
+const emit = defineEmits<{ close: [], drawer: [active: boolean], palette: [value: ProfilePalette | undefined], heading: [value: { name: string, canPlay: boolean, scrolled: boolean } | undefined] }>()
 const embeddedBar = c.host.platform === 'Windows' || c.host.platform === 'Web'
 const title = ref<HTMLElement>()
 const compact = ref(false)
@@ -62,7 +64,7 @@ function back() { if (profileOpen.value) go(previous.value === 'search' ? 'searc
 function playProfile() {
   if (profileOpen.value && profile.value && !s.lost && !s.busy) playAnthem(profile.value)
 }
-defineExpose({ back, playProfile })
+defineExpose({ back, playProfile, friends: () => go('friends') })
 const bannerColor = computed(() => profile.value?.mood?.color || '#30343b')
 const palette = computed(() => profileOpen.value
   ? poster.value ?? fallbackTheme(bannerColor.value) : undefined)
@@ -86,6 +88,27 @@ function playAnthem(p: VisibleProfile) {
 const list = ref(''), source = ref('')
 const collectionKey = ref(0)
 const menu = ref(false)
+const sharing = ref(false)
+const drawer = computed(() => ['friends', 'search', 'near', 'auth'].includes(view.value))
+watch(drawer, active => emit('drawer', active), { immediate: true })
+function dismiss() {
+  if (sharing.value) { sharing.value = false; return }
+  if (c.host.close) c.host.close()
+  else emit('close')
+}
+function escape(e: KeyboardEvent) {
+  if (e.defaultPrevented || e.key !== 'Escape' || focused.value?.querySelector('dialog[open],.of-shade')) return
+  if (!drawer.value) return
+  e.preventDefault()
+  if (view.value === 'friends') dismiss()
+  else go('friends')
+}
+function sharePlaylist(event: MouseEvent) {
+  // A tap in WebKit does not focus the trigger before showModal().
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true })
+  s.error = s.notice = ''
+  sharing.value = true
+}
 const report = ref<{owner: string, kind: string, id?: string}>()
 const reason = ref(''), block = ref<VisibleProfile>()
 const focused = ref<HTMLElement>()
@@ -101,11 +124,14 @@ function go(next: View, refresh = true) {
   serial++
   if (view.value !== next) previous.value = view.value
   view.value = next
-  menu.value = false
+  sharing.value = menu.value = false
   block.value = report.value = undefined
   s.error = s.notice = ''
-  focused.value?.closest('main')?.scrollTo(0, 0)
-  document.scrollingElement?.scrollTo(0, 0)
+  if (drawer.value) focused.value?.scrollTo(0, 0)
+  else {
+    focused.value?.closest('main')?.scrollTo(0, 0)
+    document.scrollingElement?.scrollTo(0, 0)
+  }
   if (next === 'collection') { list.value = ''; source.value = ''; collectionKey.value++ }
   if (next === 'search') { people.value = []; searched.value = false }
   if (next === 'friends') { group.value = 'friends'; people.value = []; if (me.value) void c.showFriends().catch(e => { s.error = errorMessage(e) }) }
@@ -259,6 +285,7 @@ watch(() => s.frame, frame => {
 onMounted(async () => {
   s.active = true
   s.showFriends = !props.shortcut
+  document.addEventListener('keydown', escape)
   if (me.value && props.shortcut) go(props.shortcut, false)
   await c.init()
   if (!s.active) return
@@ -269,15 +296,16 @@ onMounted(async () => {
   }
   if (props.target) await openTarget(props.target)
 })
-onBeforeUnmount(() => { emit('heading', undefined); emit('palette', undefined); s.active = false; serial++; s.watched = []; s.opened = '' })
+onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('heading', undefined); emit('palette', undefined); s.active = false; serial++; s.watched = []; s.opened = '' })
 </script>
 
 <template>
-  <div ref="focused" class="of-social" :class="{ 'of-native': c.host.platform !== 'Web', 'of-windows': c.host.platform === 'Windows',
+  <div ref="focused" class="of-social" :role="drawer ? 'complementary' : undefined" :aria-label="drawer ? 'Amigos' : undefined" :class="{ 'of-drawer': drawer, 'of-native': c.host.platform !== 'Web', 'of-windows': c.host.platform === 'Windows',
     'of-profile': profileOpen, 'of-integrated': profileOpen && embeddedBar, 'of-compact': compact, 'of-bright': palette?.colorScheme === 'light', 'of-publication': view === 'playlist' }" :style="palette">
     <header class="of-head">
       <button v-if="profileOpen && !embeddedBar" class="of-icon" aria-label="Volver" @click="back"><ArrowLeft :size="21"/></button>
-      <button v-else-if="!profileOpen && c.host.close" class="of-icon" aria-label="Cerrar Amigos" @click="c.host.close()"><ArrowLeft :size="23"/></button>
+      <button v-else-if="drawer && view === 'search'" class="of-icon" aria-label="Volver a Amigos" @click="go('friends')"><ArrowLeft :size="19"/></button>
+      <button v-else-if="!profileOpen && !drawer" class="of-icon" aria-label="Cerrar Amigos" @click="dismiss"><X :size="19"/></button>
       <button v-if="!profileOpen" class="of-title" :disabled="s.busy && view === 'auth'" @click="go('friends')">Amigos</button>
       <template v-else-if="compact && !embeddedBar && profile">
         <button v-if="profile.anthem" class="of-icon" aria-label="Reproducir canción" :disabled="s.busy || s.lost" @click="playProfile"><Square v-if="preview.active.value" :size="14" fill="currentColor"/><Play v-else :size="16" fill="currentColor"/></button>
@@ -287,15 +315,15 @@ onBeforeUnmount(() => { emit('heading', undefined); emit('palette', undefined); 
         <button v-if="profileOpen && embeddedBar" class="of-icon" aria-label="Amigos" title="Amigos" @click="go('friends')"><UsersRound :size="20"/></button>
         <button class="of-icon" :aria-pressed="view === 'search'" aria-label="Buscar personas" title="Buscar personas" @click="go('search')"><Search :size="21"/></button>
         <button v-if="me || s.returning" class="of-icon" :aria-pressed="view === 'near'" aria-label="Conectar cerca" title="Conectar cerca" @click="go('near')"><Radio :size="22"/></button>
-        <button v-if="me || s.cachedLibrary" class="of-icon" :aria-pressed="view === 'collection'" aria-label="Tu música" title="Tu música" @click="go('collection')"><ListMusic :size="21"/></button>
         <button v-if="me" class="of-account" aria-label="Mi perfil" @click="go('mine')"><Portrait :client="c" :owner="me.id" :name="me.name" :media="me.avatar" :mood="me.mood"/></button>
         <button v-else-if="!s.returning && view !== 'auth'" class="of-chip" @click="go('auth')">Entrar</button>
       </div>
     </header>
     <div v-if="s.lost" role="status" class="of-message">Reconectando con Amigos… El contenido compartido volverá cuando se confirme el acceso.</div>
+      <button v-if="drawer" class="of-icon of-dismiss" aria-label="Cerrar Amigos" title="Cerrar Amigos" @click="dismiss"><X :size="19"/></button>
     <div v-if="s.activityPaused" role="status" class="of-message">Se alcanzó el límite diario de actividad. Tus escuchas siguen en este equipo. La publicación se reanudará mañana a las 00:00 UTC.</div>
-    <div v-if="s.error" role="alert" class="of-message of-error">{{ s.error }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.error = ''"><X :size="16"/></button></div>
-    <div v-if="s.notice" role="status" class="of-message">{{ s.notice }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.notice = ''"><X :size="16"/></button></div>
+    <div v-if="s.error && !sharing" role="alert" class="of-message of-error">{{ s.error }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.error = ''"><X :size="16"/></button></div>
+    <div v-if="s.notice && !sharing" role="status" class="of-message">{{ s.notice }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.notice = ''"><X :size="16"/></button></div>
     <div v-if="s.busy" class="of-progress" role="status" aria-label="Actualizando"/>
     <div v-if="!s.ready" class="of-loading">Abriendo Amigos…</div>
     <div v-else-if="view === 'auth'">
@@ -351,7 +379,7 @@ onBeforeUnmount(() => { emit('heading', undefined); emit('palette', undefined); 
       </template>
       <template v-if="me && view === 'friends'">
         <div class="of-feed-head">
-          <div><h2>Lo que escuchan</h2><p class="of-hint">Actividad compartida contigo durante las últimas 24 horas.</p></div>
+          <div><h2>Lo que escuchan</h2><p class="of-hint">Últimas 24 horas</p></div>
           <button class="of-chip" :aria-pressed="locked" @click="privateAction"><LockKeyhole :size="16"/> {{ s.pending ? 'Aplicar en todos' : locked ? 'Privada · ' + timeLeft + ' min' : 'Sesión privada' }}</button>
         </div>
         <p v-if="locked" class="of-note">{{ s.pending ? 'Oculta en este equipo. Pendiente de conexión para aplicarla a toda la cuenta.' : 'Tu actividad está oculta en todos los equipos y en Discord. El historial personal sigue activo.' }}</p>
@@ -428,7 +456,7 @@ onBeforeUnmount(() => { emit('heading', undefined); emit('palette', undefined); 
       <template v-else>
         <button v-if="profile.now" class="of-row" @click="listen(profile)"><AudioLines :size="22"/><span class="of-grow"><small>Escuchando ahora</small><strong>{{ status(profile) }}</strong></span><Play :size="17"/></button>
         <button v-if="profile.last && profile.last.song.videoId !== profile.now?.videoId" class="of-row" @click="listen(profile, true)"><Headphones :size="22"/><span class="of-grow"><small>Última canción escuchada</small><strong>{{ profile.last.song.title }} · {{ profile.last.song.artists.join(', ') }}</strong></span><Play :size="17"/></button>
-        <div class="of-line"><h3>Playlists compartidas</h3><button v-if="profile.rel.self" class="of-link" @click="go('collection')">Compartir playlist</button></div>
+        <div class="of-line"><h3>Playlists compartidas</h3><button v-if="profile.rel.self" class="of-link" @click="sharePlaylist">Compartir playlist</button></div>
         <p v-if="!profile.lists?.length" class="of-hint">Todavía no hay playlists para mostrar.</p>
         <div v-for="p in profile.lists" :key="p.id" class="of-list-entry of-profile-list">
           <button class="of-row" @click="openList(p.id)"><CatalogCover :id="p.id" :video="p.firstVideo"/><span class="of-grow"><strong>{{ p.name }}</strong><small>{{ p.count }} {{ p.count === 1 ? 'canción' : 'canciones' }}</small></span><ChevronRight :size="18"/></button>
@@ -447,6 +475,13 @@ onBeforeUnmount(() => { emit('heading', undefined); emit('palette', undefined); 
         <h3>Denunciar contenido</h3>
         <label>¿Qué ocurre?<textarea v-model.trim="reason" rows="4" maxlength="400" minlength="3" required placeholder="Describe el problema sin incluir tus datos personales."/></label>
         <div class="of-actions"><button class="of-primary" :disabled="s.busy">Enviar denuncia</button><button type="button" class="of-link" @click="report = undefined">Cancelar</button></div>
+    <SocialDialog v-if="sharing && me && profileOpen" title="Compartir playlist" size="collection" @close="sharing = false">
+      <div class="of-collection-scroll">
+        <div v-if="s.error" role="alert" class="of-message of-error">{{ s.error }}</div>
+        <div v-if="s.notice" role="status" class="of-message">{{ s.notice }}</div>
+        <CollectionPanel :client="c" modal @back="sharing = false" @open="openList" @report="playlistReport" @auth="go('auth')"/>
+      </div>
+    </SocialDialog>
       </form>
       <div v-else-if="block" class="of-modal of-stack" role="dialog" aria-modal="true" aria-label="Bloquear cuenta">
         <h3>Bloquear a @{{ block.handle }}</h3>

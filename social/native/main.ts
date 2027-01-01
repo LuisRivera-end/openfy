@@ -93,6 +93,7 @@ function receive(input: unknown) {
     }
     case 'profileAction':
       if (platform === 'Windows' && m.visit === visit.value && visible.value) {
+        if (m.command === 'friends') panel.value?.friends()
         if (m.command === 'back') panel.value?.back()
         if (m.command === 'play') panel.value?.playProfile()
       }
@@ -147,6 +148,7 @@ createApp({ setup: () => () => {
 } }).mount('#social')
 if (android) {
   window.addEventListener('message', e => {
+    onDrawer(active) { send('drawer', { visit: visit.value, active }) },
     if (bridge || e.data !== 'openfy-social' || e.ports.length !== 1) return
     const port = e.ports[0]!
     port.onmessage = event => {

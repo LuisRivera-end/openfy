@@ -1,0 +1,63 @@
+/* The desktop host sizes the native WebView. In a browser this floats over the current route. */
+.of-social.of-drawer {
+  position:fixed; inset:0 0 0 auto; z-index:44; margin:0; max-width:408px; width:100%;
+  overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; isolation:isolate;
+  padding:0 18px max(24px,env(safe-area-inset-bottom)); background:var(--of-surface);
+  border-left:1px solid var(--of-hair); box-shadow:-10px 0 35px #0002;
+  animation:of-enter-side .18s ease-out
+}
+.of-social.of-drawer:not(.of-native) {top:80px;bottom:96px;border-block:1px solid var(--of-hair);border-radius:18px 0 0 18px}
+.of-social.of-drawer .of-head {
+  position:sticky;top:0;z-index:4;gap:6px;margin:0 -2px 18px;padding:14px 0;
+  background:var(--of-surface);border-bottom:1px solid var(--of-hair)
+}
+.of-social.of-drawer .of-head .of-title {font-size:23px;letter-spacing:-.035em}
+.of-social.of-drawer .of-head .of-actions {gap:6px}
+.of-social.of-drawer .of-head :is(.of-icon,.of-account,.of-avatar) {width:34px;height:34px;min-height:34px}
+.of-social.of-drawer .of-head .of-dismiss {background:transparent;color:var(--of-muted);margin-left:auto}
+.of-social.of-drawer .of-head .of-actions+.of-dismiss {margin-left:2px}
+.of-social.of-drawer .of-feed-head {margin:0 0 12px;gap:6px}
+.of-social.of-drawer .of-feed-head h2 {font-size:18px;margin:0 0 3px}
+.of-social.of-drawer .of-feed-head .of-chip {font-size:12px;min-height:34px;padding:7px 10px;gap:5px}
+.of-social.of-drawer .of-tabs {gap:12px;justify-content:space-between;margin:0 0 8px}
+.of-social.of-drawer .of-tabs button {font-size:13px;min-height:42px;gap:4px}
+.of-social.of-drawer .of-empty {padding:clamp(26px,8vh,72px) 0 24px}
+.of-social.of-drawer .of-empty p {max-width:30ch}
+.of-social.of-drawer .of-empty .of-actions {flex-direction:column;align-items:stretch}
+.of-social.of-drawer .of-row {padding-block:10px;gap:8px}
+.of-social.of-drawer .of-row:hover {background:var(--of-lift);border-radius:12px}
+.of-social.of-drawer .of-welcome {min-height:266px;padding:22px;border-radius:16px}
+.of-social.of-drawer .of-welcome::before {background:linear-gradient(55deg,#0b3430 18%,#0b3430de 56%,#0b343000)}
+.of-social.of-drawer .of-welcome-text {max-width:100%;gap:16px}
+.of-social.of-drawer .of-welcome-text h2 {font-size:34px}
+.of-social.of-drawer .of-welcome-text p {font-size:14px}
+.of-social.of-drawer .of-benefits {display:flex;flex-direction:column;gap:22px;margin:24px 0}
+.of-social.of-drawer .of-benefits>div {display:grid;grid-template-columns:30px 1fr;column-gap:10px}
+.of-social.of-drawer .of-benefits svg {grid-row:1/3;margin:2px 0}
+.of-social.of-drawer .of-benefits h3 {font-size:16px;margin:0 0 4px}
+.of-social.of-drawer .of-benefits p {grid-column:2}
+.of-social.of-drawer .of-search {padding-left:10px;gap:4px}
+.of-social.of-drawer .of-search .of-primary {padding-inline:12px}
+.of-social .of-sheet.of-sheet-collection {
+  display:flex;flex-direction:column;overflow:hidden;width:100%;max-width:620px;
+  max-height:min(740px,100%);padding:0;box-shadow:0 22px 80px #0006
+}
+.of-social .of-sheet-collection .of-dialog-head {flex:none;margin:0;padding:16px 20px;border-bottom:1px solid var(--of-hair)}
+.of-social .of-collection-scroll {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:16px 20px}
+.of-social .of-collection-scroll .of-library {padding:0;gap:12px}
+.of-social .of-collection-scroll .of-tabs {margin:0}
+.of-social .of-collection-scroll .of-message {position:static;width:100%;transform:none;margin:0 0 12px}
+.of-social.of-windows .of-dialog:has(.of-sheet-collection) {padding-block:88px 106px}
+@media(max-width:760px) {
+  .of-social.of-drawer:not(.of-native) {top:0;bottom:0;border-radius:0;padding-top:env(safe-area-inset-top);z-index:60}
+  .of-social.of-drawer {padding-inline:14px}
+  .of-social .of-collection-scroll {padding:12px 14px}
+}
+@media(max-width:365px) {
+  .of-social.of-drawer .of-head,.of-social.of-drawer .of-head .of-actions {gap:3px}
+  .of-social.of-drawer .of-head .of-title {font-size:19px}
+  .of-social.of-drawer .of-tabs {gap:9px}
+  .of-social.of-drawer .of-tabs button {font-size:12px}
+}
+@keyframes of-enter-side {from {transform:translateX(32px);opacity:0} to {transform:translateX(0);opacity:1}}
+@media(prefers-reduced-motion:reduce){.of-social.of-drawer {animation:none}}
