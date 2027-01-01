@@ -143,12 +143,12 @@ createApp({ setup: () => () => {
   if (!visible.value) return null
   const target = parseReference(source.value)
   return h(SocialPanel, { ref: panel, onPalette,
+    onDrawer(active) { send('drawer', { visit: visit.value, active }) },
     onHeading(value) { if (card) send('profileHeading', { visit: visit.value, ...value }) },
     key: visit.value + source.value, client, target, shortcut: shortcut.value, source: target ? undefined : source.value })
 } }).mount('#social')
 if (android) {
   window.addEventListener('message', e => {
-    onDrawer(active) { send('drawer', { visit: visit.value, active }) },
     if (bridge || e.data !== 'openfy-social' || e.ports.length !== 1) return
     const port = e.ports[0]!
     port.onmessage = event => {

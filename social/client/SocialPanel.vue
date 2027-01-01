@@ -19,12 +19,12 @@ import AuthPanel from './AuthPanel.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import NearPanel from './NearPanel.vue'
 import ModerationPanel from './ModerationPanel.vue'
-import CollectionPanel from './CollectionPanel.vue'
 import SocialDialog from './SocialDialog.vue'
+import CollectionPanel from './CollectionPanel.vue'
 import './social.css'
 import './profile.css'
-const props = defineProps<{ client: SocialController, source?: string, target?: SocialTarget, shortcut?: 'mine'|'edit'|'privacy'|'account' }>()
 import './friends-drawer.css'
+const props = defineProps<{ client: SocialController, source?: string, target?: SocialTarget, shortcut?: 'mine'|'edit'|'privacy'|'account' }>()
 const c = props.client, s = c.state
 type View = 'friends'|'search'|'mine'|'profile'|'collection'|'playlist'|'edit'|'privacy'|'account'|'backup'|'near'|'auth'|'moderation'
 type Group = 'friends'|'incoming'|'followers'|'following'
@@ -87,7 +87,6 @@ function playAnthem(p: VisibleProfile) {
 }
 const list = ref(''), source = ref('')
 const collectionKey = ref(0)
-const menu = ref(false)
 const sharing = ref(false)
 const drawer = computed(() => ['friends', 'search', 'near', 'auth'].includes(view.value))
 watch(drawer, active => emit('drawer', active), { immediate: true })
@@ -109,6 +108,7 @@ function sharePlaylist(event: MouseEvent) {
   s.error = s.notice = ''
   sharing.value = true
 }
+const menu = ref(false)
 const report = ref<{owner: string, kind: string, id?: string}>()
 const reason = ref(''), block = ref<VisibleProfile>()
 const focused = ref<HTMLElement>()
@@ -283,9 +283,9 @@ watch(() => s.frame, frame => {
   }
 })
 onMounted(async () => {
+  document.addEventListener('keydown', escape)
   s.active = true
   s.showFriends = !props.shortcut
-  document.addEventListener('keydown', escape)
   if (me.value && props.shortcut) go(props.shortcut, false)
   await c.init()
   if (!s.active) return
@@ -318,9 +318,9 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('h
         <button v-if="me" class="of-account" aria-label="Mi perfil" @click="go('mine')"><Portrait :client="c" :owner="me.id" :name="me.name" :media="me.avatar" :mood="me.mood"/></button>
         <button v-else-if="!s.returning && view !== 'auth'" class="of-chip" @click="go('auth')">Entrar</button>
       </div>
+      <button v-if="drawer" class="of-icon of-dismiss" aria-label="Cerrar Amigos" title="Cerrar Amigos" @click="dismiss"><X :size="19"/></button>
     </header>
     <div v-if="s.lost" role="status" class="of-message">Reconectando con Amigos… El contenido compartido volverá cuando se confirme el acceso.</div>
-      <button v-if="drawer" class="of-icon of-dismiss" aria-label="Cerrar Amigos" title="Cerrar Amigos" @click="dismiss"><X :size="19"/></button>
     <div v-if="s.activityPaused" role="status" class="of-message">Se alcanzó el límite diario de actividad. Tus escuchas siguen en este equipo. La publicación se reanudará mañana a las 00:00 UTC.</div>
     <div v-if="s.error && !sharing" role="alert" class="of-message of-error">{{ s.error }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.error = ''"><X :size="16"/></button></div>
     <div v-if="s.notice && !sharing" role="status" class="of-message">{{ s.notice }}<button class="of-icon" aria-label="Cerrar aviso" @click="s.notice = ''"><X :size="16"/></button></div>
@@ -470,11 +470,6 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('h
       @back="go(previous === 'profile' && detail ? 'profile' : me ? 'mine' : 'friends')" @open="openList" @report="playlistReport" @auth="go('auth')"/>
     <NearPanel v-else-if="view === 'near' && (me || s.returning)" :client="c" @open="openProfile" @back="go('friends')"/>
     <ModerationPanel v-else-if="view === 'moderation' && me?.moderator" :client="c" @back="go('mine')"/>
-    <div v-if="report || block" class="of-shade" @click.self="report = block = undefined" @keydown.esc="report = block = undefined">
-      <form v-if="report" class="of-modal of-stack" role="dialog" aria-modal="true" aria-label="Denunciar contenido" @submit.prevent="sendReport">
-        <h3>Denunciar contenido</h3>
-        <label>¿Qué ocurre?<textarea v-model.trim="reason" rows="4" maxlength="400" minlength="3" required placeholder="Describe el problema sin incluir tus datos personales."/></label>
-        <div class="of-actions"><button class="of-primary" :disabled="s.busy">Enviar denuncia</button><button type="button" class="of-link" @click="report = undefined">Cancelar</button></div>
     <SocialDialog v-if="sharing && me && profileOpen" title="Compartir playlist" size="collection" @close="sharing = false">
       <div class="of-collection-scroll">
         <div v-if="s.error" role="alert" class="of-message of-error">{{ s.error }}</div>
@@ -482,6 +477,11 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('h
         <CollectionPanel :client="c" modal @back="sharing = false" @open="openList" @report="playlistReport" @auth="go('auth')"/>
       </div>
     </SocialDialog>
+    <div v-if="report || block" class="of-shade" @click.self="report = block = undefined" @keydown.esc="report = block = undefined">
+      <form v-if="report" class="of-modal of-stack" role="dialog" aria-modal="true" aria-label="Denunciar contenido" @submit.prevent="sendReport">
+        <h3>Denunciar contenido</h3>
+        <label>¿Qué ocurre?<textarea v-model.trim="reason" rows="4" maxlength="400" minlength="3" required placeholder="Describe el problema sin incluir tus datos personales."/></label>
+        <div class="of-actions"><button class="of-primary" :disabled="s.busy">Enviar denuncia</button><button type="button" class="of-link" @click="report = undefined">Cancelar</button></div>
       </form>
       <div v-else-if="block" class="of-modal of-stack" role="dialog" aria-modal="true" aria-label="Bloquear cuenta">
         <h3>Bloquear a @{{ block.handle }}</h3>
