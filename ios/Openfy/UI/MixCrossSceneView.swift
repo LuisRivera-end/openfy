@@ -23,10 +23,10 @@ extension View {
     }
 
     #if os(macOS)
-    /// A slow Mac may not have drawn the last steps of the cover when the mix ends. It fades over the player's own cover
-    /// instead of jumping to it. When the cover did arrive both are the same and nothing is seen.
-    func mixSceneExit(_ scene: MixSceneSnapshot?, reduceMotion: Bool) -> some View {
-        animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: scene?.hostStart)
+    /// A slow Mac may not have drawn the last steps of the cover when the mix ends. Only then it fades over the player's
+    /// own cover instead of jumping to it. Once it arrived it must go at once: two translucent covers look darker than one.
+    func mixSceneExit(_ scene: MixSceneSnapshot?, arrival: MixArrival, reduceMotion: Bool) -> some View {
+        animation(reduceMotion || arrival.reached ? nil : .easeOut(duration: 0.2), value: scene?.hostStart)
     }
     #endif
 
@@ -41,6 +41,16 @@ private extension MixScene.Box {
         self.init(rect.minX, rect.minY, rect.width, rect.height)
     }
 }
+
+#if os(macOS)
+/// Whether the last frame drawn by the scene had the new cover in the player's place. The timeline writes it on every
+/// frame, so it must not publish.
+final class MixArrival {
+    private(set) var reached = false
+
+    fileprivate func drew(_ elapsed: Double, of duration: Double) { reached = MixScene.grow(elapsed, duration) > 0.98 }
+}
+#endif
 
 /// Only the timeline samples this clock. It never publishes updates to the player tree.
 private final class MixVisualClock {
@@ -74,6 +84,9 @@ struct MixCrossSceneView: View {
     let portrait: Bool
     let arrangement: MixScene.Arrangement
     let frozen: Double?
+    #if os(macOS)
+    let arrival: MixArrival
+    #endif
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -94,6 +107,9 @@ struct MixCrossSceneView: View {
         #endif
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: timelinePaused)) { _ in
             let elapsed = frozen.map { $0 * snapshot.duration } ?? clock.sample(snapshot)
+            #if os(macOS)
+            let _ = arrival.drew(elapsed, of: snapshot.duration)
+            #endif
             ZStack(alignment: .topLeading) {
                 if reduceMotion {
                     cover(snapshot.outgoing, MixScene.Box(slot), 1)
@@ -145,6 +161,10 @@ struct MixCrossSceneView: View {
         // The corners of the player's cover, which takes its place at the end.
         ArtworkView(source: track.artwork, resolution: .large, cornerRadius: colors.radii.player)
             .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
+            #if os(macOS)
+            // The fade of the exit must take the cover and its shadow as one image.
+            .compositingGroup()
+            #endif
             .placed(in: box)
             .opacity(opacity)
     }

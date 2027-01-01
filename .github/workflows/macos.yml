@@ -51,6 +51,11 @@ on:
         description: 'Grabar los recorridos'
         type: boolean
         default: false
+      grupo_video:
+        description: 'Solo este grupo de recorridos'
+        type: choice
+        options: [todos, inicio, biblioteca, reproductor, mezcla-y-recap, big-picture, ajustes]
+        default: todos
       ecosistema:
         description: 'Mac y simulador de iPhone a la vez'
         type: boolean
@@ -428,13 +433,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { grupo: inicio, videos: 'V01 V02 V04' }
-          - { grupo: biblioteca, videos: 'V03 V13 V14' }
-          - { grupo: reproductor, videos: 'V05' }
-          - { grupo: mezcla-y-recap, videos: 'V06 V10 V12' }
-          - { grupo: big-picture, videos: 'V08 V09' }
-          - { grupo: ajustes, videos: 'V11' }
+        grupo: ${{ fromJSON(inputs.grupo_video != 'todos' && format('["{0}"]', inputs.grupo_video) || '["inicio", "biblioteca", "reproductor", "mezcla-y-recap", "big-picture", "ajustes"]') }}
     steps:
       - *checkout
       - *node
@@ -456,8 +455,17 @@ jobs:
       - name: Grabar
         timeout-minutes: 60
         env:
-          VIDEOS: ${{ matrix.videos }}
+          GRUPO: ${{ matrix.grupo }}
         run: |
+          case "$GRUPO" in
+            inicio) VIDEOS='V01 V02 V04' ;;
+            biblioteca) VIDEOS='V03 V13 V14' ;;
+            reproductor) VIDEOS='V05' ;;
+            mezcla-y-recap) VIDEOS='V06 V10 V12' ;;
+            big-picture) VIDEOS='V08 V09' ;;
+            ajustes) VIDEOS='V11' ;;
+            *) echo "::error::Grupo de recorridos desconocido: $GRUPO"; exit 1 ;;
+          esac
           status=0
           for video in $VIDEOS; do
             themes="classic:dark glass:light"

@@ -94,6 +94,7 @@ struct BigPictureClassic: View {
     @AppStorage("openfy.interfaceAnimations") private var interfaceAnimations = true
 
     @State private var showLyricsColumn = true
+    @State private var mixArrival = MixArrival()
     @State private var lyricsAnswered = false
     @State private var nextCardInset: CGFloat = 0
 
@@ -575,7 +576,7 @@ struct BigPictureClassic: View {
     private func mixOverlay(_ anchors: [MixAnchor: Anchor<CGRect>]) -> some View {
         let scene = activeMixScene
         return ZStack { mixScene(scene, anchors) }
-            .mixSceneExit(scene, reduceMotion: reduceMotion)
+            .mixSceneExit(scene, arrival: mixArrival, reduceMotion: reduceMotion)
     }
 
     @ViewBuilder
@@ -592,7 +593,8 @@ struct BigPictureClassic: View {
                         stage: area,
                         portrait: false,
                         arrangement: ScreenshotFixtures.mixScene?.layout ?? mixSettings.layout,
-                        frozen: ScreenshotFixtures.mixScene?.progress
+                        frozen: ScreenshotFixtures.mixScene?.progress,
+                        arrival: mixArrival
                     )
                     .id(scene.hostStart)
                 }
