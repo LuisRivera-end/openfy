@@ -244,6 +244,24 @@ final class MacSyncServerTests: XCTestCase {
         }
     }
 
+    func testTheAnnouncementTellsWhenNobodyCanSeeTheMac() {
+        var told: [Bool] = []
+        let start = Date()
+        let announcement = BonjourAnnouncement(now: start) { told.append($0) }
+        XCTAssertFalse(announcement.tick(now: start + 2))
+        XCTAssertEqual(told, [])
+        XCTAssertFalse(announcement.tick(now: start + 3))
+        XCTAssertFalse(announcement.tick(now: start + 4))
+        XCTAssertEqual(told, [false])
+        announcement.accepted()
+        XCTAssertEqual(told, [false, true])
+        announcement.rejected(now: start + 10)
+        XCTAssertFalse(announcement.tick(now: start + 14))
+        XCTAssertTrue(announcement.tick(now: start + 15))
+        XCTAssertFalse(announcement.tick(now: start + 16))
+        XCTAssertEqual(told, [false, true, false])
+    }
+
     func testMacAdvertisementHasNoSecret() {
         XCTAssertEqual(BonjourAdvertiser.txt(id: "id", name: "Mac"),
                        ["v": "1", "id": "id", "name": "Mac", "os": "mac", "link": "1"])

@@ -577,17 +577,28 @@ jobs:
           # Without a terminal dns-sd keeps its output until the end. The second one announces a control that no app made.
           script -q "$out/bonjour.txt" dns-sd -B _openfy._tcp local. > /dev/null 2>&1 < /dev/null &
           dns-sd -R "Control" _openfy._tcp local. 45678 v=1 id=00000000-0000-4000-8000-000000000001 name=Control os=mac link=1 > /dev/null 2>&1 &
+          # The Mac only announces itself once somebody allows the local network. The test asks for it at its moment.
+          (
+            for _ in $(seq 600); do [ -e "$out/permitir" ] && break; sleep 1; done
+            screencapture -x "$out/permiso.png" || true
+            for _ in $(seq 20); do
+              osascript -e 'tell application "System Events" to click button "Allow" of window 1 of process "UserNotificationCenter"' && break
+              sleep 1
+            done
+          ) > "$out/permiso.txt" 2>&1 &
+          permission=$!
           phone=0
           xcodebuild test-without-building -project ios/Openfy.xcodeproj -scheme Openfy -destination "id=$udid" \
             -derivedDataPath build/dd-ios -only-testing:OpenfyTests/EcosystemPhoneTests > "$out/iphone.log" 2>&1 || phone=$?
           xcrun simctl io "$udid" screenshot "$out/iphone.png" || true
           screencapture -x "$out/mac.png" || true
           pkill dns-sd || true
+          kill "$permission" 2> /dev/null || true
           [ "$phone" = 0 ] || kill "$mac" 2> /dev/null || true
           both=0
           wait "$mac" || both=$?
           { echo "### Mac e iPhone conectados"; echo; cat "$out/informe.md" 2> /dev/null || echo "Sin informe."
-            echo; echo "Anuncios de la Mac:"; cat "$out/bonjour.txt" "$out/bonjour-mac.txt" || true; } | tee -a "$GITHUB_STEP_SUMMARY"
+            echo; echo "Anuncios de la Mac:"; cat "$out/bonjour.txt" "$out/permiso.txt" || true; } | tee -a "$GITHUB_STEP_SUMMARY"
           # A skipped test also ends well: the report says that it ran to the end.
           if [ "$phone" != 0 ] || [ "$both" != 0 ] || ! grep -q "✅ Desvincular" "$out/informe.md"; then
             grep -hE "error:|failed|Fatal" "$out/iphone.log" "$out/mac.log" | head -40 || true

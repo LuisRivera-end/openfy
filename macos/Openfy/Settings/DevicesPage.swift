@@ -387,10 +387,23 @@ struct DevicesPage: View {
 
             switch link.pairing {
             case .idle:
-                Text("Abre Openfy en tu iPhone cerca de esta Mac para iniciar la vinculación con un toque.")
-                    .appFont(.caption)
-                    .foregroundStyle(colors.secondaryForeground)
-                    .fixedSize(horizontal: false, vertical: true)
+                if link.announced {
+                    Text("Abre Openfy en tu iPhone cerca de esta Mac para iniciar la vinculación con un toque.")
+                        .appFont(.caption)
+                        .foregroundStyle(colors.secondaryForeground)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("Tu iPhone no puede encontrar esta Mac. Permite el acceso de Openfy a la red local, o usa el código QR.")
+                        .appFont(.caption)
+                        .foregroundStyle(colors.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Abrir Ajustes del Sistema") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
 
             case .waiting:
                 HStack(spacing: Theme.Spacing.sm) {

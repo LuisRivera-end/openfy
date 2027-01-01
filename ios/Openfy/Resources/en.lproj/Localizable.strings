@@ -1287,3 +1287,4 @@
 "No hay una Mac disponible." = "No Mac is available.";
 "Elige una Mac en Openfy." = "Choose a Mac in Openfy.";
 "No se pudo continuar en tu Mac." = "Couldn’t continue on your Mac.";
+"Tu iPhone no puede encontrar esta Mac. Permite el acceso de Openfy a la red local, o usa el código QR." = "Your iPhone can’t find this Mac. Allow Openfy to access the local network, or use the QR code.";

@@ -201,9 +201,14 @@ import SwiftUI
             }
             guard active, let identity, port > 0 else { return }
             if advertiser == nil {
-                let service = await Self.advertise(identity.serviceId, name: name, port: port) { [weak self] in
+                let service = await Self.advertise(identity.serviceId, name: name, port: port, announced: { [weak self] value in
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.run == epoch else { return }
+                        self.onEvent?(.announced(value))
+                    }
+                }, changed: { [weak self] in
                     DispatchQueue.main.async { [weak self] in self?.networkChanged(epoch) }
-                }
+                })
                 guard epoch == run, active else { service.stop(); return }
                 advertiser = service
             }
@@ -242,8 +247,9 @@ import SwiftUI
     nonisolated private static func addresses() async -> [String] { BonjourAdvertiser.addresses() }
 
     nonisolated private static func advertise(_ id: String, name: String, port: Int,
+                                               announced: @escaping @Sendable (Bool) -> Void,
                                                changed: @escaping @Sendable () -> Void) async -> BonjourAdvertiser {
-        BonjourAdvertiser(id: id, name: name, port: port, changed: changed)
+        BonjourAdvertiser(id: id, name: name, port: port, announced: announced, changed: changed)
     }
 
     private func networkChanged(_ epoch: UUID) {

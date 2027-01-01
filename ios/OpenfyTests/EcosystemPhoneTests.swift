@@ -10,6 +10,7 @@ final class EcosystemPhoneTests: XCTestCase {
     private var folder: URL!
     private var number = 0
     private var report: [String] = []
+    private var foundMac = false
     private var services: AppServices { .shared }
     private var link: LinkModel { PhoneServices.shared.link }
     private var player: PlaybackController { services.playback }
@@ -54,6 +55,7 @@ final class EcosystemPhoneTests: XCTestCase {
         try await step("Desvincular") { try await unlink() }
         _ = try await order("fin")
         link.stop()
+        try check(foundMac, "el iPhone no encontró la Mac por Bonjour")
     }
 
     private func step(_ name: String, _ work: () async throws -> Void) async throws {
@@ -68,7 +70,7 @@ final class EcosystemPhoneTests: XCTestCase {
     // MARK: - Steps
 
     private func pair() async throws {
-        let offer = try await order("ofrecer")
+        let offer = try await order("ofrecer", seconds: 100)
         link.beginPairing()
         var service: DiscoveredPC?
         do {
@@ -76,7 +78,8 @@ final class EcosystemPhoneTests: XCTestCase {
                 service = services.sync.discoveredPCs.first { $0.serviceId == offer.serviceId && $0.kind == .mac && $0.supportsLink }
                 return service != nil
             }
-            report.append("- Bonjour: el iPhone encontró la Mac.")
+            foundMac = true
+            report.append("- ✅ El iPhone encuentra la Mac por Bonjour")
         } catch {
             // The rest is still worth checking, but this part must not pass for verified.
             report.append("- ⚠️ Bonjour: el iPhone no encontró la Mac; se usó su dirección. El descubrimiento NO queda comprobado.")
@@ -353,13 +356,13 @@ final class EcosystemPhoneTests: XCTestCase {
     }
 
     @discardableResult
-    private func order(_ name: String, _ value: String? = nil) async throws -> EcosystemWire.MacState {
+    private func order(_ name: String, _ value: String? = nil, seconds: Int = 60) async throws -> EcosystemWire.MacState {
         number += 1
         let current = number
         try EcosystemWire.write(EcosystemWire.Order(name: name, value: value),
                                 to: folder.appendingPathComponent("orden-\(current).json"))
         var reply: EcosystemWire.Reply?
-        try await EcosystemWire.wait("respuesta de la Mac a «\(name)»", seconds: 60) {
+        try await EcosystemWire.wait("respuesta de la Mac a «\(name)»", seconds: seconds) {
             reply = EcosystemWire.read(EcosystemWire.Reply.self, from: folder.appendingPathComponent("respuesta-\(current).json"))
             return reply != nil
         }

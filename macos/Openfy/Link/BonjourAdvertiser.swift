@@ -2,6 +2,52 @@ import Darwin
 import Foundation
 import Network
 
+/// Follows one announcement. Without the Local Network permission macOS answers nothing until the person decides, so
+/// silence counts as not announced. A rejected one is tried again: the permission may be granted later in Settings.
+final class BonjourAnnouncement: NSObject, NetServiceDelegate {
+    static let patience: TimeInterval = 3
+    static let retry: TimeInterval = 5
+    private let report: (Bool) -> Void
+    private var reported: Bool?
+    private var published = false
+    private var since: Date
+    private var retryAt: Date?
+
+    init(now: Date = Date(), report: @escaping (Bool) -> Void) {
+        since = now
+        self.report = report
+    }
+
+    func netServiceDidPublish(_ sender: NetService) { accepted() }
+    func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) { rejected() }
+
+    func accepted() {
+        published = true
+        retryAt = nil
+        tell(true)
+    }
+
+    func rejected(now: Date = Date()) {
+        published = false
+        retryAt = now.addingTimeInterval(Self.retry)
+        tell(false)
+    }
+
+    /// True when it is time to publish again.
+    func tick(now: Date = Date()) -> Bool {
+        if !published, now.timeIntervalSince(since) >= Self.patience { tell(false) }
+        guard let retryAt, now >= retryAt else { return false }
+        self.retryAt = nil
+        return true
+    }
+
+    private func tell(_ value: Bool) {
+        guard reported != value else { return }
+        reported = value
+        report(value)
+    }
+}
+
 /// NetService needs a live run loop. Publication, TXT changes and withdrawal all run on this thread.
 final class BonjourAdvertiser: @unchecked Sendable {
     private let lock = NSLock()
@@ -14,7 +60,8 @@ final class BonjourAdvertiser: @unchecked Sendable {
         ["v": "1", "id": id, "name": name, "os": "mac", "link": "1"]
     }
 
-    init(id: String, name: String, port: Int, changed: @escaping @Sendable () -> Void) {
+    init(id: String, name: String, port: Int, announced: @escaping @Sendable (Bool) -> Void = { _ in },
+         changed: @escaping @Sendable () -> Void) {
         let thread = Thread { [weak self] in
             guard let self else { return }
             let service = NetService(domain: "local.", type: SyncProtocol.serviceType + ".",
@@ -23,8 +70,11 @@ final class BonjourAdvertiser: @unchecked Sendable {
             service.schedule(in: .current, forMode: .default)
             service.includesPeerToPeer = true
             _ = service.setTXTRecord(NetService.data(fromTXTRecord: data))
+            let announcement = BonjourAnnouncement(report: announced)
+            service.delegate = announcement
             service.publish()
             defer {
+                service.delegate = nil
                 service.stop()
                 service.remove(from: .current, forMode: .default)
                 self.lock.withLock { self.loop = nil }
@@ -36,6 +86,7 @@ final class BonjourAdvertiser: @unchecked Sendable {
             if active {
                 while !self.lock.withLock({ self.stopped }) {
                     if !RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.5)) { break }
+                    if announcement.tick() { service.publish() }
                 }
             }
         }

@@ -63,6 +63,8 @@ enum LinkDriverEvent: Sendable {
     case queue(peerId: String, RemoteQueue)
     case lyrics(peerId: String, RemoteLyrics)
     case pairingOffer(LinkPairingOffer?)
+    /// Whether other devices can find this one on the network. Only the Mac announces itself.
+    case announced(Bool)
     case localPlaying(Bool)
     case transfer(TransferProgress?)
     case failure(LinkFailure)
@@ -102,6 +104,7 @@ extension LinkDriver {
     private(set) var remoteQueue: RemoteQueue?
     private(set) var remoteLyrics: RemoteLyrics?
     private(set) var pairingOffer: LinkPairingOffer?
+    private(set) var announced = true
     private(set) var target: LinkPeer?
     private(set) var suggestion: LinkSuggestion?
     private(set) var transfer: TransferProgress?
@@ -143,6 +146,7 @@ extension LinkDriver {
         queues.removeAll()
         lyrics.removeAll()
         pairingOffer = nil
+        announced = true
         dismissed.removeAll()
         peers = []
         pairing = .idle
@@ -172,6 +176,7 @@ extension LinkDriver {
             }
         case .pairing(let state): pairing = state
         case .pairingOffer(let value): pairingOffer = value
+        case .announced(let value): announced = value
         case .queue(let id, let value):
             guard peers.contains(where: { $0.id == id }) else { return }
             queues[id] = value
