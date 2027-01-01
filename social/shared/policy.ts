@@ -92,6 +92,8 @@ export function presenceWindow(duration: unknown, position: unknown) {
   const start = typeof position === 'number' && Number.isFinite(position) ? Math.max(0, position) : 0
   return Math.min(LIVE.maxTrackMs, Math.max(1000, Math.ceil((duration - start) * 1000)))
 }
+// Group private library edits. A published playlist or an open Friends view uses soonMs.
+export const BACKUP = { soonMs: 1400, idleMs: 90_000, maxMs: 300_000 } as const
 export const PLAYLIST_CACHE_ENTRIES = 6
 export const PLAYLIST_CACHE_TRACKS = 10_000
 export type PrivateSession = { origin: string, boot: string, until: number }

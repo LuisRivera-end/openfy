@@ -18,6 +18,9 @@ const script = await build({ entryPoints: ['scripts/social-d1-probe.mjs'], bundl
     plugin.onLoad({ filter: /[\\/]social[\\/]service[\\/]api\.ts$/ }, async ({ path }) => ({
       contents: (await readFile(path, 'utf8')).replace('settings.now ?? Date.now()', 'settings.now ?? globalThis.socialTestNow()'), loader: 'ts',
     }))
+    plugin.onLoad({ filter: /[\\/]social[\\/]service[\\/]live\.ts$/ }, async ({ path }) => ({
+      contents: (await readFile(path, 'utf8')).replaceAll('Date.now()', 'globalThis.socialTestNow()'), loader: 'ts',
+    }))
   } }], platform: 'browser', format: 'esm', target: 'es2022' })
 const fixture = JSON.parse(await readFile('tests/fixtures/social-contract.json', 'utf8'))
 const hex = () => randomBytes(16).toString('hex')
@@ -101,13 +104,17 @@ const service = new Miniflare(convertV4MiniflareOptions({
 }))
 let count = 0
 const measures = new Map()
-const simulation = { time: 0, collect: null }
+// The current client puts the session in a plain-text body. --previous-client sends the headers of earlier ones.
+const previous = process.argv.includes('--previous-client')
+const simulation = { time: 0, collect: null, envelope: false }
 async function call(path, actor, fields = {}, expected = 200, op) {
   count++
   const response = await service.dispatchFetch(origin + '/v1/' + path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', ...(actor && { Authorization: 'Bearer ' + actor.session }),
-      ...(simulation.time && { 'x-fixture-time': String(simulation.time), 'cf-connecting-ip': '192.0.2.' + (fields.address || 1) }),
-      ...(op && { 'X-Openfy-Operation': op }) }, body: JSON.stringify(fields),
+    method: 'POST', headers: { ...(simulation.envelope ? { 'Content-Type': 'text/plain' } :
+      { 'Content-Type': 'application/json', ...(actor && { Authorization: 'Bearer ' + actor.session }), ...(op && { 'X-Openfy-Operation': op }) }),
+      ...(simulation.time && { 'x-fixture-time': String(simulation.time) }),
+      ...((simulation.time || fields.address) && { 'cf-connecting-ip': '192.0.2.' + (fields.address || 1) }) },
+    body: JSON.stringify(simulation.envelope ? { session: actor?.session, operation: op, data: fields } : fields),
   })
   const value = await response.json()
   const metrics = JSON.parse(response.headers.get('x-local-d1'))
@@ -119,10 +126,42 @@ async function call(path, actor, fields = {}, expected = 200, op) {
   assert.ok(response.headers.get('cache-control')?.includes('no-store'))
   return value
 }
+// The running total must equal the stored documents after every kind of change above.
+async function verifyUsage(db) {
+  const row = await db.prepare("SELECT bytes, (SELECT COALESCE(SUM(octet_length(data)),0) FROM social_docs WHERE substr(id,1,instr(id,':')) IN ('media:','evidence:','list:','part:')) AS total FROM social_usage").first()
+  assert.equal(row.bytes, row.total)
+  return row.bytes
+}
+async function verifyCompact() {
+  const boot = hex()
+  const a = await call('login', null, { handle: 'compacta', visibility: 'public', terms: true, boot, idToken: provider('compacta') })
+  const launch = await call('start', a, { boot, full: true, withFriends: true })
+  assert.equal(launch.config.inline, 1)
+  assert.deepEqual(launch.me, await call('me', a))
+  assert.deepEqual(launch.friends, [])
+  assert.equal('me' in await call('status', a, { version: launch.version }), false)
+  const copy = { mode: 'automatic', data: fixture.library }
+  await call('library/save', a, { rev: 0, copy, proof: digest('otra copia') }, 409)
+  assert.equal((await call('library/read', a)).rev, 0)
+  const { proof } = await call('library/read', a, { candidate: (await call('library/prepare', a, { rev: 0, copy })).candidate })
+  const saved = await call('library/save', a, { rev: 0, copy, proof })
+  assert.equal(saved.rev, 1)
+  // A lost answer is confirmed without another revision. A stale base is rejected.
+  assert.equal((await call('library/save', a, { rev: 0, copy, proof })).rev, 1)
+  const other = { mode: 'automatic', data: { ...fixture.library, favorites: [] } }
+  await call('library/save', a, { rev: 0, copy: other, proof: digest('otra base') }, 409)
+  assert.equal((await call('status', a, { version: launch.version })).me.libraryRev, 1)
+  // A session in the query string or in a header of the envelope is never accepted.
+  const response = await service.dispatchFetch(origin + '/v1/me?session=' + a.session, { method: 'POST',
+    headers: { 'content-type': 'text/plain', authorization: 'Bearer ' + a.session }, body: '{}' })
+  assert.equal(response.status, 401)
+  await response.text()
+  await call('logout', a)
+}
 try {
   const db = await service.getD1Database('SOCIAL')
   const sql = (await readFile('social/service/schema.sql', 'utf8')).replace(/^--.*$/gm, '')
-  await db.batch(sql.split(';').filter(v => v.trim()).map(x => db.prepare(x)))
+  await db.batch(sql.split(/;\s*(?:\n|$)/).filter(v => v.trim()).map(x => db.prepare(x)))
   assert.equal((await call('config')).local, false)
   await verifyPublicService(origin, (url, init) => service.dispatchFetch(url, init))
   assert.equal((await service.dispatchFetch('https://wrong.example.test/v1/config')).status, 503)
@@ -248,13 +287,17 @@ try {
       await verifyBrowserIdentity({ service, origin, provider, mobile })
     }
   }
+  if (!previous) simulation.envelope = true
+  if (!previous) await verifyCompact()
   const live = events && (await import('./social-d1-events.mjs')).createProbe(service, origin)
   if (events && !process.argv.includes('--day')) await live.verify({ simulation, db, provider, fixture, call, hex })
-  if (process.argv.includes('--day')) await runDay({ simulation, db, provider, operatorUid, fixture, call, hex, live })
+  if (process.argv.includes('--day')) await runDay({ simulation, db, provider, operatorUid, fixture, call, hex, live, previous })
   if (process.argv.includes('--playlists')) {
     const { runPlaylists } = await import('./social-d1-playlists.mjs')
+    simulation.envelope = false
     await runPlaylists({ simulation, db, provider, call, hex, legacy: process.argv.includes('--legacy') })
   }
+  console.log('Contador de almacenamiento correcto. ' + await verifyUsage(db) + ' bytes.')
 } finally {
   await service.dispose()
 }

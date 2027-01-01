@@ -1,6 +1,6 @@
 import { array, cleanText, record, unique } from '../shared/catalog'
 import { activePrivate, changeEdge, DAY, permits, relationship, sever, signals, type VisibleProfile, type Mood, type SelfProfile } from '../shared/policy'
-import { checkName, getAccount, handleOf, listPolicy, policy, save, strictId, type Account, type Activity, type Context, type Identified, type ListMetadata } from './model'
+import { checkName, getAccount, handleOf, listPolicy, policy, retention, save, strictId, type Account, type Activity, type Context, type Identified, type ListMetadata } from './model'
 import { conflict, requireThat, unavailable } from './storage'
 import { forgetSubscriptions, summary } from './playlists'
 import { releaseAccountTracks } from './track-catalog'
@@ -9,12 +9,14 @@ export async function visibleProfile(ctx: Context, a: Account, full = false): Pr
   const viewer = ctx.account?.id
   const rel = relationship(a, viewer)
   if (!rel.available) throw unavailable()
+  // Clients reuse a cached image when this row names it, so an operator pause must omit it here.
+  const images = rel.self || !ctx.settings.disable?.includes('media')
   const result: VisibleProfile = {
-    id: a.id, handle: a.handle, name: a.name, bio: a.bio, avatar: a.avatar, visibility: a.visibility,
+    id: a.id, handle: a.handle, name: a.name, bio: a.bio, avatar: images ? a.avatar : undefined, visibility: a.visibility,
     followerCount: a.followers.length, followingCount: a.following.length, rel, version: a.version,
   }
   if (!rel.approved) return result
-  result.banner = a.banner
+  if (images) result.banner = a.banner
   result.mood = a.mood
   if (!activePrivate(a.privateSession, ctx.now)) {
     const activity = await ctx.tx.get<Activity>('activity:' + a.id)
@@ -106,7 +108,7 @@ export async function profileUpdate(ctx: Identified) {
       if (activity) {
         if (a.privacy.now.audience === 'onlyMe') delete activity.now
         if (a.privacy.last.audience === 'onlyMe') delete activity.last
-        tx.put('activity:' + a.id, activity, { owner: a.id, expires: Math.max(activity.onlineUntil, (activity.last?.at ?? 0) + DAY) })
+        tx.put('activity:' + a.id, activity, { owner: a.id, expires: retention(Math.max(activity.onlineUntil, (activity.last?.at ?? 0) + DAY)) })
       }
     }
   }

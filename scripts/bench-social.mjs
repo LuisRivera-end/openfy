@@ -88,7 +88,8 @@ await withSocialPreview({ headless: true }, async ({ openLibrary, localService }
   await click('Tu música')
   await row.click()
   await button(page, legacy ? 'Guardar permisos' : 'Permisos').waitFor()
-  const profileRead = page.waitForResponse(r => r.url() === api + '/v1/me' && r.request().method() === 'POST')
+  // The open channel keeps the account current, so this view no longer reads it again.
+  const profileRead = legacy && page.waitForResponse(r => r.url() === api + '/v1/me' && r.request().method() === 'POST')
   await click('Mi perfil')
   await profileRead
   await expect(page.locator('.of-banner img, .of-art img').first()).toBeVisible()

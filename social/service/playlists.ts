@@ -90,7 +90,7 @@ export async function playlist(ctx: Context): Promise<PlaylistResponse> {
   }
   // Only the metadata is cacheable. Rebuild every viewer-dependent field.
   const meta = body.withStatus === true && ctx.account && ctx.device
-    ? { ...info, status: status({ ...ctx, account: ctx.account, device: ctx.device }) } : info
+    ? { ...info, status: await status({ ...ctx, account: ctx.account, device: ctx.device }) } : info
   if ('count' in p) return { ...meta, unchanged: true }
   const items = itemsOf(p)
   if (since && since < p.version && p.tracks && since >= (p.compactSince ?? 1)) {
@@ -125,5 +125,5 @@ export async function subscriptions(ctx: Identified) {
   // without any change in the set of subscriptions.
   const tag = await digest(JSON.stringify(allowed))
   return { tag, items: ctx.body.tag === tag ? undefined : allowed,
-    status: ctx.body.withStatus === true ? status(ctx) : undefined }
+    status: ctx.body.withStatus === true ? await status(ctx) : undefined }
 }

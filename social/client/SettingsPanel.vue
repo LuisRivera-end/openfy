@@ -38,8 +38,7 @@ async function reviewFollowers() {
   reviewingFollowers.value = !reviewingFollowers.value
 }
 async function removeFollower(p: VisibleProfile) {
-  await c.request('relationship', { id: p.id, version: me.value.version, change: 'remove' }, randomId())
-  await c.refresh()
+  await c.mutate('relationship', { id: p.id, version: me.value.version, change: 'remove' }, randomId())
   draft.version = me.value.version
   followers.value = followers.value.filter(row => row.id !== p.id)
   s.notice = 'Se retiró a @' + p.handle + ' de tus seguidores.'
@@ -146,23 +145,26 @@ async function media(crop?: Crop) {
   const session = c.transport.auth
   const current = () => mounted && me.value?.id === owner && c.transport.auth === session
   editingMedia.value = true
+  let updated: SelfProfile | undefined
   try {
     if (!crop) {
-      await c.request('media/remove', { kind })
+      updated = (await c.request<{ me?: SelfProfile }>('media/remove', { kind, withMe: true })).me
       if (current()) s.notice = kind === 'avatar' ? 'Se quitó la foto de perfil.' : 'Se quitó el banner.'
     } else {
       if (!selected.value) return
       const encoded = await encodeFile(selected.value, kind, crop)
       if (!current()) return
-      const result = await c.request<{id: string, pending: boolean}>('media/upload', encoded)
+      const result = await c.request<{id: string, pending: boolean, me?: SelfProfile}>('media/upload', { ...encoded, withMe: true })
       if (!current()) return
+      updated = result.me
+      // Cache the file before the new profile asks for it.
       if (!result.pending) await rememberUpload(c, owner, { ...encoded, id: result.id })
       s.notice = result.pending ? 'Archivo enviado a revisión. Mientras tanto se mantiene la versión anterior.' : 'Perfil actualizado.'
     }
     if (!current()) return
     selected.value = undefined
     dialog.value = undefined
-    await c.refresh()
+    await c.refresh(updated)
     if (!current()) return
     draft.version = me.value.version
     draft.avatar = me.value.avatar
@@ -243,16 +245,14 @@ function sync() {
 }
 function manage(id: string, revoke: boolean) {
   void c.run(async () => {
-    await c.request(revoke ? 'device/revoke' : 'device/activity', { id, enabled: !devices.value.find(x => x.id === id)?.enabled })
+    await c.mutate(revoke ? 'device/revoke' : 'device/activity', { id, enabled: !devices.value.find(x => x.id === id)?.enabled })
     await refreshDevices()
-    await c.refresh()
-    await c.pulse(true)
+    if (!revoke) await c.pulse(true)
   })
 }
 function unblock(id: string) {
   void c.run(async () => {
-    await c.request('relationship', { change: 'unblock', id }, randomId())
-    await c.refresh()
+    await c.mutate('relationship', { change: 'unblock', id }, randomId())
     draft.version = me.value.version
   })
 }

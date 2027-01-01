@@ -55,8 +55,8 @@ function go(next: View, refresh = true) {
   document.scrollingElement?.scrollTo(0, 0)
   if (next === 'collection') { list.value = ''; source.value = ''; collectionKey.value++ }
   if (next === 'search') { people.value = []; searched.value = false }
-  if (next === 'friends') { group.value = 'friends'; people.value = []; if (me.value) void c.refreshFriends().catch(e => { s.error = errorMessage(e) }) }
-  if (next === 'mine' && refresh) void c.refresh().catch(e => { s.error = errorMessage(e) })
+  if (next === 'friends') { group.value = 'friends'; people.value = []; if (me.value) void c.showFriends().catch(e => { s.error = errorMessage(e) }) }
+  if (next === 'mine' && refresh) void c.showSelf().catch(e => { s.error = errorMessage(e) })
 }
 async function openProfile(id: string) {
   if (id === me.value?.id) { go('mine'); return }
@@ -98,19 +98,23 @@ async function loadGroup(k: Group) {
   const version = ++serial
   group.value = k
   people.value = []
-  if (k === 'friends') { await c.refreshFriends(); return }
+  if (k === 'friends') { await c.showFriends(); return }
   const rows = await c.group(k)
   if (version === serial && !s.lost) people.value = rows
 }
 function change(p: VisibleProfile, action: string) {
   void c.run(async () => {
-    await c.request('relationship', { change: action, id: p.id, version: me.value?.version }, randomId())
-    await c.refresh()
-    await c.refreshFriends()
+    const { person } = await c.mutate('relationship', { change: action, id: p.id, version: me.value?.version }, randomId())
+    await c.showFriends()
     if (action === 'block') { detail.value = undefined; go('friends'); s.notice = 'Cuenta bloqueada. Se retiraron las relaciones en ambos sentidos.' }
-    else if (view.value === 'profile') await openProfile(p.id)
-    else if (view.value === 'friends') await loadGroup(group.value)
-    else if (view.value === 'search') await searchPeople()
+    else if (view.value === 'profile') {
+      if (person) { lastProfile = person.id; detail.value = person }
+      else await openProfile(p.id)
+    } else if (view.value === 'friends' || view.value === 'search') {
+      const kept = view.value === 'search' || group.value !== 'friends' && !!me.value?.[group.value].includes(p.id)
+      if (kept && !person) await (view.value === 'search' ? searchPeople() : loadGroup(group.value))
+      else people.value = people.value.filter(row => kept || row.id !== p.id).map(row => row.id === p.id ? person! : row)
+    }
   })
 }
 function followAction(p: VisibleProfile) {
@@ -174,6 +178,7 @@ watch([view, detail, people, group], () => {
   s.showFriends = view.value === 'friends' && group.value === 'friends'
   s.watched = view.value === 'profile' && detail.value ? [detail.value] :
     view.value === 'search' || view.value === 'friends' && group.value !== 'friends' ? people.value : []
+  s.opened = view.value === 'profile' && detail.value ? detail.value.id : ''
 })
 function hideProtected() {
   serial++
@@ -190,6 +195,9 @@ watch(() => s.frame, frame => {
   if (s.watched.some(p => frame.reset?.includes(p.id)) || frame.self && view.value === 'friends' && group.value !== 'friends') {
     hideProtected()
     void reload()
+  } else if (view.value === 'profile' && detail.value && frame.stale?.includes(detail.value.id)) {
+    // Only the published lists changed. The person is still authorized.
+    void reload()
   } else if (frame.patches) {
     if (detail.value) detail.value = patchPresence(detail.value, frame)
     people.value = people.value.map(p => patchPresence(p, frame))
@@ -201,12 +209,12 @@ onMounted(async () => {
   await c.init()
   if (!s.active) return
   if (me.value) {
-    await c.pulse(true)
+    await c.resume()
     if (props.source) { go('collection'); source.value = props.source }
   }
   if (props.target) await openTarget(props.target)
 })
-onBeforeUnmount(() => { s.active = false; serial++; s.watched = [] })
+onBeforeUnmount(() => { s.active = false; serial++; s.watched = []; s.opened = '' })
 </script>
 
 <template>

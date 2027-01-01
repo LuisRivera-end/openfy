@@ -1,5 +1,5 @@
 /// <reference path="../../recap-player/src/share/gifenc.d.ts" />
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Request as PageRequest } from '@playwright/test'
 import { createRequire } from 'node:module'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
@@ -34,6 +34,8 @@ test.afterEach(async () => {
 })
 const field = (page: Page, name: string) => page.locator('.of-social').getByLabel(name, { exact: true })
 const button = (page: Page, name: string) => page.locator('.of-social').getByRole('button', { name, exact: true })
+// The session travels next to the data in a plain-text body, never in the URL.
+const sent = (request: PageRequest) => request.postDataJSON().data
 const username = () => 'user_' + randomUUID().slice(0, 8)
 const id = () => randomUUID().replaceAll('-', '')
 async function service(page: Page, action: string, fields = {}, session?: string) {
@@ -156,7 +158,7 @@ test('both cameras use a live crop, keep the source local until confirmation and
   let rereads = 0
   page.on('request', r => {
     if (r.method() !== 'POST') return
-    if (r.url() === address + '/v1/media/upload') uploads.push(r.postDataJSON())
+    if (r.url() === address + '/v1/media/upload') uploads.push(sent(r))
     if (r.url() === address + '/v1/media') rereads++
   })
   const editor = page.locator('.of-editor')
@@ -402,7 +404,7 @@ test('the reader validates each play, reuses metadata by version, stops when hid
   const endpoint = address + '/v1/playlist'
   const payloads: unknown[] = []
   page.on('request', req => {
-    if (req.url() === endpoint && req.method() === 'POST') payloads.push(req.postDataJSON())
+    if (req.url() === endpoint && req.method() === 'POST') payloads.push(sent(req))
   })
   const response = () => page.waitForResponse(res => res.url() === endpoint && res.request().method() === 'POST')
   const [first] = await Promise.all([response(), open()])
@@ -439,7 +441,7 @@ test('the reader validates each play, reuses metadata by version, stops when hid
   await service(page, 'playlist/withdraw', { id: list.id, version: newer.version }, person.session)
   const denied = await denial
   expect(denied.status()).toBe(404)
-  expect(denied.request().postDataJSON()).toMatchObject({ ifVersion: newer.version })
+  expect(sent(denied.request())).toMatchObject({ ifVersion: newer.version })
   await expect(page.locator('.of-track')).toHaveCount(0)
   await expect(page.locator('.of-social')).not.toContainText('Orden nuevo')
   await expect(button(page, 'Volver a comprobar')).toBeVisible()
@@ -582,7 +584,7 @@ test('animated banner survives moderation, changes frames, is reused after autho
   await expect(button(page, 'Mi perfil')).toBeVisible()
   const access: boolean[] = []
   page.on('request', req => {
-    if (req.url() === address + '/v1/media' && req.method() === 'POST') access.push(req.postDataJSON().cached)
+    if (req.url() === address + '/v1/media' && req.method() === 'POST') access.push(sent(req).cached)
   })
   await lookup(page, owner)
   await expect(page.locator('.of-art img')).toBeVisible()
@@ -591,7 +593,8 @@ test('animated banner survives moderation, changes frames, is reused after autho
   await expect(button(page, 'Editar perfil')).toBeVisible()
   await lookup(page, owner)
   await expect(page.locator('.of-art img')).toBeVisible()
-  expect(access).toEqual([false, true])
+  // The second profile response authorizes the same image, so nothing asks for it again.
+  expect(access).toEqual([false])
   await service(page, 'relationship', { id: viewer.owner, change: 'block' }, login.session)
   await page.reload()
   await page.locator('.of-head').getByRole('button', { name: 'Buscar personas' }).click()
@@ -817,4 +820,64 @@ test('a shared socket survives navigation, skips cosmetic pushes and drops withd
   await expect.poll(openCount).toBe(1)
   await expect(button(page, 'Volver a comprobar')).toBeVisible()
   await expect(page.locator('.of-track')).toHaveCount(0)
+})
+
+test('returning to the app confirms friends and their photos in one message and a song leaves through the open channel', async ({ page }) => {
+  await page.addInitScript(() => {
+    const messages: string[] = []
+    Object.assign(window, { messages })
+    window.WebSocket = class extends WebSocket {
+      override send(data: string) {
+        if (this.url.endsWith('/v1/events')) messages.push(data)
+        super.send(data)
+      }
+    }
+  })
+  const person = await account(page, 'moderador')
+  const photo = await sharp({ create: { width: 64, height: 64, channels: 3, background: 'teal' } }).jpeg().toBuffer()
+  await service(page, 'media/upload', { kind: 'avatar', parts: [photo.toString('base64')], fps: 1 }, person.session)
+  const name = username()
+  await register(page, name)
+  const reader = await service(page, 'login', { email: name + '@example.test', password: 'Solo-para-pruebas', boot: id() })
+  await service(page, 'relationship', { id: person.owner, change: 'follow' }, reader.session)
+  await service(page, 'relationship', { id: reader.owner, change: 'follow' }, person.session)
+  await button(page, 'Amigos').first().click()
+  const image = page.locator('.of-person .of-avatar img')
+  await expect(image).toBeVisible()
+  const calls: string[] = []
+  page.on('request', r => { if (r.url().startsWith(address + '/v1/')) calls.push(r.method() + ' ' + r.url().slice(address.length + 4)) })
+  const hidden = async (value: boolean) => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, value)
+  const messages = () => page.evaluate(() => (window as any).messages.filter((m: string) => m !== 'ping').map((m: string) => JSON.parse(m)))
+  for (let visit = 0; visit < 3; visit++) {
+    await hidden(true)
+    await expect(image).toHaveCount(0)
+    await hidden(false)
+    await expect(image).toBeVisible({ timeout: 3000 })
+  }
+  expect(calls).toEqual([])
+  const all = { audience: 'friends', selected: [] }
+  const me = await service(page, 'me', {}, reader.session)
+  await service(page, 'profile/update', { version: me.version, privacy: { now: all, last: all, online: all } }, reader.session)
+  await expect.poll(() => calls.includes('POST status')).toBe(true)
+  await page.waitForLoadState('networkidle')
+  calls.length = 0
+  await page.evaluate(song => {
+    const app = (document.querySelector('#__nuxt') as any).__vue_app__
+    const player = app.config.globalProperties.$pinia._s.get('player')
+    player.$patch({ queue: [{ source: 'youtube', song, queueId: 'prueba' }], index: 0, playing: true })
+  }, sample.library.songs[0])
+  const seen = async () => (await service(page, 'profile', { id: reader.owner }, person.session)).now?.title
+  await expect.poll(seen).toBe(sample.library.songs[0]!.title)
+  const sent = await messages()
+  expect(sent.filter((m: { type: string }) => m.type === 'activity')).toHaveLength(1)
+  expect(calls.filter(call => call.includes('activity') || call.startsWith('OPTIONS'))).toEqual([])
+  // Losing access while the app is hidden removes the row and the cached photo at once.
+  await hidden(true)
+  await service(page, 'relationship', { id: reader.owner, change: 'block' }, person.session)
+  await hidden(false)
+  await expect(page.locator('.of-person')).toHaveCount(0)
+  await expect(image).toHaveCount(0)
 })

@@ -3,11 +3,17 @@ import { array, cleanText, record } from '../shared/catalog'
 import { audiences, type Owner, type Policy, type Privacy, type ListPolicy, type MediaRef, type SearchMode, type PrivateSession, type Protection, type Mood, type MediaKind } from '../shared/policy'
 import { requireThat, unavailable, type Transaction } from './storage'
 
+const HOUR = 3_600_000
+// Round the cleanup time, not the visible lifetime. Consecutive songs then share the
+// same index entry. Readers always compare the exact timestamps inside the document.
+export const retention = (until: number) => Math.ceil(until / HOUR) * HOUR
+
 export interface Account extends Owner {
   handle: string, name: string, bio: string, version: number, epoch: number,
   search: SearchMode, discover: boolean, home: boolean, privacy: Privacy, mood: Mood,
   avatar?: MediaRef, banner?: MediaRef, pending: Partial<Record<MediaKind, string>>,
   privateSession?: PrivateSession, mode: Protection, libraryRev: number, subscriptions: string[],
+  ops?: [id: string, hash: string, until: number][]
   identities: string[], googleLinked?: boolean, devices: string[], publications: string[], created: number
 }
 export interface Device {
@@ -16,6 +22,8 @@ export interface Device {
 }
 export interface Activity {
   owner: string, device: string, onlineUntil: number, now?: YouTubeSong, last?: { at: number, song: YouTubeSong }, event?: string
+  // Last accepted order per device and launch. Avoids a second row for each song.
+  marks?: Record<string, [boot: string, sequence: number]>
 }
 export interface SharedList {
   owner: string, id: string, source: string, name: string, version: number, rule: ListPolicy, fingerprint: string
@@ -47,6 +55,10 @@ export interface Notice {
   users: string[]
   lists: string[]
   privacy?: boolean
+  // Only what the account shows changed. Watchers receive it without reading the profile again.
+  presence?: boolean
+  // Only the people named in users are affected. Other friends keep the same access.
+  pair?: boolean
   actor?: string
 }
 export interface Settings {
@@ -113,7 +125,18 @@ export function deviceKey(d: Device) { return 'device:' + d.id }
 export function saveDevice(tx: Transaction, d: Device) {
   tx.put(deviceKey(d), d, { owner: d.owner, expires: d.expires })
 }
-export function clearActivity(tx: Transaction, a: Account) { tx.remove('activity:' + a.id) }
+export function sequenceOf(d: Device, activity?: Activity) {
+  const mark = activity?.marks?.[d.id]
+  return mark?.[0] === d.boot ? Math.max(mark[1], d.sequence) : d.sequence
+}
+// Forget the songs but keep the order marks. A delayed message from the same
+// launch must not restore a selection that was hidden in the meantime.
+export async function clearActivity(tx: Transaction, a: Account) {
+  const key = 'activity:' + a.id
+  const previous = await tx.get<Activity>(key)
+  if (previous) tx.put(key, { owner: a.id, device: previous.device, onlineUntil: 0, marks: previous.marks } satisfies Activity,
+    { owner: a.id, expires: retention(tx.now + HOUR) })
+}
 export function mayReview(a: Account | undefined, s: Settings) {
   return !!a && !!s.operator && a.identities.includes(s.operator)
 }

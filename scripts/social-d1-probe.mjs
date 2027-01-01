@@ -54,8 +54,9 @@ export default {
   async fetch(request, env) {
     if (request.url === 'https://social.example.test/test-metrics')
       return env.LIVE.get(env.LIVE.idFromName('openfy-v1')).fetch('https://internal/metrics')
-    const time = Number(request.headers.get('x-fixture-time')) || Date.now()
-    globalThis.socialTestNow = () => time
+    // The event handlers run in this isolate and share the simulated clock.
+    const time = Number(request.headers.get('x-fixture-time'))
+    globalThis.socialTestNow = () => time || Date.now()
     const totals = { queries: 0, reads: 0, writes: 0, size: 0 }
     const SOCIAL = measured(env.SOCIAL, totals)
     const response = await worker.fetch(request, { ...env, SOCIAL })

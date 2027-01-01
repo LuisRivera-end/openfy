@@ -1,10 +1,10 @@
 import { LIVE, type VisibleProfile } from '../shared/policy'
-import type { Login } from './transport'
+import { SocialError, type Login } from './transport'
 import { randomId } from '../shared/vault'
 
-export type Interest = { people: Record<string, number>, lists: Record<string, number> }
-export type Frame = { type: 'ready'|'change'|'snapshot', seq: number, expires?: number, now?: number,
-  self?: boolean, privacy?: boolean, version?: number, epoch?: number, changes?: string[], reset?: string[],
+export type Interest = { people: Record<string, number>, lists: Record<string, number>, open?: string[] }
+export type Frame = { type: 'ready'|'change'|'snapshot'|'reply', id?: string, data?: unknown, error?: string, message?: string, status?: number, stale?: string[], seq: number, expires?: number, now?: number,
+  self?: boolean, privacy?: boolean, version?: number, epoch?: number, changes?: string[], reset?: string[], versions?: Record<string, number>,
   patches?: Record<string, Pick<VisibleProfile, 'online'|'now'|'last'|'activeUntil'>>, watch?: number }
 export function patchPresence(row: VisibleProfile, data: Frame) {
   const patch = data.patches?.[row.id]
@@ -27,6 +27,7 @@ export class Events {
   private seq = 0
   private revision = 0
   private sent = ''
+  private people: Record<string, number> = {}
   private url = ''
   private login?: Login
   private interest: Interest = { people: {}, lists: {} }
@@ -37,7 +38,33 @@ export class Events {
   private unlock?: () => void
   private abort?: AbortController
   private ready?: Frame
-  constructor(private receive: (msg: Frame) => void, private lost: (expired: boolean) => void, private alive: () => void) {}
+  private waiting = new Map<string, { accept: (value: unknown) => void, reject: (reason: Error) => void, timer: Timer }>()
+  constructor(private receive: (msg: Frame) => void, private lost: (expired: boolean) => void, private alive: () => void,
+    private outdated: () => void = () => {}) {}
+  // Use the open socket when this context owns it. Returns nothing when a request must carry the activity.
+  activity(body: object): Promise<unknown> | undefined {
+    const socket = this.socket
+    if (!this.leader || !this.ready || socket?.readyState !== 1) return
+    const id = randomId()
+    return new Promise((accept, reject) => {
+      const timer = setTimeout(() => this.settle(id, new SocialError('offline', 'El canal de eventos no respondió.')), 20_000)
+      this.waiting.set(id, { accept, reject, timer })
+      socket.send(JSON.stringify({ type: 'activity', id, body }))
+    })
+  }
+  private settle(id: string, result: unknown) {
+    const call = this.waiting.get(id)
+    if (!call) return
+    clearTimeout(call.timer)
+    this.waiting.delete(id)
+    if (result instanceof Error) call.reject(result)
+    else call.accept(result)
+  }
+  private abandon() {
+    for (const id of [...this.waiting.keys()]) this.settle(id, new SocialError('offline', 'Se interrumpió el canal de eventos.'))
+  }
+  // Sibling tabs share the device, so the service does not notify them of our own changes.
+  announce() { this.channel?.postMessage({ kind: 'outdated' }) }
   sync(origin: string, login: Login | undefined, interest: Interest, tabs: boolean) {
     if (origin !== this.url || this.login !== login) this.stop()
     this.interest = interest
@@ -58,10 +85,12 @@ export class Events {
     bus.onmessage = ({ data }) => {
       if (bus !== this.channel) return
       if (data.kind === 'leader') this.broadcast()
+      if (data.kind === 'outdated') { this.outdated(); return }
       if (this.leader) {
         if (data.kind === 'watch') {
           this.other.set(data.peer, data.interest)
-          if (this.ready && data.join) bus.postMessage({ kind: 'data', msg: this.ready, to: data.peer })
+          if (this.ready && data.join) // This greeting may be old. Without a version the new tab checks its account once.
+            bus.postMessage({ kind: 'data', msg: { ...this.ready, version: undefined }, to: data.peer })
           this.subscribe()
         } else if (data.kind === 'leave') { this.other.delete(data.peer); this.subscribe() }
       } else if (!data.to || data.to === this.peer) {
@@ -86,11 +115,17 @@ export class Events {
   private subscribe() {
     if (!this.ready || this.socket?.readyState !== 1) return
     const people = { ...this.interest.people }, lists = { ...this.interest.lists }
-    for (const value of this.other.values()) { Object.assign(people, value.people); Object.assign(lists, value.lists) }
-    const key = JSON.stringify([people, lists])
+    const open = new Set(this.interest.open)
+    for (const value of this.other.values()) {
+      Object.assign(people, value.people)
+      Object.assign(lists, value.lists)
+      for (const id of value.open ?? []) open.add(id)
+    }
+    const key = JSON.stringify([people, lists, [...open]])
     if (key === this.sent) return
     this.sent = key
-    this.socket.send(JSON.stringify({ type: 'watch', people, lists, watch: ++this.revision }))
+    this.people = people
+    this.socket.send(JSON.stringify({ type: 'watch', people, lists, open: [...open].slice(0, 20), watch: ++this.revision }))
   }
   private arm(socket: WebSocket, delay: number) {
     clearTimeout(this.deadline)
@@ -120,6 +155,11 @@ export class Events {
       if (order === 'gap') return this.failed(socket)
       if (order === 'old') return
       this.seq = msg.seq
+      if (msg.type === 'reply') {
+        this.alive()
+        this.settle(msg.id!, msg.error ? new SocialError(msg.error, msg.message || 'Vuelve a intentarlo.', msg.status) : msg.data)
+        return
+      }
       if (msg.type === 'ready') {
         clearTimeout(this.deadline)
         this.ready = msg
@@ -134,7 +174,11 @@ export class Events {
           this.ping = setTimeout(ping, LIVE.pingMs)
         }
         this.ping = setTimeout(ping, LIVE.pingMs)
-      } else if (msg.type === 'snapshot' && msg.watch !== this.revision) return
+      } else if (msg.type === 'snapshot') {
+        if (msg.watch !== this.revision) return
+        // Tabs may hold different revisions of one profile. Say which one was confirmed.
+        msg.versions = this.people
+      }
       this.alive()
       this.receive(msg)
       this.channel?.postMessage({ kind: 'data', msg })
@@ -143,6 +187,7 @@ export class Events {
   private failed(socket?: WebSocket, expired = false) {
     if (socket !== this.socket || !this.url) return
     this.socket = this.ready = undefined
+    this.abandon()
     clearTimeout(this.ping)
     clearTimeout(this.deadline)
     socket?.close()
@@ -150,12 +195,20 @@ export class Events {
     if (!expired) this.retry = setTimeout(() => this.open(), retryMs(this.failures++))
     this.lost(expired)
   }
+  // Coming back to the app should not wait for the rest of a long retry delay.
+  retryNow() {
+    if (!this.url || !this.leader || this.socket) return
+    clearTimeout(this.retry)
+    this.failures = 0
+    this.open()
+  }
   reconnect() {
     if (this.leader && this.socket) this.failed(this.socket)
     else if (this.channel) this.broadcast(true)
   }
   stop() {
     this.url = ''
+    this.abandon()
     this.login = this.ready = undefined
     this.leader = false
     this.channel?.postMessage({ kind: 'leave', peer: this.peer })

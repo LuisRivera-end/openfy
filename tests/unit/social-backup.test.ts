@@ -8,6 +8,7 @@ import { serveSocial } from '../../social/service/api'
 import { openLocal, localIdentity } from '../../social/service/local'
 import { catalog, emptyCatalog, playlistTracks, type Catalog } from '../../social/shared/catalog'
 import type { Publication, SelfProfile } from '../../social/shared/policy'
+import { BACKUP } from '../../social/shared/policy'
 import { randomId, recoveryCode } from '../../social/shared/vault'
 import fixture from '../fixtures/social-contract.json'
 
@@ -22,6 +23,7 @@ const initial = catalog(fixture.library)
 const source = initial.playlists[0]!.id
 let db: ReturnType<typeof openLocal>
 let local: Catalog, client: Transport, backup: Backup, me: SelfProfile, online: boolean
+let actions: string[], legacy: boolean
 const host = { export: async () => structuredClone(local) } as Host
 function rename(c: Catalog, name: string) { return { ...c, playlists: c.playlists.map(p => ({ ...p, name })) } }
 async function signIn(name: string) {
@@ -38,8 +40,16 @@ beforeEach(async () => {
   online = true
   local = structuredClone(initial)
   client = new Transport(origin)
+  actions = []
+  legacy = false
   vi.stubGlobal('fetch', async (input: string, options: RequestInit) => {
     if (!online) throw new Error('test offline')
+    actions.push(input.slice(origin.length + 4))
+    // An earlier service accepted JSON only and did not know these actions.
+    if (legacy && !String(new Headers(options.headers).get('content-type')).startsWith('application/json'))
+      return Response.json({ error: 'invalid', message: 'El contenido no es válido.' }, { status: 400 })
+    if (legacy && input.endsWith('/config')) return Response.json({ version: 1, local: true })
+    if (legacy && input.endsWith('/library/save')) return Response.json({ error: 'missing' }, { status: 404 })
     return serveSocial(new Request(input, options), db.storage, { origin, local: localIdentity })
   })
   await signIn('aurora')
@@ -336,4 +346,131 @@ test('cached library data is bound to both its service and owner', async () => {
   expect(await backup.saved(randomId())).toBeUndefined()
   const other = new Backup(new Transport('https://another.example.test'), host)
   expect(await other.saved(me.id)).toBeUndefined()
+})
+
+test.each(['automatic', 'advanced'] as const)('a confirmed copy is the base of the next edit and nothing is downloaded while it matches (%s)', async mode => {
+  const code = mode === 'advanced' ? recoveryCode() : undefined
+  await backup.run(me, { mode, code })
+  actions = []
+  const next = new Backup(client, host)
+  await next.run(me)
+  expect(actions).toEqual([])
+  expect(next.cloud).toEqual(catalog(local))
+  local = rename(local, 'Guardada')
+  const { version, libraryRev } = me
+  await next.run(me)
+  expect(actions).toEqual(['library/save'])
+  const remote = await client.send<SelfProfile>('me')
+  expect([me.libraryRev, me.version]).toEqual([remote.libraryRev, remote.version])
+  expect([me.libraryRev, me.version]).toEqual([libraryRev + 1, version + 1])
+  expect(next.stale).toBe(false)
+  // Another device saves first. This one reads that copy once and keeps both changes.
+  const original = structuredClone(device), base = structuredClone(local)
+  local = { ...base, favorites: [] }
+  await new Backup(client, host).run({ ...me })
+  device.clear()
+  for (const [key, value] of original) device.set(key, value)
+  local = rename(base, 'Desde el segundo equipo')
+  actions = []
+  await next.run(me)
+  expect(actions).toEqual(['library/save', 'library/read', 'library/save'])
+  expect(next.cloud.favorites).toEqual([])
+  expect(next.cloud.playlists[0]!.name).toBe('Desde el segundo equipo')
+  expect(me.libraryRev).toBe(libraryRev + 3)
+})
+test('a client returns to the previous format when the service is rolled back, without losing its session', async () => {
+  legacy = true
+  actions = []
+  expect((await client.send<SelfProfile>('me')).id).toBe(me.id)
+  expect(client.inline).toBe(false)
+  expect(actions).toEqual(['me', 'config', 'me'])
+  local = rename(local, 'Con el servicio anterior')
+  actions = []
+  await backup.run(me)
+  expect(actions).toEqual(['library/prepare', 'library/read', 'library/commit'])
+  expect(backup.stale).toBe(true)
+  expect(client.auth).toBeDefined()
+})
+async function controller(run: (c: SocialController) => Promise<void>) {
+  const c = new SocialController({ ...host, platform: 'Windows', status() {} })
+  c.transport.origin = origin
+  try {
+    actions = []
+    await c.signIn({ email: 'aurora@example.test', password: 'testing123' })
+    await run(c)
+  } finally { c.destroy(); vi.useRealTimers() }
+}
+test('one request launches the account and private edits share one backup', async () => {
+  await controller(async c => {
+    expect(actions).toEqual(['login', 'start', 'invite/create'])
+    expect(c.state.config?.inline).toBe(1)
+    vi.useFakeTimers()
+    const saved = vi.spyOn(c.backup, 'run')
+    for (let i = 0; i < 3; i++) {
+      local = rename(local, 'Cambio ' + i)
+      c.libraryChanged()
+      await vi.advanceTimersByTimeAsync(BACKUP.idleMs - 1000)
+    }
+    // Each change restarts the wait, up to a fixed limit checked below.
+    expect(saved).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(saved).toHaveBeenCalledTimes(1)
+    await saved.mock.results[0]!.value
+    for (let i = 0; i < 10; i++) { c.libraryChanged(); await vi.advanceTimersByTimeAsync(BACKUP.maxMs / 10) }
+    expect(saved).toHaveBeenCalledTimes(2)
+    // Leaving the app or looking at this view does not wait.
+    c.libraryChanged()
+    c.visibility(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(saved).toHaveBeenCalledTimes(3)
+    c.visibility(true)
+    c.state.active = true
+    c.libraryChanged()
+    await vi.advanceTimersByTimeAsync(BACKUP.soonMs)
+    expect(saved).toHaveBeenCalledTimes(4)
+    c.state.active = false
+  })
+})
+test('a cached image needs a fresh authorization and a change returns the account without more reads', async () => {
+  const other = new Transport(origin)
+  other.auth = await other.send<Login>('login', { handle: 'elena', visibility: 'public', email: 'elena@example.test',
+    password: 'testing123', register: true, terms: true, boot: randomId() })
+  await controller(async c => {
+    const id = other.auth!.owner, image = randomId()
+    const stored = JSON.parse(db.db.prepare('SELECT data FROM social_docs WHERE id=?').get('user:' + id)!.data as string)
+    db.db.prepare('UPDATE social_docs SET data=? WHERE id=?').run(JSON.stringify({ ...stored, avatar: { id: image, frames: 1 } }), 'user:' + id)
+    expect(await c.mayShow(id, 'avatar', image)).toBe(false)
+    await c.profile(id)
+    expect(await c.mayShow(id, 'avatar', image)).toBe(true)
+    expect(await c.mayShow(id, 'avatar', randomId())).toBe(false)
+    expect(await c.mayShow(id, 'banner', image)).toBe(false)
+    vi.useFakeTimers()
+    vi.advanceTimersByTime(60_001)
+    expect(await c.mayShow(id, 'avatar', image)).toBe(false)
+    vi.useRealTimers()
+    actions = []
+    const { person } = await c.mutate('relationship', { change: 'follow', id }, randomId())
+    expect(actions).toEqual(['relationship'])
+    expect(person?.rel.follower).toBe(true)
+    expect(c.state.me?.following).toEqual([id])
+    expect(await c.mayShow(id, 'avatar', image)).toBe(true)
+    await other.send('relationship', { change: 'block', id: me.id })
+    await expect(c.profile(id)).rejects.toMatchObject({ status: 404 })
+    expect(await c.mayShow(id, 'avatar', image)).toBe(false)
+  })
+})
+
+test('a new account with advanced protection uploads nothing until its recovery code is saved', async () => {
+  device.clear()
+  client.auth = await client.send<Login>('login', { handle: 'protegida', visibility: 'public', email: 'protegida@example.test',
+    password: 'testing123', register: true, terms: true, mode: 'advanced', boot: randomId() })
+  me = await client.send<SelfProfile>('me')
+  expect(me).toMatchObject({ mode: 'advanced', libraryRev: 0 })
+  const next = new Backup(client, host)
+  await expect(next.run(me)).rejects.toThrow(/código de recuperación/)
+  expect(next.locked).toBe(true)
+  expect((await client.send<SelfProfile>('me')).libraryRev).toBe(0)
+  await next.run(me, { code: recoveryCode(), force: true })
+  expect(next.locked).toBe(false)
+  expect((await client.send<SelfProfile>('me')).libraryRev).toBe(1)
 })

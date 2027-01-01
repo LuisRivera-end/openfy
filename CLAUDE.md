@@ -26,7 +26,7 @@ In `scripts/configure-social.mjs`, `--check` and `--write` run offline. Only `--
 
 After building the web app, run `node scripts/preview-social.mjs --test --check` to verify access and a playlist rename across two temporary libraries. Drop `--check` for an interactive preview with two fictitious accounts.
 
-Share the event protocol in `social/client/live.ts`, `social/service/live.ts` and the `events` fixture. Keep the SQLite migration and LIVE binding. Run `node scripts/test-social-d1.mjs <miniflare> --firebase-google --events --playlists` and `--events --day --media --hours=1` locally. Do not add HTTP polling as fallback or send credentials in URLs or cross-tab messages.
+Share the event protocol in `social/client/live.ts`, `social/service/live.ts` and the `events` fixture. Keep the SQLite migration and LIVE binding. Run `node scripts/test-social-d1.mjs <miniflare> --firebase-google --events --playlists` and `--events --day --media --hours=1` locally. Add `--previous-client` to check older apps against the current service and `--extended` to measure app returns, library changes and photos. Keep the session in the `text/plain` body to avoid preflights and never log bodies. Apply `schema.sql` before deploying a Worker that reads `social_usage`. Do not add HTTP polling as fallback or send credentials in URLs or cross-tab messages.
 
 Run `node scripts/bench-social.mjs --test` for a synthetic registration, profile and publishing measurement. Use `node scripts/test-social-d1.mjs <miniflare> --playlists` for requests, JSON bytes, storage and D1 rows. Keep the `sharing` and `playlistCache` contract in sync across all four clients. Revalidate on open, resume, play and copy. Cache only metadata and limit the shared catalog to songs in published lists.
 

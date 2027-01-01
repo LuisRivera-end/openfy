@@ -14,19 +14,22 @@ export function requireThat(test: unknown, code = 'invalid', message = 'Revisa l
 }
 export function conflict() { return new ApiError(409, 'conflict', 'Hay cambios más recientes. Actualiza antes de guardar.') }
 export function unavailable() { return new ApiError(404, 'unavailable', 'Este contenido no está disponible.') }
-type Row = { id: string, rev: number, data: string }
+type Row = { id: string, rev: number, data: string, expires?: number, owner?: string | null, search?: string | null }
 type Options = { expires?: number, owner?: string, search?: string }
 type Change = Options & { value: unknown, dataOnly?: boolean }
 const CHUNK = 75
 const listFields = "json_set(json_remove(data,'$.songs','$.tracks','$.changed'),'$.count',COALESCE(json_array_length(data,'$.tracks'),json_array_length(data,'$.songs')))"
 export const MAX_PAYLOAD_BYTES = 350_000_000
-const payload = "substr(id,1,instr(id,':')) IN ('media:','evidence:','list:','part:')"
+const fields = 'id,rev,data,expires,owner,search'
+const indexed = ['expires','owner','search'] as const
+const column = { rev: 1, data: 2, expires: 3, owner: 4, search: 5 }
 
 // D1 and local SQLite run the same statements. Read versions cover permission checks as
 // well as the changed keys, so a concurrent block can invalidate a pending copy.
 export class Transaction {
   private versions = new Map<string, number>()
   private values = new Map<string, unknown>()
+  private stored = new Map<string, Pick<Row, typeof indexed[number]>>()
   private changes = new Map<string, Change>()
   private metadata = new Map<string, ListMetadata>()
   private removedSelections: [string | null, string][] = []
@@ -36,14 +39,15 @@ export class Transaction {
     if (this.versions.has(row.id)) return
     this.versions.set(row.id, row.rev)
     this.values.set(row.id, JSON.parse(row.data))
+    this.stored.set(row.id, row)
   }
   async load(ids: string[]) {
     const missing = [...new Set(ids)].filter(id => !this.versions.has(id))
     while (missing.length) {
       const batch = missing.splice(0, 10000)
       const rows = batch.length > CHUNK
-        ? await this.db.query<Row>('SELECT id,rev,data FROM social_docs WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(batch))
-        : await this.db.query<Row>('SELECT id,rev,data FROM social_docs WHERE id IN (' + batch.map(() => '?').join(',') + ')', ...batch)
+        ? await this.db.query<Row>('SELECT ' + fields + ' FROM social_docs WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(batch))
+        : await this.db.query<Row>('SELECT ' + fields + ' FROM social_docs WHERE id IN (' + batch.map(() => '?').join(',') + ')', ...batch)
       rows.forEach(row => this.remember(row))
       for (const id of batch) if (!this.versions.has(id)) this.versions.set(id, 0)
     }
@@ -51,6 +55,13 @@ export class Transaction {
   async get<T>(id: string): Promise<T | undefined> {
     await this.load([id])
     return this.loaded<T>(id)
+  }
+  expiry(id: string) { return this.stored.get(id)?.expires }
+  // Read a value shown in a response without making this write depend on its revision.
+  async peek<T>(id: string): Promise<T | undefined> {
+    if (this.versions.has(id)) return this.loaded<T>(id)
+    const [row] = await this.db.query<Row>('SELECT data FROM social_docs WHERE id=?', id)
+    return row && JSON.parse(row.data) as T
   }
   // Batch consumers may visit thousands of tracks. Avoid a new promise and
   // a one-element Set for each row that was already loaded in one statement.
@@ -103,13 +114,13 @@ export class Transaction {
   async list<T>(prefix: string, owner?: string, limit = 100, after = ''): Promise<T[]> {
     const params: Arg[] = [prefix, prefix + '\uffff', after]
     if (owner) params.push(owner)
-    const rows = await this.db.query<Row>('SELECT id,rev,data FROM social_docs WHERE id >= ? AND id < ? AND id > ?' +
+    const rows = await this.db.query<Row>('SELECT ' + fields + ' FROM social_docs WHERE id >= ? AND id < ? AND id > ?' +
       (owner ? ' AND owner=?' : '') + ' ORDER BY id LIMIT ?', ...params, limit)
     rows.forEach(row => this.remember(row))
     return rows.map(r => this.values.get(r.id) as T).filter(Boolean)
   }
   async search<T>(term: string) {
-    const rows = await this.db.query<Row>('SELECT id,rev,data FROM social_docs WHERE search IS NOT NULL AND instr(search,?) > 0 ORDER BY search LIMIT 40', term)
+    const rows = await this.db.query<Row>('SELECT ' + fields + ' FROM social_docs WHERE search IS NOT NULL AND instr(search,?) > 0 ORDER BY search LIMIT 40', term)
     rows.forEach(row => this.remember(row))
     return rows.map(r => this.values.get(r.id) as T)
   }
@@ -141,13 +152,22 @@ export class Transaction {
     // Keep mass privacy reviews and account removal within a single D1 batch.
     // json_each also keeps parameter counts independent of the number of people affected.
     const removes: string[] = []
-    let puts: Arg[][] = []
-    let bytes = 0
-    const flush = () => {
-      if (!puts.length) return
-      queries.push(["INSERT OR REPLACE INTO social_docs(id,rev,data,expires,owner,search) SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]') FROM json_each(?)", JSON.stringify(puts)])
-      puts = []
-      bytes = 0
+    // D1 bills every index entry. Update existing rows in place and name only the
+    // indexed columns that changed. The guard above already proves that they exist.
+    const groups = new Map<string, { rows: Arg[][], bytes: number }>()
+    const flush = (kind: string) => {
+      const rows = groups.get(kind)?.rows
+      groups.delete(kind)
+      if (!rows) return
+      const values = JSON.stringify(rows)
+      if (kind === 'new') {
+        queries.push(['INSERT INTO social_docs(' + fields + ") SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]') FROM json_each(?)", values])
+        return
+      }
+      const names = kind.split(',') as (keyof typeof column)[]
+      if (rows.length === 1) queries.push(['UPDATE social_docs SET ' + names.map(name => name + '=?').join(',') + ' WHERE id=?', ...names.map(name => rows[0]![column[name]]!), rows[0]![0]!])
+      else queries.push(['UPDATE social_docs AS d SET ' + names.map(name => name + "=json_extract(r.value,'$[" + column[name] + "]')").join(',') +
+        " FROM json_each(?) AS r WHERE d.id=json_extract(r.value,'$[0]')", values])
     }
     for (const [id, v] of this.changes) {
       if (v.value === undefined) { removes.push(id); continue }
@@ -156,20 +176,19 @@ export class Transaction {
       requireThat(size <= 1_950_000, 'tooLarge', 'La biblioteca supera el espacio disponible para este bloque.', 413)
       // Separate keys may change together. Use a fresh revision even when an identifier is reused.
       const rev = crypto.getRandomValues(new Uint32Array(1))[0]! + 1
-      if (v.dataOnly) {
-        queries.push(['UPDATE social_docs SET data=?, rev=? WHERE id=?', data, rev, id])
-        continue
-      }
-      const row: Arg[] = [id, rev, data, v.expires ?? 0, v.owner ?? null, v.search ?? null]
-      if (size > 240_000) {
-        queries.push(['INSERT OR REPLACE INTO social_docs(id,rev,data,expires,owner,search) VALUES (?,?,?,?,?,?)', ...row])
-      } else {
-        if (bytes + size > 600_000) flush()
-        puts.push(row)
-        bytes += size + id.length + 100
-      }
+      const next = { expires: v.expires ?? 0, owner: v.owner ?? null, search: v.search ?? null }
+      const row: Arg[] = [id, rev, data, next.expires, next.owner, next.search]
+      const stored = this.stored.get(id)
+      const changed = v.dataOnly ? [] : indexed.filter(name => !stored || stored[name] !== next[name])
+      const kind = this.versions.get(id) ? ['rev', 'data', ...changed].join(',') : 'new'
+      // Large blocks travel alone so a group stays far below the bound parameter limit.
+      if ((groups.get(kind)?.bytes ?? 0) + size > 600_000) flush(kind)
+      const group = groups.get(kind) ?? { rows: [], bytes: 0 }
+      groups.set(kind, group)
+      group.rows.push(row)
+      group.bytes += size + id.length + 100
     }
-    flush()
+    for (const kind of [...groups.keys()]) flush(kind)
     if (removes.length) queries.push(['DELETE FROM social_docs WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(removes)])
     queries.push(...this.extra)
     if (this.removedSelections.length) {
@@ -192,7 +211,7 @@ export class Transaction {
       const available = Math.min(MAX_PAYLOAD_BYTES, Math.max(0, this.capacity))
       const limit = bulky.some(([id]) => id.startsWith('media:')) ? available * .8 :
         bulky.some(([id]) => id.startsWith('list:')) ? available * .9 : available
-      queries.push(['INSERT INTO social_capacity(ok) SELECT 0 WHERE (SELECT COALESCE(SUM(length(CAST(data AS BLOB))),0) FROM social_docs INDEXED BY social_payload WHERE ' + payload + ') > ?', Math.floor(limit)])
+      queries.push(['INSERT INTO social_capacity(ok) SELECT 0 WHERE (SELECT bytes FROM social_usage WHERE id=1) > ?', Math.floor(limit)])
     }
     try { await this.db.batch(queries) }
     catch (err) {
@@ -211,7 +230,11 @@ export async function quota(db: Storage, key: string, limit: number, amount: num
   requireThat(row && row.value <= limit, 'quota', 'Límite de uso alcanzado. Vuelve a intentarlo más tarde.', 429)
   return row.value
 }
+// Triggers maintain the total in the same transaction as each document. Recount it
+// once a day, in case a maintenance command bypassed them.
+export const RECOUNT = "UPDATE social_usage SET bytes=(SELECT COALESCE(SUM(octet_length(data)),0) FROM social_docs WHERE id >= 'evidence:' AND id < 'evidence;' OR id >= 'list:' AND id < 'list;' OR id >= 'media:' AND id < 'media;' OR id >= 'part:' AND id < 'part;') WHERE id=1"
 export async function cleanup(db: Storage, now: number) {
+  if (now % 86_400_000 < 900_000) await db.batch([[RECOUNT]])
   await db.batch([
     ['DELETE FROM social_docs WHERE id IN (SELECT id FROM social_docs WHERE expires > 0 AND expires <= ? LIMIT 500)', now],
     ['DELETE FROM social_limits WHERE id IN (SELECT id FROM social_limits WHERE expires <= ? LIMIT 500)', now],

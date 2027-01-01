@@ -173,9 +173,8 @@ function submit() {
       return
     }
     const reuse = linked.value?.compact && linked.value.fingerprint === await checksum(listSnapshot(list))
-    const p = await c.request<PublicationSummary>('playlist/publish', { id: linked.value?.id, version: linked.value?.version, source: list.id, name: list.name,
+    const p = await c.mutate<PublicationSummary>('playlist/publish', { id: linked.value?.id, version: linked.value?.version, source: list.id, name: list.name,
       rule: rule.value, songs: reuse ? tracks.value.map(t => t.videoId) : tracks.value }, randomId())
-    await c.refresh()
     s.notice = linked.value ? 'Permisos guardados.' : 'Playlist compartida. Ya puedes copiar el enlace.'
     linked.value = p
     permissions.value = false
@@ -184,16 +183,14 @@ function submit() {
 }
 function withdraw(p: PublicationSummary) {
   void c.run(async () => {
-    await c.request('playlist/withdraw', { id: p.id, version: p.version }, randomId())
-    await c.refresh()
+    await c.mutate('playlist/withdraw', { id: p.id, version: p.version }, randomId())
     emit('back')
     s.notice = 'Se retiró la publicación. La lista original sigue en tu biblioteca.'
   })
 }
 function subscribe(p: Publication) {
   void c.run(async () => {
-    await c.request('playlist/subscribe', { id: p.id, enabled: !p.following }, randomId())
-    await c.refresh()
+    await c.mutate('playlist/subscribe', { id: p.id, enabled: !p.following }, randomId())
     await refresh()
   })
 }

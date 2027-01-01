@@ -7,7 +7,7 @@ export class SocialError extends Error {
 }
 export type Login = { owner: string, device: string, session: string, mode: Protection }
 export type Credential = { email?: string, password?: string, idToken?: string }
-export type Configuration = { events?: number, local: boolean, firebase?: string, google: boolean, version: number }
+export type Configuration = { events?: number, inline?: number, local: boolean, firebase?: string, google: boolean, version: number }
 export function accountScope(origin: string, owner: string) {
   if (!/^[\da-f]{32}$/.test(owner)) throw new Error('Cuenta de Openfy no válida.')
   return serviceOrigin(origin) + '/' + owner
@@ -21,15 +21,46 @@ export function serviceOrigin(raw: string) {
   if (url.origin !== v || !local && url.protocol !== 'https:') throw new Error('El servicio social necesita una dirección HTTPS sin ruta.')
   return url.origin
 }
+const GOOGLE_CHECKS = [3000, 3000, 4000, 5000, 7000, 10_000]
+// Check at once when the person comes back from the provider, and seldom while they are away.
+function returning(ms: number, cancelled: () => boolean) {
+  return new Promise<void>(resolve => {
+    const started = Date.now()
+    const back = () => { if (document.visibilityState !== 'hidden' && Date.now() - started > 500) done() }
+    const timer = setTimeout(done, ms), stop = setInterval(() => { if (cancelled()) done() }, 500)
+    const shown = typeof window !== 'undefined'
+    function done() {
+      clearTimeout(timer)
+      clearInterval(stop)
+      if (shown) { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back) }
+      resolve()
+    }
+    if (shown) { window.addEventListener('focus', back); document.addEventListener('visibilitychange', back) }
+  })
+}
 export class Transport {
+  // False only for a service that predates the session inside the request body.
+  inline = true
   constructor(public origin: string, public auth?: Login) {}
-  async configuration() {
-    const cfg = await this.send<Configuration>('config')
+  async configuration() { return this.accept(await this.send<Configuration>('config')) }
+  accept(cfg: Configuration) {
     if (cfg.version !== 1 || typeof cfg.local !== 'boolean' ||
       cfg.local && !this.origin.startsWith('http://127.0.0.1:')) throw new Error('Servidor de Openfy incompatible.')
     return cfg
   }
   async send<T>(action: string, data: unknown = {}, op?: string): Promise<T> {
+    const actor = this.auth
+    try { return await this.exchange<T>(action, data, op) }
+    catch (err) {
+      // An earlier service rejects the envelope before reading a session or changing data.
+      if (!this.inline || !(err instanceof SocialError) || err.code !== 'invalid' || err.status !== 400) throw err
+      this.inline = false
+      const cfg = await this.exchange<Configuration>('config', {}).catch(() => undefined)
+      if (!cfg || cfg.inline === 1 || actor !== this.auth) { this.inline = true; throw err }
+      return action === 'config' ? cfg as T : this.exchange<T>(action, data, op)
+    }
+  }
+  private async exchange<T>(action: string, data: unknown, op?: string): Promise<T> {
     const origin = serviceOrigin(this.origin)
     if (!origin) throw new SocialError('setup', 'Conecta el servicio de Openfy para continuar.')
     const controller = new AbortController()
@@ -38,8 +69,10 @@ export class Transport {
     try {
       const res = await fetch(origin + '/v1/' + action, { method: 'POST', credentials: 'omit', cache: 'no-store',
         redirect: 'error', signal: controller.signal, referrerPolicy: 'no-referrer',
-        headers: { 'content-type': 'application/json', ...(actor && { authorization: 'Bearer ' + actor.session }),
-          ...(op && { 'X-Openfy-Operation': op }) }, body: JSON.stringify(data) })
+        // A plain-text body needs no CORS preflight. The session never travels in the URL.
+        ...(this.inline ? { headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ session: actor?.session, operation: op, data }) } :
+          { headers: { 'content-type': 'application/json', ...(actor && { authorization: 'Bearer ' + actor.session }),
+            ...(op && { 'X-Openfy-Operation': op }) }, body: JSON.stringify(data) }) })
       const result = await res.json()
       if (actor !== this.auth || origin !== this.origin) throw new SocialError('changed', 'La sesión cambió.')
       if (!res.ok) throw new SocialError(String(result?.error || 'remote'), String(result?.message || 'Vuelve a intentarlo.'), res.status)
@@ -65,8 +98,9 @@ export class Transport {
       void this.send('google/poll', { ...proof, cancel: true }).catch(() => {})
       throw e
     }
-    for (let i = 0; i < 115 && !cancelled(); i++) {
-      await new Promise(r => setTimeout(r, 2500))
+    const end = Date.now() + 287_500
+    for (let i = 0; Date.now() < end && !cancelled(); i++) {
+      await returning(GOOGLE_CHECKS[Math.min(i, GOOGLE_CHECKS.length - 1)]!, cancelled)
       if (cancelled()) break
       const response = await this.send<{ idToken?: string, failure?: string }>('google/poll', proof)
       if (cancelled()) return cancel()

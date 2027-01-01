@@ -38,10 +38,12 @@ async function readFrames(client: SocialController, key: string, owner: string, 
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
     (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true
   const cached = !!cache?.parts?.length && (!cache.still || reduce && !play)
-  // Only the owner's own current version is authorized by /me. All visitors
-  // must re-check access on every visit, even with a decrypted local copy.
+  // A decrypted local copy never grants access by itself. Each visit needs the same image
+  // in /me, in a profile just authorized by the service, or in a separate permission check.
   const me = client.state.me
-  if (cached && cache?.id === id && session?.owner === owner && me?.id === owner && me[kind]?.id === id) {
+  const own = session?.owner === owner && me?.id === owner && me[kind]?.id === id
+  if (cached && cache?.id === id && (own || await client.mayShow(owner, kind, id))) {
+    if (session !== client.transport.auth || origin !== client.transport.origin) return
     return reduce && !play ? { ...cache, still: true, parts: cache.parts.slice(0, 1) } : cache
   }
   try {

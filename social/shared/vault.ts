@@ -34,7 +34,8 @@ export async function seal(owner: string, revision: number, code: string, value:
   const secret = randomId() + randomId()
   const plain = new TextEncoder().encode(JSON.stringify({ secret, library: catalog(value) }))
   const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: context(owner, revision) }, await keyOf(code), plain)
-  return { v: 1, data: base64(new Uint8Array(encrypted)), iv: base64(iv), authorization: await checksum(secret) }
+  // Keep the field order of the service. Both sides hash this exact text.
+  return { v: 1, iv: base64(iv), data: base64(new Uint8Array(encrypted)), authorization: await checksum(secret) }
 }
 export async function unlock(owner: string, revision: number, code: string, value: Sealed) {
   try {

@@ -193,7 +193,7 @@ export async function openSession(ctx: Context) {
   if (a.devices.length >= 16) {
     const removed = a.devices.shift()!
     tx.remove('device:' + removed)
-    clearActivity(tx, a)
+    await clearActivity(tx, a)
   }
   a.devices.push(d.id)
   save(tx, a)
@@ -259,7 +259,7 @@ export async function deviceAction(ctx: Identified) {
     tx.remove('device:' + id)
   }
   const active = await tx.get<{device: string}>('activity:' + a.id)
-  if (active?.device === id) clearActivity(tx, a)
+  if (active?.device === id) await clearActivity(tx, a)
   save(tx, a)
   return { ok: true }
 }

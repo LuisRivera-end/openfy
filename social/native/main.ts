@@ -75,8 +75,8 @@ function receive(input: unknown) {
     }
     case 'visibility': {
       active = m.visible === true
+      const before = foreground, opened = active
       foreground = m.foreground !== false
-      client.state.foreground = foreground
       source.value = typeof m.source === 'string' ? m.source : ''
       visible.value = active
       document.documentElement.classList.toggle('light', m.light === true)
@@ -86,10 +86,12 @@ function receive(input: unknown) {
       }
       if (!started) {
         started = true
+        client.state.foreground = foreground
         if (typeof m.process === 'string' && /^[0-9a-f]{32}$/.test(m.process)) client.process = m.process
         void client.init()
       }
-      else if (foreground && active) void client.pulse(true)
+      // A theme change repeats this message. Only a new visit needs the service.
+      else if (foreground !== before || active && !opened) client.visibility(foreground)
       break
     }
     case 'playback': client.updatePlayback(m as unknown as Playback); break
@@ -98,7 +100,7 @@ function receive(input: unknown) {
     case 'near': if (active && foreground) client.state.near = String(m.value || ''); break
   }
 }
-window.addEventListener('pagehide', () => { client.state.foreground = false; host.near?.('') })
+window.addEventListener('pagehide', () => { client.visibility(false); host.near?.('') })
 shell.openfyReceiveSocial = receive
 shell.chrome?.webview?.addEventListener('message', event => receive(event.data))
 createApp({ setup: () => () => {

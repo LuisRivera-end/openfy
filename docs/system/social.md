@@ -77,7 +77,7 @@ Los efectos animan el fondo generado cuando falta el banner. Al poner una imagen
 
 La codificación comienza al confirmar. El dispositivo decodifica y limita los recursos antes de subirlos. Convierte la imagen o el vídeo en fotogramas JPEG, sin audio ni el archivo fuente y con límites de hasta 35 000 bytes para el avatar y 900 000 para el banner. Como máximo se generan 60 fotogramas a 10 fps durante seis segundos. El resultado puede tener menos detalle que el original. Se respeta la reducción de movimiento. No se ejecutan HTML, scripts ni estilos enviados por otra persona.
 
-El servicio reutiliza el primer fotograma como portada cuando coincide con la miniatura. Los documentos antiguos siguen admitiendo la miniatura por separado. El cliente intenta conservar los recursos por versión y visitante en una caché acotada. Antes de reutilizar un recurso consulta los permisos actuales. Sin autorización o sin conexión evita presentar contenido protegido de la caché. La primera visita puede necesitar descargar la animación. Los siguientes accesos pueden reutilizar fotogramas. Con poco presupuesto se reduce la descarga antes de interrumpir las funciones esenciales.
+El servicio reutiliza el primer fotograma como portada cuando coincide con la miniatura. Los documentos antiguos siguen admitiendo la miniatura por separado. El cliente intenta conservar los recursos por versión y visitante en una caché acotada. Antes de reutilizar un recurso necesita una autorización de la visita actual. Sin autorización o sin conexión evita presentar contenido protegido de la caché. La primera visita puede necesitar descargar la animación. Los siguientes accesos pueden reutilizar fotogramas. Con poco presupuesto se reduce la descarga antes de interrumpir las funciones esenciales.
 
 Los medios nuevos pasan por la cola de moderación. El operador designado puede revisar denuncias y recursos, aprobar, retirar o suspender según el tipo de caso. Se aplican límites, comprobaciones de formato, filtrado básico de texto y control de duplicados. Las señales automáticas ayudan a priorizar la revisión humana. No hay clasificación automática fiable de lo que representa una imagen. La evidencia temporal se limita a siete días y las denuncias ordinarias y los expedientes resueltos a 30 días. Comprobar el acceso de moderador con una segunda cuenta ordinaria antes de abrir registros.
 
@@ -85,21 +85,29 @@ Los medios nuevos pasan por la cola de moderación. El operador designado puede 
 
 `social/shared/` contiene las reglas de acceso, catálogo, sincronización y cifrado. `social/client/` ofrece una sola interfaz Vue, un controlador de cuenta, transporte y caché. Nuxt la monta en `/friends`. En las otras tres plataformas `social/native/` se empaqueta localmente y recibe mensajes acotados desde el reproductor nativo. Se reutiliza la misma lógica para actividad, permisos, exportación, enlaces y reducción de tráfico. El acceso a Bluetooth, cámara, navegador y Discord depende del anfitrión. Las diferencias están en [Paridad](../general/platform-parity.md).
 
-`social/service/worker.ts` adapta la API de `social/service/api.ts` a Workers y D1. El servicio de prueba utiliza el mismo enrutador y SQLite independiente de Node. La API de datos usa JSON por `POST /v1/<acción>`, sin cookies, sin caché HTTP y con autorización explícita por sesión. Las rutas públicas siguen comprobando la audiencia en el servidor. El acceso desde varios orígenes permite usar la PWA y vistas locales. CORS no autentica al visitante. El reproductor y su servidor Nitro no se exponen a Internet ni prestan su clave de vinculación.
+`social/service/worker.ts` adapta la API de `social/service/api.ts` a Workers y D1. El servicio de prueba utiliza el mismo enrutador y SQLite independiente de Node. La API de datos usa `POST /v1/<acción>`, sin cookies, sin caché HTTP y con autorización explícita por sesión. El cliente envía un cuerpo `text/plain` con `{session, operation, data}`. Así el navegador no hace una petición OPTIONS previa. La sesión viaja en el cuerpo cifrado por HTTPS, nunca en la dirección, y el servicio no registra cuerpos. El servicio sigue aceptando JSON con `Authorization` y `X-Openfy-Operation`, que usan las aplicaciones anteriores. Si un cliente nuevo encuentra un servicio anterior, vuelve a ese formato. Las rutas públicas siguen comprobando la audiencia en el servidor. El acceso desde varios orígenes permite usar la PWA y vistas locales. CORS no autentica al visitante. El reproductor y su servidor Nitro no se exponen a Internet ni prestan su clave de vinculación.
 
 ### Eventos y presencia
 
-`GET /v1/events` actualiza la conexión a WebSocket cuando `config.events` vale 1. El Worker remite la conexión a una instancia de `SocialLive` con SQLite y [WebSocket Hibernation](https://developers.cloudflare.com/durable-objects/best-practices/websockets/). La sesión viaja en el primer mensaje sobre WSS, nunca en la dirección. El invitado solo recibe la proyección pública. Los adjuntos de hibernación contienen los identificadores, las suscripciones y la secuencia, sin credenciales. Para intereses grandes se guarda el estado temporal en el objeto y se elimina al desconectar. D1 sigue siendo la autoridad de datos y permisos.
+`GET /v1/events` actualiza la conexión a WebSocket cuando `config.events` vale 1. El Worker remite la conexión a una instancia de `SocialLive` con SQLite y [WebSocket Hibernation](https://developers.cloudflare.com/durable-objects/best-practices/websockets/). La sesión viaja en el primer mensaje sobre WSS, nunca en la dirección. El invitado solo recibe la proyección pública. Los adjuntos de hibernación contienen los identificadores, las suscripciones y la secuencia, sin credenciales. Si el adjunto supera 15 000 caracteres, el estado temporal se guarda en el objeto y se elimina al desconectar. D1 sigue siendo la autoridad de datos y permisos.
 
-El controlador comparte el canal entre vistas. Con Web Locks y BroadcastChannel las pestañas de una instalación web eligen un líder por dispositivo. Sin esas API cada contexto administra su conexión. En segundo plano el cliente cierra el canal salvo si continúa la reproducción remota. El sistema móvil puede suspender la vista web incluso en ese caso. Las acciones de privacidad y actividad se confirman mediante HTTP. Después del commit, el Worker envía al objeto los identificadores afectados. El objeto verifica las sesiones interesadas, aplica la audiencia campo por campo y envía los cambios de presencia o invalida los recursos que deben volver a leerse. Una retirada borra la lista de la pantalla y cancela copias pendientes. Las ediciones cosméticas se aplican al propietario y los terceros las recuperan al reabrir o actualizar el perfil. El cliente compara hasta veinte perfiles en memoria mediante etiquetas por campo. Las respuestas nunca reutilizan permisos, actividad ni listas de la versión previa.
+El controlador comparte el canal entre vistas. Con Web Locks y BroadcastChannel las pestañas de una instalación web eligen un líder por dispositivo. Sin esas API cada contexto administra su conexión. En segundo plano el cliente cierra el canal salvo si continúa la reproducción remota. El sistema móvil puede suspender la vista web incluso en ese caso. La actividad se publica por el canal abierto y el objeto confirma cada mensaje. Si no hay canal, se envía por HTTP. Las acciones de privacidad se confirman mediante HTTP. Después del commit, el Worker envía al objeto los identificadores afectados. El objeto verifica las sesiones interesadas, aplica la audiencia campo por campo y envía los cambios de presencia o invalida los recursos que deben volver a leerse. Una retirada borra la lista de la pantalla y cancela copias pendientes. Las ediciones cosméticas se aplican al propietario y los terceros las recuperan al reabrir o actualizar el perfil. Cada suscripción indica además qué perfil y qué lista están abiertos. Los avisos de una playlist solo llegan a quien tiene abierta esa lista o el perfil de su autor. El resto la relee al abrirla. El cliente compara hasta veinte perfiles en memoria mediante etiquetas por campo. Las respuestas nunca reutilizan permisos, actividad ni listas de la versión previa.
 
 `hello` y `watch` recuperan el estado actual y las versiones, aunque se hayan perdido eventos. Los avisos se procesan por secuencia dentro de la conexión. Se descartan duplicados y se reinicia el canal ante huecos. Al perder la conexión se oculta el contenido compartido y se deshabilita Discord. La reconexión espera entre la mitad y la totalidad de un retraso exponencial de 1 a 60 s. Una comprobación de transporte cada 50 s usa la respuesta automática del objeto y admite 12 s de margen. No despierta el objeto ni consulta datos. No se sustituye el canal por sondeo HTTP. La recuperación puede incluir la primera página de amistades con `withFriends`. El resto se lee por páginas de 100. El reloj de la interfaz aplica las caducidades localmente.
 
 La entrega de eventos y el commit de D1 son operaciones distintas. Una interrupción entre ambos puede retrasar la invalidación hasta la siguiente validación o reconexión. No se promete borrado remoto de información previamente entregada. Si un cliente anterior consulta la API se mantienen los campos de compatibilidad de frecuencia. Se debe desplegar el servicio compatible antes de distribuir un cliente de eventos.
 
-El esquema inicial `social/service/schema.sql` crea `social_docs` (revisiones, propietario, búsqueda y expiración), `social_limits` (contadores), `social_guard` (control de concurrencia) y `social_capacity` (límite de carga). Es idempotente y se aplica **solo a la base social**. Se mantiene el esquema de la biblioteca local. El lote D1 verifica las revisiones consultadas antes de confirmar las escrituras relacionadas. Las operaciones mutables que admiten reintento usan `X-Openfy-Operation`, acotado al dispositivo y con caducidad. No se memorizan respuestas de permisos ni credenciales como resultados de reintentos. El cron limpia elementos temporales cada 15 minutos. El permiso se comprueba aunque no haya pasado el cron.
+El esquema `social/service/schema.sql` crea `social_docs` (revisiones, propietario, búsqueda y expiración), `social_limits` (contadores), `social_guard` (control de concurrencia), `social_usage` (bytes de documentos grandes) y `social_capacity` (límite de carga). Tres disparadores actualizan `social_usage` en la misma transacción, por lo que comprobar la capacidad lee una fila. La limpieza recalcula el total una vez al día. Es idempotente y se aplica **solo a la base social**. Se mantiene el esquema de la biblioteca local. El lote D1 verifica las revisiones consultadas antes de confirmar las escrituras relacionadas. Las operaciones mutables que admiten reintento llevan un identificador acotado al dispositivo. La cuenta conserva los ocho últimos durante un día como máximo. No se memorizan respuestas de permisos ni credenciales como resultados de reintentos. El cron limpia elementos temporales cada 15 minutos. El permiso se comprueba aunque no haya pasado el cron.
 
-La biblioteca usa `library/read`, `library/prepare` y `library/commit`. Se preparan hasta 24 partes de 350 000 caracteres, con un borrador por dispositivo y vencimiento de diez minutos. Se comprueban tamaño, versión y revisión antes de activar el nuevo conjunto. El rechazo por espacio deja la versión anterior disponible. Los límites de documentos, solicitudes y cuenta pueden agotar la capacidad antes de alcanzar el máximo teórico de partes.
+La biblioteca usa `library/read` y `library/save`. Una copia tiene hasta 24 partes de 350 000 caracteres y se guarda completa en una transacción después de comprobar tamaño, versión y revisión. Repetir el mismo envío tras perder la respuesta no crea otra revisión. `library/prepare` y `library/commit` se mantienen para las aplicaciones anteriores. El rechazo por espacio deja la versión anterior disponible. Los límites de documentos, solicitudes y cuenta pueden agotar la capacidad antes de alcanzar el máximo teórico de partes.
+
+### Escrituras, copias y reutilización
+
+- **Escrituras.** Un cambio en un documento existente actualiza solo las columnas modificadas. Un cambio de canción escribe dos filas, o tres si varía su caducidad. La fecha de limpieza se redondea hacia arriba a la hora, así que el registro puede permanecer hasta una hora más en D1. La lectura sigue aplicando el vencimiento exacto y oculta la última canción a las 24 horas.
+- **Copia de la biblioteca.** Los cambios se agrupan durante 90 segundos sin actividad, con un máximo de cinco minutos. Al ocultar la aplicación se intenta guardar lo pendiente. Si el sistema cierra la aplicación antes, los cambios siguen en el dispositivo y se suben al volver. `BACKUP` en `social/shared/policy.ts` fija estos plazos. Al abrir, el cliente compara la revisión y la huella de la última copia confirmada y solo descarga la biblioteca si no coinciden. Una cuenta nueva con protección avanzada no sube nada hasta guardar su código de recuperación.
+- **Fotos y banners.** Una imagen de la caché se muestra sin otra petición cuando una respuesta de la visita actual ya autorizó esa misma versión. El permiso se descarta al ocultar la aplicación, perder la conexión o cambiar de cuenta. Sin esa autorización se consulta al servicio. Si el operador pausa los medios, los clientes conectados lo aplican con la siguiente respuesta.
+- **Vuelta a la aplicación.** Un mensaje del canal confirma la cuenta, las amistades y las versiones abiertas. Solo se pide lo que haya cambiado. `start` reúne la configuración, el perfil propio y la primera página de amistades. Las acciones que modifican la cuenta devuelven el perfil propio actualizado.
+- **Acceso con Google.** La espera entre comprobaciones crece de 3 a 10 segundos y se comprueba de inmediato al volver a la aplicación.
 
 ### Playlists por versión y catálogo compartido
 
@@ -112,7 +120,7 @@ La vista comprueba la versión y el acceso al abrir, volver al primer plano, rep
 El catálogo común solo reúne datos de canciones publicadas. Cada referencia corta enviada por un editor debe existir en la versión anterior de **su propia lista**. Las altas exigen metadatos completos validados con `portableSong`. No existe una ruta de consulta por identificador de vídeo. Si dos cuentas aportan metadatos distintos para el mismo `videoId`, la variante distinta se conserva dentro de su lista. La biblioteca privada, incluidas las copias con protección avanzada, sigue separada del catálogo social.
 
 - `list:` conserva el orden, las revisiones y la audiencia. Los documentos antiguos con `songs` se leen sin cambios y se convierten al confirmar una edición. No se necesitan cambios de esquema ni un proceso que reescriba las listas existentes.
-- `part:catalog:` guarda bloques de hasta 80 canciones con su número de referencias. Una huella de contenido agiliza las coincidencias, siempre con comparación de los campos completos. `part:directory:` asocia cada vídeo a su bloque. Los grupos se dividen al superar 128 claves. Ambos prefijos entran en el índice de capacidad de D1 y están separados de las partes de una biblioteca personal.
+- `part:catalog:` guarda bloques de hasta 80 canciones con su número de referencias. Una huella de contenido agiliza las coincidencias, siempre con comparación de los campos completos. `part:directory:` asocia cada vídeo a su bloque. Los grupos se dividen al superar 128 claves. Ambos prefijos entran en el contador de capacidad de D1 y están separados de las partes de una biblioteca personal.
 - Las referencias se liberan al retirar una lista, moderarla o eliminar la cuenta. La última referencia elimina los metadatos y la entrada del directorio. Los nodos de enrutamiento vacíos no contienen canciones. El lote conserva la publicación anterior ante conflictos o falta de espacio. Una edición de lista puede repetirse hasta cuatro veces si otro autor crea el bloque entre la lectura inicial y la del directorio, o si se rechaza un lote por un cambio simultáneo. Cada intento conserva el identificador de operación y vuelve a comprobar la sesión y la versión de la lista. Un conflicto de versión del editor se devuelve al cliente.
 
 ### Identidad
@@ -200,6 +208,8 @@ El ensayo de cuatro horas comprueba los cambios de frecuencia con el presupuesto
 
 ### Comparación con WebSocket y 100 cuentas
 
+Este apartado compara el sondeo con la primera versión por eventos, `e1a84c11`. Las cifras del código actual están en [Ahorro posterior](#ahorro-posterior-sobre-la-versión-por-eventos).
+
 El 31 de diciembre de 2026 se ejecutaron los dos protocolos en Miniflare y D1 locales. Cada persona tiene diez amistades, cambia de canción cada tres minutos y visita diez perfiles, banners y playlists por hora. Se usa una sola instancia de `SocialLive`. La variante con eventos abre 100 conexiones y reconecta 20 de ellas después de 15 minutos simulados. Las visitas breves cambian la suscripción en ese canal. La prueba mantiene las diez amistades suscritas durante las visitas para medir la distribución simultánea. Incluye los accesos de cada reconexión y los cambios de biblioteca, además de las altas y las cargas iniciales. Los HTTP medidos excluyen OPTIONS. Las lecturas y escrituras incluyen el trabajo adicional del objeto sobre D1.
 
 | Métrica | Una hora | Dos horas | Cuatro horas |
@@ -225,6 +235,29 @@ Los mensajes de aplicación y los tiempos se midieron en el ensayo acelerado. La
 Según [los precios de Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/), Free admite SQLite, 100 000 solicitudes diarias y 13 000 GB·s diarios. Un solo objeto con 128 MiB activo durante cuatro horas completas representa 1 800 GB·s. Si permaneciera activo las 24 horas serían 10 800 GB·s. Son escenarios conservadores para una instancia. La suma de tiempos locales puede solaparse y omite los intervalos hasta hibernar. Solo las métricas del proveedor permiten conocer la duración facturable. No se creó un producto de pago para medirla.
 
 En diez minutos con una playlist abierta, cinco reproducciones y una copia, los POST de lectura pasaron de 35 a 7, los bytes JSON de 28 346 a 18 378 y las filas D1 de esas rutas de 222 a 54, con cero escrituras en ambas revisiones. El canal de eventos se mide por separado en la tabla. Los perfiles cosméticos no disparan mensajes a los visitantes. Las fotos y banners conservan su identificador de caché hasta que cambian.
+
+### Ahorro posterior sobre la versión por eventos
+
+El 31 de diciembre de 2026 se repitió el mismo ensayo local con 100 cuentas sobre la versión por eventos `e1a84c11` y el código actual. Incluye las altas y la carga inicial. Las cifras de OPTIONS, comprobaciones de transporte y cuota del objeto son estimaciones. Estos cambios todavía no están desplegados en el piloto.
+
+| Métrica | Una hora | Dos horas | Cuatro horas |
+|---|---:|---:|---:|
+| HTTP medido | 7 542 → 4 642 | 12 542 → 6 642 | 22 542 → 10 642 |
+| HTTP con OPTIONS estimados a 10 min | 10 965 → 4 642 | 17 965 → 6 642 | 31 965 → 10 642 |
+| Filas leídas | 272 785 → 141 588 | 421 835 → 236 522 | 718 020 → 426 572 |
+| Filas escritas | 30 338 → 12 738 | 40 338 → 16 838 | 60 339 → 25 038 |
+| Solicitudes al objeto estimadas para cuota | 4 304 → 2 407 | 6 764 → 2 967 | 11 684 → 4 087 |
+| Mensajes entrantes de aplicación | 2 240 → 4 240 | 4 240 → 8 240 | 8 240 → 16 240 |
+
+La actividad pasa de HTTP al canal, por lo que aumentan los mensajes entrantes. Cada veinte cuentan como una solicitud del objeto. También crece el tiempo de sus manejadores. En cuatro horas se midieron 8,9 GB·s antes y 17,6 GB·s ahora en el equipo local, con otras pruebas en marcha. Es una suma de tiempos locales, no la duración facturable. Hay que contrastarla con las métricas de Cloudflare después de desplegar.
+
+`--extended` añade vueltas a la aplicación, cambios de biblioteca repartidos, fotos de perfil y cambios de relación. En una hora se pasó de 17 743 a 6 543 peticiones HTTP, de 705 815 a 200 784 lecturas, de 49 338 a 16 238 escrituras y de 5 339 a 3 052 solicitudes estimadas al objeto.
+
+Con `--previous-client` las aplicaciones anteriores mantienen sus 7 542 peticiones en una hora sobre el servicio actual. Las lecturas bajan a 153 251 y las escrituras a 15 438. Ese ahorro llega al desplegar el servicio. El resto necesita el cliente nuevo.
+
+En `bench-social.mjs --test` el recorrido pasó de 19 a 10 POST y de 130 465 a 117 726 bytes. Con `--playlists`, la primera publicación escribe 14 filas, el cambio de permiso 4, la edición con una canción nueva 8 y la retirada 12.
+
+Una prueba con peticiones entre orígenes en Chromium y WebKit confirmó que el formato `text/plain` no genera OPTIONS y que el anterior sí.
 
 ## Desarrollo y verificación
 
@@ -289,6 +322,9 @@ node scripts/test-social-d1.mjs $miniflare --firebase-google --events --playlist
 foreach ($hours in 1,2,4) {
   node scripts/test-social-d1.mjs $miniflare --firebase-google --events --day --media "--hours=$hours"
 }
+node scripts/test-social-d1.mjs $miniflare --firebase-google --events --previous-client
+node scripts/test-social-d1.mjs $miniflare --firebase-google --events --day --media --hours=1 --previous-client
+node scripts/test-social-d1.mjs $miniflare --firebase-google --events --day --media --hours=1 --extended
 node scripts/test-social-d1.mjs $miniflare --day --media
 node scripts/test-social-d1.mjs $miniflare --day --media --hours=2
 node scripts/test-social-d1.mjs $miniflare --day --media --hours=4
@@ -298,11 +334,15 @@ node $wrangler d1 execute openfy-social --local --config social/wrangler.example
 node $wrangler deploy --dry-run --config social/wrangler.example.toml --outdir output/social/worker
 ```
 
+`--previous-client` usa el formato y las acciones de las aplicaciones anteriores contra el servicio actual. `--extended` requiere `--events --media`.
+
 El escenario estándar combina las consultas de estado, actividad y Amigos que coinciden en el mismo ciclo. `--independent` separa la llamada de cada cambio de canción del ciclo de actualización. `--separate` reproduce la pauta anterior con Amigos y estado por separado para comparar el consumo. Las dos opciones se excluyen entre sí.
 
 La opción `--browser` requiere la web compilada y los navegadores Chromium y WebKit de Playwright. Usa el Worker y D1 locales con peticiones de identidad simuladas. Comprueba la creación de la cuenta, el rechazo antes de verificar, el reenvío de verificación, la solicitud de recuperación, la cancelación y el vínculo con Google, el cierre de las ventanas y el acceso al mismo perfil con ambos métodos. No usa una cuenta real ni envía correos. Añadir `--firebase-google` para verificar el camino gestionado por Firebase. Sin esa opción se comprueba el cliente OAuth web configurado directamente.
 
 En ambos modos, la prueba de D1 verifica que el primer acceso con Google no crea un perfil por sí solo. Tras crear un perfil de prueba, el operador puede consultar la cola de moderación. Otro usuario recibe 404 y un invitado recibe 401. Se comprueba que ninguno de los dos ve el correo, el UID de Firebase ni el permiso de moderación en el perfil público.
+
+El 31 de diciembre de 2026, con el panel que reduce peticiones, el diagnóstico `--social-check` de Windows completó el registro, el perfil, el menú de imágenes y la reapertura contra el servicio local. `SocialDeviceTest` pasó en los emuladores de Android 10 y API 37 con `socialPort=4188`. En iOS solo se generó el paquete. Sus pruebas necesitan GitHub Actions.
 
 ## Activación del servicio público
 
@@ -314,6 +354,20 @@ La dirección del piloto es pública. El repositorio no incluye los identificado
 4. Revisar `node $wrangler deploy --dry-run --config social/wrangler.toml`. Una vez autorizado el despliegue, publicar con `node $wrangler deploy --config social/wrangler.toml`. Ejecutar `node scripts/configure-social.mjs --verify` con los mismos tres identificadores públicos. El comando comprueba el archivo local, CORS, el protocolo de producción y la página de enlaces. Consulta solo `OPTIONS /v1/config`, `POST /v1/config` con JSON `{}` y `GET /open` sin credenciales ni redirecciones. No confirma el plan del proveedor, los permisos de D1 ni la entrega de correos. El Worker rechaza orígenes distintos del configurado. Comprobar el cron de limpieza y los límites del plan.
 5. Pasar el mismo origen HTTPS a `NUXT_PUBLIC_SOCIAL_ORIGIN` al iniciar Nitro y a `OPENFY_SOCIAL_ORIGIN` al empaquetar las vistas nativas. En la compilación de distribución de iOS se usa la variable del repositorio `OPENFY_SOCIAL_ORIGIN`. El cliente no necesita la clave secreta de Google ni credenciales administrativas.
 6. Probar dos cuentas y un visitante. Revisar correo y Google, vinculación y revocación, recuperación tras reinstalar, bloqueo, ocultación de archivos locales, modo privado entre equipos, permisos de playlists, eliminación y cola de moderación. Comprobar los presupuestos con tráfico de prueba autorizado antes de abrir el registro general. Verificar que la reproducción sin red sigue disponible.
+
+### Actualizar una instancia con el índice de capacidad anterior
+
+La revisión que introduce `social_usage` necesita este orden. Cada paso requiere autorización del operador.
+
+1. Aplicar `schema.sql` a la base existente. Crea el contador y sus disparadores sin modificar los documentos. El Worker anterior sigue funcionando.
+2. Desplegar el Worker y comprobar que `config` devuelve `inline: 1` y `events: 1`.
+3. Recalcular `social_usage` con la sentencia `RECOUNT` de `social/service/storage.ts`, mediante `d1 execute --command`. El Worker anterior guarda con `INSERT OR REPLACE` y SQLite no activa el disparador de borrado de la fila sustituida. Por eso el contador puede crecer de más entre los dos primeros pasos. Si se omite, lo corrige la limpieza diaria.
+4. Retirar el índice antiguo con `DROP INDEX IF EXISTS social_payload`. Antes de este paso las escrituras de documentos grandes mantienen también ese índice.
+5. Publicar los clientes nuevos.
+
+El Worker nuevo falla al guardar si falta `social_usage`, por lo que el primer paso no se puede omitir. Para volver al Worker anterior después del cuarto paso, crear antes el índice `social_payload` con la definición de la revisión `e1a84c11`. Después de desplegar otra vez el Worker nuevo, repetir el recuento.
+
+El 31 de diciembre de 2026 se ensayó este orden con los dos paquetes generados por `wrangler deploy --dry-run` sobre una misma base D1 local. Se conservaron la sesión, la biblioteca y la playlist. Sin migrar, el Worker nuevo rechazó el guardado y mantuvo la copia anterior. Tras retirar el índice, el Worker anterior no pudo guardar hasta recrearlo.
 
 ### Canal del piloto verificado el 31 de diciembre de 2026
 

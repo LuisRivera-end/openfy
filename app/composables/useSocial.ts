@@ -52,10 +52,7 @@ export function useSocial() {
       if (e instanceof CustomEvent && typeof e.detail === 'string') social.value?.libraryChanged(e.detail)
     }
     function foreground() {
-      const client = social.value
-      if (!client) return
-      client.state.foreground = !document.hidden
-      if (!document.hidden) void client.pulse(true)
+      social.value?.visibility(!document.hidden)
     }
     watch(() => startup.coreReady && !library.loading, ready => {
       if (ready && enabled()) void ensure().then(playback)

@@ -100,3 +100,48 @@ test('the hibernating object acknowledges an incoming close even in CLOSING stat
   expect(close).toHaveBeenCalledTimes(1)
   expect(disconnect).toHaveBeenCalledTimes(3)
 })
+
+test('activity uses the open channel, gets its own reply and fails cleanly when the channel drops', async () => {
+  const sockets: Socket[] = []
+  class Socket {
+    readyState = 1
+    send = vi.fn()
+    close = vi.fn()
+    onopen?: () => void
+    onmessage?: (ev: {data: string}) => void
+    onclose?: (ev: {code: number}) => void
+    constructor() { sockets.push(this) }
+  }
+  vi.stubGlobal('WebSocket', Socket)
+  const receive = vi.fn()
+  const events = new Events(receive, vi.fn(), vi.fn())
+  try {
+    const login = { session: 'test-session', owner: 'reader', device: 'phone', mode: 'automatic' as const }
+    events.sync('https://example.org', login, { people: { friend: 4 }, lists: {}, open: ['friend'] }, false)
+    const ws = sockets[0]!
+    expect(events.activity({})).toBeUndefined()
+    const message = (data: object) => ws.onmessage!({ data: JSON.stringify(data) })
+    message({ type: 'ready', seq: 1 })
+    const last = () => JSON.parse(ws.send.mock.lastCall![0])
+    expect(last()).toMatchObject({ type: 'watch', open: ['friend'], people: { friend: 4 } })
+    message({ type: 'snapshot', seq: 2, watch: last().watch, patches: { friend: {} } })
+    expect(receive.mock.lastCall![0]).toMatchObject({ type: 'snapshot', versions: { friend: 4 } })
+    const first = events.activity({ sequence: 1 })!
+    expect(last()).toMatchObject({ type: 'activity', body: { sequence: 1 } })
+    expect(JSON.stringify(last())).not.toContain('test-session')
+    message({ type: 'reply', seq: 3, id: last().id, data: { sequence: 1 } })
+    expect(await first).toEqual({ sequence: 1 })
+    const second = events.activity({ sequence: 2 })!
+    message({ type: 'reply', seq: 4, id: last().id, error: 'conflict', message: 'Cambió.', status: 409 })
+    await expect(second).rejects.toMatchObject({ code: 'conflict', status: 409 })
+    // Replies are not account events.
+    expect(receive).toHaveBeenCalledTimes(2)
+    const third = events.activity({ sequence: 3 })!
+    ws.onclose!({ code: 1006 })
+    await expect(third).rejects.toMatchObject({ code: 'offline' })
+    expect(events.activity({})).toBeUndefined()
+  } finally {
+    events.stop()
+    vi.unstubAllGlobals()
+  }
+})

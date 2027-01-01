@@ -22,7 +22,7 @@ export async function verifyBrowserIdentity({ service, origin, provider, mobile 
           actions.push(action)
         }
         const result = await service.dispatchFetch(url.href, { method: request.method(),
-          headers: { 'content-type': 'application/json', 'cf-connecting-ip': mobile ? '192.0.2.249' : '192.0.2.248',
+          headers: { 'content-type': headers['content-type'] || 'application/json', 'cf-connecting-ip': mobile ? '192.0.2.249' : '192.0.2.248',
             ...(headers.authorization && { authorization: headers.authorization }),
             ...(headers['x-openfy-operation'] && { 'x-openfy-operation': headers['x-openfy-operation'] }) },
           ...(body && { body }) })
@@ -99,7 +99,7 @@ export async function verifyBrowserIdentity({ service, origin, provider, mobile 
       await submit('Entrar en Openfy')
       await expect(page.getByRole('alert')).toContainText('Confirma tu correo')
       await expect(button(page, 'Mi perfil')).toHaveCount(0)
-      assert.ok(!actions.includes('library/prepare'))
+      assert.ok(!actions.some(action => action.startsWith('library/')))
       await click('Reenviar verificación')
       await submit('Enviar correo')
       await expect(button(page, 'Entrar en Openfy')).toBeVisible()
@@ -141,7 +141,7 @@ export async function verifyBrowserIdentity({ service, origin, provider, mobile 
       assert.equal(authorizations.length, 3)
       assert.equal(popups.length, 3)
       await expect.poll(() => popups.filter(p => !p.isClosed()).length).toBe(0)
-      assert.ok(actions.includes('link') && actions.includes('google/poll') && actions.includes('library/prepare'))
+      assert.ok(actions.includes('link') && actions.includes('google/poll') && actions.includes('library/save'))
       console.log((mobile ? 'WebKit móvil' : 'Chromium') + ' + D1 local. Se comprobaron el registro, el correo obligatorio, el reenvío, la recuperación, la vinculación y el acceso con Google simulado.')
     } finally {
       if (failure.length) throw failure[0]

@@ -50,7 +50,7 @@ async function participant(openLibrary, api, name, list, titles, bio, color, eff
   }, session)
   // Only a simulated last listen is shared. No audio or external catalog request is needed.
   const activity = await post(api + '/v1/activity', { epoch: me.epoch, event: randomUUID().replaceAll('-', ''),
-    playing: true, manual: true, sequence: 1, boot: login.request().postDataJSON().boot, song: songs[0] }, session)
+    playing: true, manual: true, sequence: 1, boot: login.request().postDataJSON().data.boot, song: songs[0] }, session)
   expect(activity.ignored).toBeUndefined()
   const enterAgain = async device => {
     await device.goto('/friends')
@@ -97,7 +97,7 @@ async function verifyEditing(author, reader, api) {
   ])
   await expect(page.getByRole('heading', { name: updated, exact: true })).toBeVisible()
   expect(publication.ok()).toBe(true)
-  const automatic = publication.request().postDataJSON()
+  const automatic = publication.request().postDataJSON().data
   expect(automatic.automatic).toBe(true)
   expect(automatic.songs.every(id => typeof id === 'string' && /^[\w-]{11}$/.test(id))).toBe(true)
   await reader.page.bringToFront()

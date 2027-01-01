@@ -3,7 +3,7 @@ import sharp from 'sharp'
 import { serveSocial } from '../../social/service/api'
 import { openLocal, localIdentity } from '../../social/service/local'
 import { digest, token, type Settings } from '../../social/service/model'
-import { quota, Transaction } from '../../social/service/storage'
+import { RECOUNT, quota, Transaction } from '../../social/service/storage'
 import { catalog, mergeCatalog, playlistTracks, reconcile } from '../../social/shared/catalog'
 import { ACTIVITY_BUDGET, audiences, emptyGraph, ENCOUNTER_MS, liveProfile, mediaMode, permits, SIX_HOURS, DAY, PRESENCE_MS } from '../../social/shared/policy'
 import { recoveryCode, seal, unlock } from '../../social/shared/vault'
@@ -594,11 +594,11 @@ test('activity pacing slows and pauses at the daily budget without preventing a 
   const send = (sequence: number) => call('activity', a, { epoch: 1, sequence, playing: true, boot, event: token(), song: songs[0] })
   const seed = (n: number) => store.db.prepare('INSERT OR REPLACE INTO social_limits(id,value,expires) VALUES(?,?,?)')
     .run('activity:' + day, n, (day + 2) * DAY)
-  seed(ACTIVITY_BUDGET * .7 - 5)
+  seed(ACTIVITY_BUDGET * .7 - 4)
   expect(await send(1)).toMatchObject({ heartbeatMs: 105_000, friendsMs: 60_000 })
-  seed(ACTIVITY_BUDGET * .9 - 5)
+  seed(ACTIVITY_BUDGET * .9 - 2)
   expect(await send(2)).toMatchObject({ heartbeatMs: 0, friendsMs: 120_000 })
-  seed(ACTIVITY_BUDGET - 4)
+  seed(ACTIVITY_BUDGET - 1)
   expect(await send(3)).toMatchObject({ ignored: true, pausedUntil: (day + 1) * DAY })
   expect((await call('private', a, { epoch: 1, enabled: true })).mayShowDiscord).toBe(false)
   await call('private', a, { epoch: 2, enabled: false })
@@ -719,4 +719,134 @@ test('profile deltas reuse only cosmetic fields still visible to the same reader
   expect(fresh.lists).toBeUndefined()
   await change(a, b, 'block')
   await call('profile', b, query, 404)
+})
+
+const usage = () => store.db.prepare(`SELECT bytes, (SELECT COALESCE(SUM(octet_length(data)),0) FROM social_docs
+  WHERE substr(id,1,instr(id,':')) IN ('media:','evidence:','list:','part:')) AS total FROM social_usage`).get()!
+const row = (id: string) => store.db.prepare('SELECT * FROM social_docs WHERE id=?').get(id)
+const activityKey = (v: Visitor) => 'activity:' + v.owner
+
+test('updates keep or move index columns exactly as requested and the storage total follows every change', async () => {
+  const tx = () => new Transaction(store.storage, 1)
+  const a = tx()
+  a.put('list:a', { text: 'ñ' }, { owner: 'x', expires: 5 })
+  a.put('list:b', { text: 'b' }, { owner: 'x' })
+  await a.commit()
+  expect(usage().bytes).toBe(usage().total)
+  const b = tx()
+  await b.load(['list:a', 'list:b'])
+  b.put('list:a', { text: 'más largo' }, { owner: 'x', expires: 5 })
+  b.put('list:b', { text: 'c' }, { owner: 'y', expires: 9, search: 'c' })
+  await b.commit()
+  expect(row('list:a')).toMatchObject({ owner: 'x', expires: 5, search: null, data: '{"text":"más largo"}' })
+  expect(row('list:b')).toMatchObject({ owner: 'y', expires: 9, search: 'c' })
+  const c = tx()
+  await c.load(['list:a'])
+  c.put('list:a', { text: 'sin dueño' })
+  await c.commit()
+  expect(row('list:a')).toMatchObject({ owner: null, expires: 0 })
+  // Reading a value for a response does not make this write depend on it.
+  const d = tx()
+  await d.load(['list:b'])
+  expect(await d.peek('list:a')).toEqual({ text: 'sin dueño' })
+  const e = tx()
+  await e.load(['list:a'])
+  e.put('list:a', { text: 'otra' })
+  await e.commit()
+  d.remove('list:b')
+  await d.commit()
+  expect(usage().bytes).toBe(usage().total)
+  store.db.exec('UPDATE social_usage SET bytes=1')
+  await store.storage.batch([[RECOUNT]])
+  expect(usage().bytes).toBe(usage().total)
+  expect(usage().bytes).toBeGreaterThan(1)
+})
+test('a song updates only its own row and a delayed message cannot restore a hidden selection', async () => {
+  const a = await login('alice')
+  await update(a, { privacy })
+  const send = (sequence: number, more = {}) => call('activity', a,
+    { sequence, manual: true, playing: true, song: songs[0], boot, epoch: 1, event: token(), ...more })
+  await send(1)
+  const device = row('device:' + a.device)
+  const expires = row(activityKey(a))!.expires as number
+  expect(expires % 3_600_000).toBe(0)
+  expect(expires).toBeGreaterThanOrEqual(options.now! + DAY)
+  expect(expires).toBeLessThan(options.now! + DAY + 3_600_000)
+  expect(await send(7)).toMatchObject({ sequence: 7 })
+  expect(row('device:' + a.device)).toEqual(device)
+  expect((await call('status', a)).sequence).toBe(7)
+  expect((await send(7)).ignored).toBe(true)
+  // Turning the device off removes the song but remembers the order.
+  await call('device/activity', a, { id: a.device, enabled: false })
+  expect(JSON.parse(row(activityKey(a))!.data as string)).not.toHaveProperty('last')
+  await call('device/activity', a, { id: a.device, enabled: true })
+  expect((await send(6)).ignored).toBe(true)
+  expect((await call('profile', undefined, { id: a.owner })).now).toBeUndefined()
+  // A new launch starts its own order.
+  const next = token()
+  await call('start', a, { boot: next, previous: boot })
+  expect((await call('status', a)).sequence).toBe(0)
+  expect(await send(1, { boot: next })).not.toHaveProperty('ignored')
+})
+test('the plain-text envelope carries the session and one launch or change returns everything it updated', async () => {
+  const a = await login('alice'), b = await login('bob')
+  const post = async (action: string, body: unknown, headers = {}) => {
+    const response = await serveSocial(new Request(origin + '/v1/' + action, { method: 'POST', body: JSON.stringify(body),
+      headers: { 'content-type': 'text/plain', ...headers } }), store.storage, options)
+    return { status: response.status, data: await response.json() }
+  }
+  expect((await post('me', { session: a.session })).data.id).toBe(a.owner)
+  expect((await post('me', {}, { authorization: 'Bearer ' + a.session })).status).toBe(401)
+  expect((await post('me', { session: 5 })).status).toBe(400)
+  await change(b, a, 'follow')
+  const operation = token()
+  const follow = { session: a.session, operation, data: { id: b.owner, change: 'follow', withMe: true } }
+  const first = await post('relationship', follow)
+  expect(first.data.me).toEqual(await call('me', a))
+  expect(first.data.me.following).toEqual([b.owner])
+  expect(first.data.person).toMatchObject({ id: b.owner, rel: { follower: true } })
+  expect((await post('relationship', follow)).data.me.version).toBe(first.data.me.version)
+  expect((await post('relationship', { ...follow, data: { ...follow.data, change: 'unfollow' } })).data.error).toBe('reused')
+  expect(store.db.prepare("SELECT count(*) AS n FROM social_docs WHERE id GLOB 'op:*'").get()!.n).toBe(0)
+  const launch = (await post('start', { session: a.session, data: { boot, full: true, withFriends: true } })).data
+  expect(launch).toMatchObject({ config: { inline: 1, version: 1 }, me: { id: a.owner }, friends: [{ id: b.owner }] })
+  expect(await call('status', a, { version: launch.version })).not.toHaveProperty('me')
+  expect((await call('status', a, { version: launch.version - 1 })).me).toEqual(launch.me)
+  // A paused image service cannot leave a reference that a client would show from its cache.
+  options.disable = ['media']
+  expect(await call('profile', b, { id: a.owner })).not.toHaveProperty('avatar')
+})
+test('one atomic save replaces the copy only with a matching fingerprint, a current base and the right key', async () => {
+  const a = await login('alice'), b = await login('alice', 'public', false)
+  const save = async (who: Visitor, rev: number, copy: object, status = 200, more = {}) =>
+    call('library/save', who, { rev, copy, proof: await digest(JSON.stringify(copy)), ...more }, status)
+  const automatic = { mode: 'automatic', data: sample }
+  await call('library/save', a, { rev: 0, copy: automatic, proof: token() }, 409)
+  expect((await call('library/read', a)).rev).toBe(0)
+  const one = await save(a, 0, automatic)
+  expect(one).toEqual({ rev: 1, mode: 'automatic', version: (await call('me', a)).version })
+  expect(await save(a, 0, automatic)).toEqual(one)
+  await save(b, 0, automatic, 409)
+  const parts = () => store.db.prepare("SELECT id FROM social_docs WHERE id GLOB 'part:*'").all()
+  const before = parts()
+  options.storageBytes = 1
+  const renamed = { mode: 'automatic', data: { ...sample, playlists: sample.playlists.map(p => ({ ...p, name: 'Una lista con un nombre más largo' })) } }
+  await save(b, 1, renamed, 429)
+  expect((await call('library/read', b)).copy.data).toEqual(sample)
+  delete options.storageBytes
+  await save(b, 1, renamed)
+  expect(parts()).toEqual(before)
+  expect((await call('library/read', a)).copy).toEqual(renamed)
+  const code = recoveryCode()
+  const sealed = { mode: 'advanced', data: await seal(a.owner, 3, code, sample) }
+  await save(a, 2, sealed, 409)
+  await save(a, 2, sealed, 200, { change: true })
+  const again = { mode: 'advanced', data: await seal(a.owner, 4, code, sample) }
+  await save(a, 3, again, 403)
+  // Each encrypted revision carries its own key for the next change.
+  for (let rev = 3; rev < 13; rev++) {
+    const { secret } = await unlock(a.owner, rev, code, (await call('library/read', b)).copy.data)
+    await save(a, rev, { mode: 'advanced', data: await seal(a.owner, rev + 1, code, sample) }, rev < 12 ? 200 : 429, { unlock: secret })
+  }
+  expect((await call('library/read', b)).rev).toBe(12)
 })

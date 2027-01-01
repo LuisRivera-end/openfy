@@ -71,7 +71,7 @@ declare const WebSocketRequestResponsePair: new (request: string, response: stri
 export class SocialLive {
   private hub: LiveHub
   constructor(private ctx: State, env: Environment) {
-    this.hub = new LiveHub(storage(env), () => ctx.getWebSockets().filter(ws => ws.readyState === 1).map(ws => this.channel(ws)))
+    this.hub = new LiveHub(storage(env), () => ctx.getWebSockets().filter(ws => ws.readyState === 1).map(ws => this.channel(ws)), env.SOCIAL_DISABLE?.split(','))
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
   }
   private channel(ws: Socket): Channel {
@@ -85,14 +85,15 @@ export class SocialLive {
         return peer
       },
       async save(p) {
-        // Attachments are limited to 2048 bytes. Spill large interest sets only.
-        if (JSON.stringify(p).length > 1950) {
+        // Attachments hold up to 16,384 bytes. Spill larger interest sets only, or
+        // all those an older runtime refuses, because each spill is a billed write.
+        const spilled = !('seq' in ws.deserializeAttachment())
+        let attached = JSON.stringify(p).length <= 15_000
+        if (attached) try { ws.serializeAttachment(p) } catch { attached = false }
+        if (!attached) {
           await store.put(p.key, p)
           ws.serializeAttachment({ key: p.key })
-        } else {
-          if (!('seq' in ws.deserializeAttachment())) await store.delete(p.key)
-          ws.serializeAttachment(p)
-        }
+        } else if (spilled) await store.delete(p.key)
       },
       send: data => ws.send(data),
       close(code) { if (ws.readyState === 1) ws.close(code) },
