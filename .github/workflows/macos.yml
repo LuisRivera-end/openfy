@@ -409,10 +409,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { variante: cinco-horas, extra: '-openfyMinutes 300' }
-          - { variante: seguida, extra: '-openfyMinutes 60 -openfyVisitSeconds 10' }
-          - { variante: paginas, extra: '-openfyMinutes 60 -openfyVisitSeconds 10 -openfyVisitOnly paginas' }
-          - { variante: expandido, extra: '-openfyMinutes 60 -openfyVisitSeconds 10 -openfyVisitOnly expandido' }
+          - { variante: canciones, extra: '-openfyMinutes 15 -openfyVisitSeconds 10 -openfyVisitOnly expandido -openfyTrackSeconds 20' }
+          - { variante: visitas, extra: '-openfyMinutes 15 -openfyVisitSeconds 3 -openfyVisitOnly expandido -openfyTrackSeconds 180' }
     steps:
       - *checkout
       - *node
@@ -422,10 +420,11 @@ jobs:
         timeout-minutes: 335
         env:
           LEAKS: '0'
-          LIMIT: '19500'
+          LIMIT: '2400'
+          MallocStackLogging: '1'
         run: |
           bash macos/scripts/leaks.sh build/dd/Build/Products/Release/Openfy.app larga build/estabilidad/larga \
-            -openfyLibrarySize 500 -openfyTrackSeconds 180 ${{ matrix.extra }}
+            -openfyLibrarySize 500 ${{ matrix.extra }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

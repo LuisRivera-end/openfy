@@ -76,6 +76,17 @@ while kill -0 "$pid" 2> /dev/null; do
       grep -o '"stacks":\[[^]]*\]' "$out/hangs.jsonl" | grep -oE '[0-9a-f]{9,12}' | sort -u | sed 's/^/0x/' > "$out/direcciones.txt"
       atos -p "$pid" -f "$out/direcciones.txt" > "$out/simbolos.txt" 2>&1
     fi
+    # Experiment: who holds the newest copies and where they were made.
+    if [ "$name" = end ]; then
+      for class in NSCGImageSnapshotRep NSImage '.*RecapSong.*' '.*RecapGroup.*'; do
+        heap -addresses "$class" "$pid" 2> /dev/null | grep -oE '^ *0x[0-9a-f]+.*' > "$out/direcciones-${class//[^A-Za-z]/}.txt"
+        for address in $(grep -oE '^ *0x[0-9a-f]+' "$out/direcciones-${class//[^A-Za-z]/}.txt" | awk '{a[NR]=$1} END {step=NR>8?NR/8:1; for (i=1;i<=NR;i+=step) print a[int(i)]}'); do
+          echo "=== $class $address"
+          leaks --traceTree="$address" "$pid" 2>&1 | grep -v '^$' | head -60 | cut -c1-260
+          malloc_history "$pid" "$address" 2>&1 | tail -6 | cut -c1-3000
+        done >> "$out/retenidas.txt"
+      done
+    fi
     touch "$out/ack-$name"
   done
   if [ -e "$out/idle-start" ] && [ ! -e "$out/cpu-start" ]; then ps -o time= -p "$pid" > "$out/cpu-start"; fi
