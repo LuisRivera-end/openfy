@@ -1,4 +1,4 @@
-import { array, cleanText, record, unique } from '../shared/catalog'
+import { array, cleanText, portableSong, record, unique } from '../shared/catalog'
 import { activePrivate, changeEdge, DAY, permits, relationship, sever, signals, type VisibleProfile, type Mood, type SelfProfile } from '../shared/policy'
 import { checkName, getAccount, handleOf, listPolicy, policy, retention, save, strictId, type Account, type Activity, type Context, type Identified, type ListMetadata } from './model'
 import { conflict, requireThat, unavailable } from './storage'
@@ -28,6 +28,7 @@ export async function visibleProfile(ctx: Context, a: Account, full = false): Pr
     if (activity?.last && activity.last.at + DAY > ctx.now && permits(a, viewer, a.privacy.last)) result.last = activity.last
   }
   if (full) {
+    if (a.anthem) result.anthem = a.anthem
     const shared = await ctx.tx.listMetadata(a.publications)
     result.lists = shared.filter(p => (p.rule.listed || rel.self) && permits(a, viewer, p.rule)).map(p => summary(p, a, ctx.account))
   }
@@ -86,6 +87,12 @@ export async function profileUpdate(ctx: Identified) {
   }
   if (body.name !== undefined) a.name = checkName(body.name, 48)
   if (body.bio !== undefined) a.bio = cleanText(body.bio, 240)
+  if (body.anthem === null) delete a.anthem
+  else if (body.anthem !== undefined) {
+    const song = portableSong(body.anthem)
+    requireThat(song, 'catalog', 'Elige una canción del catálogo.')
+    a.anthem = song
+  }
   if (body.search !== undefined) {
     requireThat(body.search === 'name' || body.search === 'exact' || body.search === 'hidden')
     a.search = body.search

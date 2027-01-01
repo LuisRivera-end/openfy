@@ -3,7 +3,7 @@ import { checksum } from './vault'
 
 // Only cosmetic fields can be retained. All viewer-dependent state, including
 // the absence of a field, is reconstructed from a fresh authorized projection.
-const cosmetics = ['name', 'handle', 'bio', 'mood', 'avatar', 'banner'] as const
+const cosmetics = ['name', 'handle', 'bio', 'mood', 'avatar', 'banner', 'anthem'] as const
 type Field = typeof cosmetics[number]
 export type ProfileDelta = { profile: Partial<VisibleProfile>, reuse: Field[], base: number }
 export async function profileTags(p: VisibleProfile) {

@@ -617,6 +617,7 @@ export class SocialController {
     const encoded = JSON.stringify(state)
     if (encoded !== this.lastSummary) { this.lastSummary = encoded; this.host.status(state) }
   }
+  get currentCatalogSong() { return this.playback.song }
   updatePlayback(next: Playback) {
     const value = portableSong(next.song)
     const changed = value?.videoId !== this.playback.song?.videoId || !!next.event && next.event !== this.playback.event

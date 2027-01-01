@@ -17,7 +17,7 @@ export const unique = <T>(items: T[]) => Array.from(new Set(items))
 export function cleanText(v: unknown, max = 100) {
   return typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, max) : ''
 }
-const catalogArt = (url: unknown): string | null => {
+export const catalogArt = (url: unknown): string | null => {
   if (typeof url !== 'string' || url.length > 2048) return null
   try {
     const u = new URL(url)
