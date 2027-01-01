@@ -80,6 +80,12 @@ while kill -0 "$pid" 2> /dev/null; do
   done
   if [ -e "$out/idle-start" ] && [ ! -e "$out/cpu-start" ]; then ps -o time= -p "$pid" > "$out/cpu-start"; fi
   if [ -e "$out/idle-end" ] && [ ! -e "$out/cpu-end" ]; then ps -o time= -p "$pid" > "$out/cpu-end"; fi
+  # Experiment: what each region holds along the session.
+  if [ "$group" = larga ] && [ "$SECONDS" -gt $((${serie:-$SECONDS} + 300)) ]; then
+    serie=$SECONDS
+    { echo "== $(now_ms)"; vmmap -summary "$pid" 2> /dev/null; } >> "$out/serie.txt"
+  fi
+  serie=${serie:-$SECONDS}
   # Stacks of the main thread, to tell where blocks and processor use come from.
   if [ "$LEAKS" = 0 ] && [ "$muestras" -lt 3 ] && [ "$SECONDS" -gt $((inicio + 40 + muestras * 60)) ]; then
     muestras=$((muestras + 1))
