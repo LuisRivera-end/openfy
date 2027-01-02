@@ -64,10 +64,10 @@ public sealed partial class MainWindow
     private int activeLyricsIndex = -1;
     private bool lyricsSweeping;
     private global::Windows.UI.Color LyricsLitColor => frameWhite.Color;
-    private bool LightSideLyrics => !(Ui.IsClay && (AlbumSurfacePage || ArtistSurfacePage)) && !Ui.P.Overlay.Equals("#FFFFFF", StringComparison.OrdinalIgnoreCase);
+    private bool LightSideLyrics => !(Ui.IsClay && FrameTinted) && !Ui.P.Overlay.Equals("#FFFFFF", StringComparison.OrdinalIgnoreCase);
     private global::Windows.UI.Color LyricsGlowColor => LightSideLyrics
         ? ArtistThemes.Color(Ui.P.Accent)
-        : Ui.Themed ? ArtistThemes.Mix(global::Windows.UI.Color.FromArgb(255, 255, 255, 255), ArtistThemes.Color(Ui.IsClay ? ClayVisuals.EffectivePalette(AlbumSurfacePage || ArtistSurfacePage).AccentSoft : Ui.P.AccentSoft), .35)
+        : Ui.Themed ? ArtistThemes.Mix(global::Windows.UI.Color.FromArgb(255, 255, 255, 255), ArtistThemes.Color(Ui.IsClay ? ClayVisuals.EffectivePalette(FrameTinted).AccentSoft : Ui.P.AccentSoft), .35)
         : LyricsLitColor;
     private void UpdateLyricsWordColors() => activeLyricsWords?.SetColors(LyricsLitColor, panelMuted.Color, LyricsGlowColor, PageEffects);
     private void RefreshSideLyricsEffects()
@@ -113,12 +113,12 @@ public sealed partial class MainWindow
             create.FontSize = 11;
             if (Ui.IsClay)
             {
-                bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+                bool tinted = FrameTinted;
                 createPlaylistButton = create;
                 createPlaylistTint = (tinted, ClayVisuals.ActiveTint);
                 ClayVisuals.StyleButton(create, tinted);
             }
-            else if (Ui.CustomPalette)
+            else
             {
                 create.Foreground = frameText;
                 create.Resources["ButtonForeground"] = frameText;

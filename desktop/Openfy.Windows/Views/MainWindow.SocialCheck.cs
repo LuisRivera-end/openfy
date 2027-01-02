@@ -4,89 +4,326 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Media;
 using Openfy.Core;
+using Openfy.Windows.Services;
+using System.Text.Json;
 
 namespace Openfy.Windows.Views;
 
 public sealed partial class MainWindow
 {
+    private void CheckClayTopBar(bool tinted)
+    {
+        if (!Ui.IsClay) return;
+        static bool HasFill(Control? control, string fill) =>
+            control?.Background is LinearGradientBrush gradient &&
+            gradient.GradientStops.Count >= 2 && gradient.GradientStops[1].Color == ArtistThemes.Color(fill);
+        if (clayTopbar == null || topbarScrollBackdrop == null ||
+            (tinted ? clayTopbar.Background != null || clayTopbar.BorderBrush != null || clayTopbar.BorderThickness.Top != 0
+                    : clayTopbar.Background == null || clayTopbar.BorderBrush == null) ||
+            Math.Abs(topbarScrollBackdrop.Opacity - (tinted && profileScrolled ? 1 : 0)) > .01)
+            throw new IOException("El fondo de la barra Clay no sigue el desplazamiento del perfil.");
+        if (tinted && (ClayVisuals.ActiveTint is not { } tint || tint.Slab != profileTint?.Background.ToUpperInvariant() ||
+            tint.Text != (profileLight ? "#000000" : "#FFFFFF") ||
+            search.Foreground is not SolidColorBrush ink || ink.Color != ArtistThemes.Color(tint.Text)))
+            throw new IOException("Clay cambió el fondo del perfil o perdió el contraste del buscador.");
+        var raised = ClayVisuals.EffectivePalette(tinted).Raised;
+        if (!HasFill(search, ClayVisuals.EffectiveTokens(tinted).Well) || !HasFill(topbarBack, raised) ||
+            !HasFill(topbarImport, raised) || !HasFill(socialEntry, raised) || !HasFill(topbarAvatar, raised))
+            throw new IOException("Los controles Clay de la barra no siguen el color de la página.");
+    }
+
+    internal async Task<object> CheckFriendsResumeAsync()
+    {
+        for (int i = 0; i < 240 && (!socialReady || sidebarIdentity == null); i++) await Task.Delay(100);
+        if (!socialReady || sidebarIdentity == null || !model.SocialSigned || socialBrowser != null)
+            throw new IOException("No se recuperó la sesión nativa. " + socialPhase);
+        OpenFriends();
+        for (int i = 0; i < 100 && friendsView?.Signed != true; i++) await Task.Delay(100);
+        if (friendsView?.Signed != true || socialBrowser != null || friendsView.Minutes > 0)
+            throw new IOException("La sesión restaurada no respetó el reinicio del equipo.");
+        CloseFriends();
+        return new { passed = true, restored = true, migrated = migratedForCheck, native = socialBrowser == null };
+    }
+
+    // Enrich only the presentation of the local test account. No song, playback or history goes to a service.
+    private async Task CheckProfileLayoutAsync(YouTubeSong song)
+    {
+        var original = friendsView!;
+        var size = AppWindow.Size;
+        var profile = original.Profile! with { Anthem = song,
+            Last = new YouTubeSong("qaHistory01", "Por la costa", ["Elena Vega"], null, null, 217) };
+        void Render(Person person) => RenderFriends(JsonSerializer.SerializeToElement(original with { Profile = person }, Contracts.Json));
+        FrameworkElement? Element(DependencyObject parent, string id) {
+            if (parent is FrameworkElement e && AutomationProperties.GetAutomationId(e) == "friends.profile." + id) return e;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                if (Element(VisualTreeHelper.GetChild(parent, i), id) is { } found) return found;
+            return null;
+        }
+        var folder = ViewModels.MainViewModel.StateDirectory();
+        try {
+            Render(profile);
+            foreach (var (width, height) in new[] { (1917, 1034), (1280, 812), (780, 740) }) {
+                AppWindow.Resize(new(width + 14, height + 7));
+                await Task.Delay(700);
+                if (width == 780) {
+                    Render(profile with { Name = "Aurora Ríos y la orquesta de la costa del norte",
+                        Anthem = song with { Title = "Horizonte al amanecer con la orquesta de la costa", Duration = 19 } });
+                    await Task.Delay(500);
+                }
+                if (socialBrowser != null || nativeAnthem == null || model.Playing || bannerArt == null || bannerImage?.Source == null ||
+                    Element(friendsScroll!, "avatar") is not { } avatar || Element(friendsScroll!, "links") is not { } links ||
+                    Element(friendsScroll!, "name") is not { } name)
+                    throw new IOException("Faltan elementos del perfil nativo.");
+                var y = avatar.TransformToVisual(bannerArt).TransformPoint(new()).Y;
+                var button = links.TransformToVisual(bannerArt).TransformPoint(new());
+                if (y >= bannerArt.ActualHeight || y + avatar.ActualHeight <= bannerArt.ActualHeight ||
+                    name.TransformToVisual(bannerArt).TransformPoint(new()).Y < bannerArt.ActualHeight ||
+                    button.Y < bannerArt.ActualHeight - 70 || button.X + links.ActualWidth > bannerArt.ActualWidth ||
+                    friendsScroll!.ScrollableWidth > 0 || nativeAnthem.ActualWidth > 451)
+                    throw new IOException($"Distribución incorrecta del perfil en {width}.");
+                if (await SaveWindowFrameAsync(Path.Combine(folder, $"profile-{width}.png")) == null)
+                    throw new IOException("No se pudo capturar el perfil.");
+            }
+        }
+        finally {
+            AppWindow.Resize(size);
+            Render(original.Profile!);
+        }
+    }
+
     internal async Task<object> CheckFriendsAsync()
     {
         if (socialEntry == null || !socialEntry.IsLoaded) throw new IOException("Falta el acceso a Amigos.");
         if (profileButton?.IsLoaded != true || sidebarIdentity != null)
             throw new IOException("Falta el acceso local al perfil.");
         new ButtonAutomationPeer(profileButton).Invoke();
+        static Button? FindAction(DependencyObject parent, string id) {
+            if (parent is Button b && AutomationProperties.GetAutomationId(b) == id) return b;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                if (FindAction(VisualTreeHelper.GetChild(parent, i), id) is { } found) return found;
+            return null;
+        }
+        async Task Native(string route, string? action = null, Func<bool>? extra = null)
+        {
+            for (int i = 0; i < 160; i++) {
+                if (friendsRoute == route && socialBrowser == null && (extra?.Invoke() ?? true)) {
+                    if (action == null) return;
+                    if (socialLayer != null && FindAction(socialLayer, "friends." + action) is { IsLoaded: true } button) {
+                        new ButtonAutomationPeer(button).Invoke();
+                        return;
+                    }
+                }
+                await Task.Delay(100);
+            }
+            throw new IOException($"Falta la vista nativa {route} / {action}. Estado {friendsRoute}, {socialPhase}.");
+        }
         async Task WaitFor(string expression, string failure)
         {
+            const string helpers = """
+                window.fill = (selector,value) => { const field=document.querySelector(selector); field.value=value;field.dispatchEvent(new Event('input',{bubbles:true})) };
+                window.button = label => [...document.querySelectorAll('button')].find(node=>node.textContent.trim()===label);
+                """;
             for (int attempt = 0; attempt < 140; attempt++) {
-                if (socialReady && socialCore != null && await socialCore.ExecuteScriptAsync("!!(" + expression + ")") == "true") return;
+                if (formReady && socialCore is { } core && core.Source == SocialContract.Page &&
+                    await core.ExecuteScriptAsync(helpers + "!!(" + expression + ")") == "true") return;
                 await Task.Delay(125);
             }
-            throw new IOException(failure + " " + socialPhase);
+            if (Environment.GetCommandLineArgs().Contains("--social-capture") && friendsRoute != "auth")
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "failed-view.png"));
+            throw new IOException(failure + " " + socialPhase + " / " + friendsRoute);
         }
-        await WaitFor("document.querySelector('.of-native .of-title') && crypto.subtle && indexedDB", "No se abrió el panel local.");
+        await Native("friends", extra: () => friendsScroll?.ActualWidth > 0);
         if (profileButton.ActualWidth <= 0 || socialLayer?.Parent != socialHost || Grid.GetColumn(socialHost) != 1 ||
             Grid.GetRow(socialLayer) != 2 || socialLayer.ActualWidth > Math.Min(SocialContract.DrawerWidth, socialHost.ActualWidth) + 1 ||
             socialLayer.HorizontalAlignment != HorizontalAlignment.Right || SocialPageOpen ||
             pageScroll.Visibility != Visibility.Visible && searchSurface.Visibility != Visibility.Visible)
             throw new IOException("Amigos cubre la barra lateral.");
-        await WaitFor("document.querySelector('.of-drawer') && !document.querySelector('[aria-label=\"Tu música\"]')", "El panel derecho conserva el acceso antiguo.");
-        if (socialCore!.Source != SocialContract.Page) throw new IOException("Origen inesperado.");
-        await socialCore.ExecuteScriptAsync("crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']).then(k=>window.keyReady=!k.extractable)");
-        await WaitFor("window.keyReady && document.documentElement.scrollWidth <= innerWidth + 1", "No se validó el almacenamiento o el tamaño del panel.");
+        var probe = System.Text.Json.JsonSerializer.SerializeToElement("prueba-local");
+        await friendsStore.AccessAsync("write", "test", probe);
+        if (await friendsStore.AccessAsync("read", "test") is not System.Text.Json.JsonElement stored || stored.GetString() != "prueba-local")
+            throw new IOException("Falló la lectura protegida.");
+        await friendsStore.AccessAsync("delete", "test");
+        await Native("friends", "search");
+        await Native("search", "back");
+        await Native("friends");
         var args = Environment.GetCommandLineArgs();
         var pos = Array.IndexOf(args, "--social-test-port");
         var account = false;
         var reader = false;
+        bool banner = args.Contains("--social-banner");
+        bool layout = args.Contains("--social-layout") && args.Contains("--social-capture");
         if (pos >= 0 && pos + 1 < args.Length && int.TryParse(args[pos + 1], out int port) && port is >= 1024 and <= 65535) {
-            await WaitFor("document.querySelector('.of-welcome .of-white')", "Falta el botón de conexión.");
-            await socialCore.ExecuteScriptAsync("""
-                window.fill = (selector,value) => { const field=document.querySelector(selector); field.value=value;field.dispatchEvent(new Event('input',{bubbles:true})) };
-                window.button = label => [...document.querySelectorAll('button')].find(node=>node.textContent.trim()===label);
-                """ + $"localStorage.setItem('openfy-social-origin','http://127.0.0.1:{port}');button('Iniciar sesión').click()");
+            if (args.Contains("--social-capture")) {
+                await Task.Delay(400);
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "welcome-native.png"));
+            }
+            await Native("friends", "login");
             await WaitFor("button('Crear cuenta de Openfy') && document.body.innerText.includes('Entorno local de pruebas')", "El servidor no es de ensayo.");
             await WaitFor("!document.querySelector('input[type=url]') && !document.body.innerText.includes('127.0.0.1')", "Se mostró una dirección técnica.");
-            await socialCore.ExecuteScriptAsync("button('Crear cuenta de Openfy').click()");
+            await socialCore!.ExecuteScriptAsync("button('Crear cuenta de Openfy').click()");
             await WaitFor("document.querySelector('.of-login input[autocomplete=username]')", "No se abrió el registro.");
-            await socialCore.ExecuteScriptAsync("""
+            await socialCore!.ExecuteScriptAsync("""
                 const testUser='win_'+Math.random().toString(36).slice(2,10);
                 fill('input[type=email]',testUser+'@example.test');
                 fill('input[type=password]','Solo-para-pruebas');
                 fill('input[autocomplete=username]',testUser);
                 document.querySelector('.of-login input[type=checkbox]').click();
                 """);
-            await socialCore.ExecuteScriptAsync("button('Crear perfil').click()");
-            await WaitFor("button('Editar perfil') && !document.querySelector('[role=alert]')", "No se registró el perfil de ensayo.");
-            await socialCore.ExecuteScriptAsync("button('Compartir perfil').click()");
-            await WaitFor("document.querySelector('.of-dialog input')?.value.startsWith('openfy-profile:v1:') && !document.querySelector('.of-progress')", "No se generó el enlace del perfil.");
-            await socialCore.ExecuteScriptAsync("document.querySelector('.of-dialog [aria-label=Cerrar]').click()");
-            await WaitFor("!document.querySelector('.of-dialog') && !document.querySelector('.of-progress')", "Compartir dejó ocupado el panel.");
-            await socialCore.ExecuteScriptAsync("button('Editar perfil').click()");
+            if (banner || layout) await socialCore!.ExecuteScriptAsync("fill('input[type=email]','moderador@example.test')");
+            if (layout) await socialCore!.ExecuteScriptAsync("""
+                fill('input[autocomplete=username]','aurora');
+                fill('input[maxlength="48"]','Aurora Ríos');
+                button('Pública').click();
+                """);
+            await socialCore!.ExecuteScriptAsync("button('Crear perfil').click()");
+            await Native("mine", extra: () => friendsView?.Profile?.Link?.StartsWith("openfy-profile:v1:") == true);
+            await Native("mine", "copy");
+            for (int i = 0; i < 40 && DialogButton("CloseButton") == null; i++) await Task.Delay(50);
+            if (DialogButton("CloseButton") is not { } dismiss) throw new IOException("No se abrió el enlace.");
+            new ButtonAutomationPeer(dismiss).Invoke();
+            await Task.Delay(400);
+            await Native("mine", "edit");
             await WaitFor("document.querySelector('.of-edit-banner') && !button('Elegir banner')", "Se repitieron los controles de imagen.");
-            await socialCore.ExecuteScriptAsync("document.querySelector('.of-edit-banner').click()");
+            await socialCore!.ExecuteScriptAsync("document.querySelector('.of-edit-banner').click()");
             await WaitFor("button('Elegir banner') && button('Ver banner').disabled && button('Quitar banner').disabled", "No se abrió el menú de banner.");
-            await socialCore.ExecuteScriptAsync("document.querySelector('.of-dialog [aria-label=Cerrar]').click()");
+            await socialCore!.ExecuteScriptAsync("document.querySelector('.of-dialog [aria-label=Cerrar]').click()");
             await WaitFor("!document.querySelector('.of-dialog') && button('Volver')", "No se cerró el menú de banner.");
-            await socialCore.ExecuteScriptAsync("button('Volver').click()");
-            await WaitFor("button('Privacidad')", "No se volvió al perfil.");
-            // Keep the local UI check independent of the user's camera and the surrounding BLE devices.
-            await socialCore.ExecuteScriptAsync("button('Privacidad').click()");
+            if (banner) {
+                // Two solid GIF frames, 12 by 4 pixels, generated locally with gifenc.
+                await socialCore!.ExecuteScriptAsync("""
+                    const bytes = Uint8Array.from(atob('R0lGODlhDAAEAPAAAPjstvbYsyH/C05FVFNDQVBFMi4wAwEAAAAh+QQAKAAAACwAAAAADAAEAAAIDgABCBxIsKDBgwgTDgwIACH5BAAoAAAALAAAAAAMAAQAgPjstvbYswgOAAMIHEiwoMGDCBMODAgAOw=='), c => c.charCodeAt(0));
+                    const file = document.querySelector('input[accept*="video"]'), input = new DataTransfer();
+                    input.items.add(new File([bytes], 'banner.gif', {type:'image/gif'}));
+                    file.files = input.files; file.dispatchEvent(new Event('change',{bubbles:true}));
+                    """);
+                await WaitFor("button('Guardar banner') && !button('Guardar banner').disabled", "No se preparó el recorte.");
+                await socialCore.ExecuteScriptAsync("button('Guardar banner').click()");
+                await WaitFor("document.querySelector('.of-editor .of-art img') && !document.querySelector('.of-dialog')", "No se guardó el banner.");
+            }
+            if (layout) {
+                foreach (var (kind, asset) in new[] { ("foto", "3d-lotus-pond"), ("banner", "3d-sky-lanterns") }) {
+                    if (banner && kind == "banner") continue;
+                    var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "Assets", "ScenesPlayer", "scenes", asset + ".webp"));
+                    var selector = kind == "banner" ? "[accept*=video]" : ":not([accept*=video])";
+                    await socialCore!.ExecuteScriptAsync($$"""
+                        (() => {
+                          const blob = Uint8Array.from(atob('{{Convert.ToBase64String(bytes)}}'), c => c.charCodeAt(0));
+                          const input = document.querySelector('input[type=file]{{selector}}'), dt = new DataTransfer();
+                          dt.items.add(new File([blob], 'prueba.webp', {type:'image/webp'}));
+                          input.files = dt.files; input.dispatchEvent(new Event('change',{bubbles:true}));
+                        })()
+                        """);
+                    await WaitFor($"button('Guardar {kind}') && !button('Guardar {kind}').disabled", "No se abrió el recorte de " + kind);
+                    await socialCore.ExecuteScriptAsync($"button('Guardar {kind}').click()");
+                    var art = kind == "banner" ? ".of-art" : ".of-avatar";
+                    await WaitFor($"document.querySelector('.of-editor {art} img') && !document.querySelector('.of-dialog')", "No se guardó " + kind);
+                }
+                await WaitFor("document.querySelector('textarea[maxlength]') && button('Guardar perfil') && !button('Guardar perfil').disabled", "No se activó el formulario.");
+                await socialCore!.ExecuteScriptAsync("fill('textarea[maxlength]','Música para el camino')");
+                await WaitFor("document.querySelector('textarea[maxlength]').value === 'Música para el camino'", "No se escribió la biografía.");
+                await socialCore!.ExecuteScriptAsync("button('Guardar perfil').click()");
+                try { await Native("mine", extra: () => sidebarIdentity?.Bio == "Música para el camino" && profilePhoto != null); }
+                catch {
+                    if (friendsRoute == "edit") await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "failed-edit.png"));
+                    throw;
+                }
+            }
+            else await socialCore!.ExecuteScriptAsync("button('Volver').click()");
+            if (banner) {
+                await Native("mine", extra: () => profileLight && bannerImage?.Source != null);
+                if (bannerPaused) await Native("mine", "motion");
+                await Native("mine", extra: () => bannerTimer?.IsEnabled == true);
+                var first = bannerImage!.Source;
+                await Native("mine", extra: () => bannerImage.Source != first);
+                await Native("mine", "motion");
+                await Native("mine", extra: () => bannerTimer?.IsEnabled == false);
+                await Task.Delay(250);
+                var still = bannerImage.Source;
+                await Task.Delay(350);
+                if (still != bannerImage.Source) throw new IOException("El banner no quedó en pausa.");
+            }
+            await Native("mine", "privacy");
             await WaitFor("button('Guardar privacidad')", "No se abrió Privacidad.");
-            await socialCore.ExecuteScriptAsync("""
+            await socialCore!.ExecuteScriptAsync("""
                 const toggle = [...document.querySelectorAll('label')].find(l=>l.textContent.includes('Conectar cerca')).querySelector('input');
                 if (toggle.checked) toggle.click();
                 button('Guardar privacidad').click();
                 """);
-            await WaitFor("button('Editar perfil') && !document.querySelector('[role=alert]')", "No se guardó la privacidad.");
-            await socialCore.ExecuteScriptAsync("""
+            await Native("mine", extra: () => friendsScroll?.IsLoaded == true && profilePalette != null);
+            await Native("mine", extra: () => !frameTintAnimating && profileTint != null &&
+                frameBackground.Color == ArtistThemes.Color(profileTint.Background) &&
+                (friendsView?.Profile?.Banner == null || bannerImage?.Source != null && profileCoverTheme != null));
+            CheckClayTopBar(true);
+            var profileScroll = friendsScroll;
+            var brushes = pageBrushes;
+            bool SamePageTheme() => brushes != null && pageBrushes == brushes && profileTint != null &&
+                profilePalette != null && frameBackground.Color == ArtistThemes.Color(profileTint.Background);
+            await Native("mine", "backToFriends");
+            await Native("friends", extra: () => friendsScroll?.IsLoaded == true);
+            await Native("friends", extra: () => !frameTintAnimating);
+            CheckClayTopBar(true);
+            if (profileScroll == null || !profileScroll.IsLoaded || !SocialPageOpen || !SamePageTheme() ||
+                savedPage?.Scroll != profileScroll || pageScroll.Visibility == Visibility.Visible)
+                throw new IOException($"El panel de Amigos sustituyó al perfil. Página {SocialPageOpen}, anterior {profileScroll?.IsLoaded}, posición {savedPage?.Scroll == profileScroll}, color {SamePageTheme()}, fondo {pageScroll.Visibility}.");
+            if (drawerColors == null || socialLayer!.Background != (PlaybackGlassEnabled ? sidePanelGlass : drawerColors.Panel) ||
+                Ui.IsMinimal && (socialLayer.CornerRadius.TopLeft != 0 || socialLayer.Margin.Bottom != 0) ||
+                Ui.IsClay && socialHost.ActualWidth >= SocialContract.DrawerWidth + 24 && socialLayer.Shadow == null ||
+                drawerColors.Top.Color != pageBrushes!.Top.Color || drawerColors.Deep.Color != pageBrushes.Deep.Color ||
+                drawerColors.Accent.Color != pageBrushes.Text.Color || drawerColors.OnAccent.Color != pageBrushes.Deep.Color ||
+                FindAction(socialLayer, "friends.friends")?.BorderBrush != drawerColors.Accent ||
+                FindAction(socialLayer, "friends.private")?.Background != (Brush)(Ui.IsClay ? drawerColors.Relief : Ui.IsMinimal ? drawerColors.Deep : drawerColors.Lift))
+                throw new IOException("El panel no adoptó los colores del perfil.");
+            if (Ui.IsGlass) {
+                var original = model.Settings.Transparency;
+                try {
+                    foreach (var mode in new[] { "off", "on" }) {
+                        model.Settings.Transparency = mode;
+                        UpdatePlaybackTransparency();
+                        if (socialLayer.Background != (mode == "on" ? sidePanelGlass : drawerColors.Panel))
+                            throw new IOException("Amigos no respetó la transparencia.");
+                    }
+                } finally {
+                    model.Settings.Transparency = original;
+                    UpdatePlaybackTransparency();
+                }
+            }
+            if (!Run("queue") || !queueVisible || !Run("close") || queueVisible || !socialOpen)
+                throw new IOException("La cola no respondió dentro de Amigos.");
+            await Native("friends", "search");
+            await Native("search", extra: () => friendsSearch?.IsLoaded == true);
+            if (friendsSearch!.Foreground != drawerColors.Text || friendsSearch.Background != drawerColors.Lift)
+                throw new IOException("El buscador no adoptó los colores del perfil.");
+            if (args.Contains("--social-capture")) {
+                await Task.Delay(350);
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "friends-search.png"));
+            }
+            if (!Run("back")) throw new IOException("No se pudo volver de la búsqueda.");
+            await Native("friends");
+            Run("forward");
+            await Native("search", "close");
+            await Native("mine", extra: () => !frameTintAnimating);
+            if (friendsScroll != profileScroll || !SamePageTheme() || !profileScroll.IsLoaded)
+                throw new IOException($"Se perdió el perfil al cerrar la búsqueda. Vista {friendsScroll == profileScroll}, color {SamePageTheme()}, cargada {profileScroll.IsLoaded}.");
+            new ButtonAutomationPeer(socialEntry).Invoke();
+            await Native("friends");
+            if (args.Contains("--social-capture")) {
+                await Task.Delay(350);
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "friends-over-profile.png"));
+            }
+            await Native("friends", "near");
+            await WaitFor("button('Mostrar mi QR')", "No se abrió Conectar cerca.");
+            await WaitFor("document.documentElement.dataset.theme === '" + ThemeStartup.Theme + "'", "El formulario perdió el estilo del equipo.");
+            await WaitFor("getComputedStyle(document.querySelector('.of-drawer')).getPropertyValue('--of-drawer-end').trim() === '" +
+                profilePalette!["--of-bg"] + "'", "Conectar cerca perdió el color del perfil.");
+            await socialCore!.ExecuteScriptAsync("""
                 Object.defineProperty(navigator, 'mediaDevices', {configurable:true, value:{
                     getUserMedia:()=>Promise.reject(new DOMException('Permission denied','NotAllowedError'))
                 }});
-                document.querySelector('[aria-label="Conectar cerca"]').click();
                 """);
             await WaitFor("button('Mostrar mi QR') && !document.querySelector('.of-radar')", "No se respetó la detección desactivada.");
-            await socialCore.ExecuteScriptAsync("button('Mostrar mi QR').click()");
+            await socialCore!.ExecuteScriptAsync("button('Mostrar mi QR').click()");
             await WaitFor("document.querySelector('.of-qr img')?.naturalWidth > 0", "No se creó el QR.");
-            await socialCore.ExecuteScriptAsync("""
+            await socialCore!.ExecuteScriptAsync("""
                 const qr=document.querySelector('.of-qr img');
                 window.invitation=document.querySelector('.of-qr code').textContent.trim();
                 const canvas=document.createElement('canvas'); canvas.width=qr.naturalWidth;canvas.height=qr.naturalHeight;
@@ -95,65 +332,94 @@ public sealed partial class MainWindow
                 button('Escanear QR').click();
                 """);
             await WaitFor("window.imageFile && button('Abrir cámara')", "No se pudo elegir una imagen sin acceso a la cámara.");
-            await socialCore.ExecuteScriptAsync("""
+            await socialCore!.ExecuteScriptAsync("""
                 const input=document.querySelector('.of-camera input[type=file]'), dt=new DataTransfer();
                 dt.items.add(window.imageFile); input.files=dt.files; input.dispatchEvent(new Event('change',{bubbles:true}));
                 """);
             await WaitFor("button('Guardar invitación') && [...document.querySelectorAll('input')].some(i=>i.value===window.invitation)",
                 "El lector no reconoció la imagen o permitió usar una invitación propia.");
             reader = true;
-            await socialCore.ExecuteScriptAsync("document.querySelector('.of-title').click()");
-            await WaitFor("button('Sesión privada')", "Falta la sesión privada.");
+            await socialCore!.ExecuteScriptAsync("document.querySelector('.of-title').click()");
+            await Native("friends", "incoming");
+            await Native("incoming", "followers");
+            await Native("followers", "following");
+            await Native("following", "friends");
+            await Native("friends");
             if (args.Contains("--social-capture")) {
                 await Task.Delay(450);
                 await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "friends-drawer.png"));
             }
-            await socialCore.ExecuteScriptAsync("button('Sesión privada').click()");
-            await WaitFor("document.body.innerText.includes('Tu actividad está oculta')", "No se confirmó la sesión privada.");
+            await Native("friends", "search");
+            await Native("search", extra: () => friendsSearch?.IsLoaded == true);
+            friendsSearch!.Text = "@" + sidebarIdentity!.Handle;
+            await Native("search", "submit");
+            await Native("search", extra: () => friendsView is { Searched: true });
+            await Native("search", "back");
+            await Native("friends", "private");
+            await Native("friends", extra: () => friendsView is { Minutes: > 0, Pending: false });
             account = model.SocialSigned && File.Exists(ViewModels.MainViewModel.SocialFlag);
             if (!account) throw new IOException("No se activó la protección de actividad.");
         }
-        await socialCore.ExecuteScriptAsync("document.querySelector('[aria-label=\"Cerrar Amigos\"]').click()");
-        await WaitFor("!document.querySelector('.of-social')", "El panel siguió abierto.");
-        if (socialOpen) throw new IOException("El panel no se cerró.");
+        await Native("friends", "close");
+        if (account) {
+            await Native("mine");
+            CloseFriends();
+        }
+        await Native("", extra: () => !socialOpen);
         OpenFriends();
-        await WaitFor("window.keyReady && document.querySelector('.of-native .of-title')", "No se conservó la sesión local.");
-        if (account) await WaitFor("document.body.innerText.includes('Tu actividad está oculta')", "La sesión privada terminó al ocultar el panel.");
+        if (drawerColors != null) throw new IOException("Se conservó la paleta después de salir del perfil.");
+        await Native("friends", extra: () => !account || friendsView?.Minutes > 0);
         CloseFriends();
         if (account) {
-            await WaitFor("!document.querySelector('.of-social')", "No se cerró Amigos.");
+            await Native("");
+            if (args.Contains("--social-measure")) {
+                await File.WriteAllTextAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "closed.flag"), "1");
+                await Task.Delay(10000);
+            }
             if (sidebarIdentity == null || !AutomationProperties.GetName(profileButton).Contains("@" + sidebarIdentity.Handle))
                 throw new IOException("Falta la identidad en la barra lateral.");
-            static Button? FindAction(DependencyObject parent, string id) {
-                if (parent is Button b && AutomationProperties.GetAutomationId(b) == id) return b;
-                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-                    if (FindAction(VisualTreeHelper.GetChild(parent, i), id) is { } found) return found;
-                return null;
-            }
+            var sampleSong = new YouTubeSong("qaProfile01", "Horizonte", ["Aurora Ríos"], null, null, 189);
             foreach (var (target, expected) in new[] {
-                ("mine", "button('Editar perfil')"), ("edit", "document.querySelector('.of-edit-banner')"),
+                ("mine", ""), ("edit", "document.querySelector('.of-edit-banner')"),
                 ("privacy", "button('Guardar privacidad')"), ("account", "button('Cerrar sesión')")
             }) {
                 if (target == "mine" && args.Contains("--social-capture")) {
+                    if (layout) SetProfileIdentity(sidebarIdentity! with { Anthem = sampleSong });
                     await Task.Delay(500);
                     if (await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "profile-shortcut.png")) == null)
                         throw new IOException("No se pudo capturar el acceso al perfil.");
                 }
                 new ButtonAutomationPeer(profileButton).Invoke();
-                await Task.Delay(450);
+                for (int i = 0; i < 60 && profileCard?.Content is not FrameworkElement { IsLoaded: true }; i++)
+                    await Task.Delay(50);
                 if (profileCard?.Content is not FrameworkElement { IsLoaded: true } card || socialOpen ||
-                    FindAction(card, "profile." + target) is not { } action)
+                    FindAction(card, target == "edit" ? "profile.mine" : "profile." + target) is not { } action)
                     throw new IOException("No se encontró la acción del perfil: " + target);
+                if (FindAction(card, "profile.edit") != null)
+                    throw new IOException("La tarjeta repite el acceso a Editar perfil.");
                 if (target == "mine" && args.Contains("--social-capture")) {
+                    for (int i = 0; i < 40 && sidebarIdentity?.Banner != null && profileCoverTheme == null; i++) await Task.Delay(100);
                     await Task.Delay(550);
+                    var theme = profileCoverTheme ?? sidebarIdentity?.Theme;
+                    if (theme == null || (sidebarIdentity?.Banner != null && profileCoverTheme == null) ||
+                        cardBrushes?.Top.Color != ArtistThemes.Color(theme["--of-top"]) ||
+                        cardBrushes.Text.Color != ArtistThemes.Color(theme["--text"]) || socialBrowser != null || profileTint != null)
+                        throw new IOException("La tarjeta perdió la paleta o cambió la página que queda detrás.");
                     if (await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "profile-card.png")) == null)
                         throw new IOException("No se pudo capturar la tarjeta de perfil.");
                 }
                 new ButtonAutomationPeer(action).Invoke();
-                await WaitFor(expected, "Destino del perfil incorrecto: " + target);
+                if (target == "edit") await Native("mine", "edit");
+                if (target == "mine") await Native("mine", extra: () => friendsScroll?.IsLoaded == true);
+                else await WaitFor(expected, "Destino del perfil incorrecto: " + target);
                 if (target == "mine") {
+                    if (layout) {
+                        SetProfileIdentity(sidebarIdentity! with { Anthem = null });
+                        await CheckProfileLayoutAsync(sampleSong);
+                        await Native("mine", extra: () => friendsScroll?.IsLoaded == true);
+                    }
                     if (sidebarIdentity?.Anthem != null) {
-                        await WaitFor("document.querySelector('.of-anthem')", "Falta la canción de perfil.");
+                        if (nativeAnthem == null) throw new IOException("Falta la canción de perfil.");
                         if (model.Playing) throw new IOException("La canción se inició sin pulsar reproducir.");
                     }
                     if (args.Contains("--social-capture")) {
@@ -163,24 +429,52 @@ public sealed partial class MainWindow
                         if (Grid.GetRow(socialLayer) != 0 || Grid.GetRowSpan(socialLayer) != 3 || topbarBack.Visibility != Visibility.Visible)
                             throw new IOException("La cabecera no se superpone al banner.");
                         await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "profile.png"));
-                        await socialCore.ExecuteScriptAsync("document.querySelector('.of-profile').style.minHeight='220vh';window.scrollTo(0,document.querySelector('.of-id h2').getBoundingClientRect().bottom-56)");
+                        var content = (StackPanel)friendsScroll!.Content;
+                        content.MinHeight = friendsScroll.ActualHeight * 2;
+                        content.UpdateLayout();
+                        friendsScroll.ChangeView(null, (bannerArt?.ActualHeight ?? 300) + 115, null, true);
                         for (int i = 0; !profileScrolled && i < 35; i++) await Task.Delay(70);
                         if (!profileScrolled || topbarArtistName?.Text != sidebarIdentity?.Name ||
                             profileCanPlay != (sidebarIdentity?.Anthem != null) || model.Playing)
                             throw new IOException("No se mostró el nombre al desplazar el perfil.");
                         await Task.Delay(350);
+                        CheckClayTopBar(true);
                         await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "profile-compact.png"));
-                        await socialCore.ExecuteScriptAsync("window.scrollTo(0,0);document.querySelector('.of-profile').style.removeProperty('min-height')");
+                        friendsScroll.ChangeView(null, 0, null, true);
+                        content.MinHeight = 0;
                         await Task.Delay(300);
                         if (profileScrolled) throw new IOException("La barra no volvió al estado inicial.");
-                        await socialCore.ExecuteScriptAsync("button('Compartir playlist').click()");
+                        CheckClayTopBar(true);
+                        if (AppWindow.TitleBar.BackgroundColor != frameBackground.Color)
+                            throw new IOException("El título de Windows perdió el color del banner.");
+                        var originalPalette = profilePalette;
+                        await Native("mine", "share");
                         await WaitFor("document.querySelector('.of-profile .of-sheet-collection .of-tabs')", "Se perdió el perfil al compartir.");
                         await Task.Delay(350);
+                        if (profileTint == null || !content.IsLoaded || !friendsScroll.IsLoaded || shareLayer?.Parent != root ||
+                            shareLayer.ActualWidth != root.ActualWidth || shareLayer.ActualHeight != root.ActualHeight ||
+                            shareSheet?.Opacity != 1 || shareSheet.ActualWidth > 621 || originalPalette == null)
+                            throw new IOException("El selector no se superpone al marco completo del perfil.");
+                        var surface = originalPalette["--of-surface"];
+                        await WaitFor("getComputedStyle(document.querySelector('.of-sheet-collection')).getPropertyValue('--of-surface').trim() === '" +
+                            surface + "'", "El selector perdió el color del banner.");
                         await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "share-playlist.png"));
-                        await socialCore.ExecuteScriptAsync("document.querySelector('.of-sheet-collection .of-dialog-head button').click()");
-                        await WaitFor("document.querySelector('.of-profile') && !document.querySelector('.of-dialog')", "No se volvió al perfil.");
-                        if (await socialCore.ExecuteScriptAsync("!!document.querySelector('.of-profile-list .of-row')") == "true") {
-                            await socialCore.ExecuteScriptAsync("document.querySelector('.of-profile-list .of-row').click()");
+                        await socialCore!.ExecuteScriptAsync("document.querySelector('.of-sheet-collection .of-dialog-head button').click()");
+                        await Native("mine");
+                        if (shareLayer != null || profilePalette != originalPalette || !content.IsLoaded ||
+                            AppWindow.TitleBar.BackgroundColor != frameBackground.Color)
+                            throw new IOException("Cerrar el selector reinició el perfil.");
+                        if (layout) {
+                            await Native("mine", "bannerShare");
+                            await WaitFor("document.querySelector('.of-sheet-collection .of-tabs')", "No se abrió el selector desde el banner.");
+                            await socialCore!.ExecuteScriptAsync("document.querySelector('.of-sheet-collection .of-dialog-head button').click()");
+                            await Native("mine");
+                            if (FindAction(content, "friends.bannerShare")?.FocusState is null or FocusState.Unfocused ||
+                                friendsScroll.VerticalOffset > 1 || !content.IsLoaded)
+                                throw new IOException("El selector perdió el acceso del banner al cerrarse.");
+                        }
+                        if (friendsView?.Profile?.Lists?.Length > 0) {
+                            await Native("mine", "playlist");
                             await WaitFor("document.querySelector('.of-track')", "No se abrió la colección.");
                             await Task.Delay(700);
                             await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "playlist.png"));
@@ -189,43 +483,67 @@ public sealed partial class MainWindow
                     if (profileTint != null)
                     {
                         new ButtonAutomationPeer(topbarBack).Invoke();
-                        await WaitFor("document.querySelector('.of-feed-head')", "Atrás no volvió a Amigos.");
-                        if (profileTint != null) throw new IOException("Amigos conservó el color del perfil.");
+                        await Native("friends");
+                        if (profileTint != null || AppWindow.TitleBar.BackgroundColor != Ui.Brush(Ui.P.Bg).Color)
+                            throw new IOException("Amigos conservó el color del perfil.");
                     }
                     new ButtonAutomationPeer(navButtons["home"]).Invoke();
-                    await WaitFor("!document.querySelector('.of-social')", "Inicio no cerró Amigos.");
+                    await Native("");
                     if (profileTint != null) throw new IOException("Inicio conservó el tinte del perfil.");
+                    CheckClayTopBar(false);
                     continue;
                 }
+                if (target == "edit") {
+                    var editor = socialCore!;
+                    double initial = model.Volume;
+                    await editor.ExecuteScriptAsync("""
+                        const bio = document.querySelector('textarea[maxlength]');
+                        fill('textarea[maxlength]', 'Borrador del recorrido local');
+                        bio.focus();
+                        bio.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true }));
+                        """);
+                    await Task.Delay(200);
+                    if (model.Volume != initial) throw new IOException("Escribir activó un atajo.");
+                    await editor.ExecuteScriptAsync("document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'m',bubbles:true,cancelable:true}))");
+                    for (int i = 0; i < 30 && model.Volume == initial; i++) await Task.Delay(50);
+                    if (model.Volume == initial) throw new IOException("El formulario no reenvió el atajo de sonido.");
+                    model.Volume = initial;
+                    await editor.ExecuteScriptAsync("document.querySelector('.of-title').click()");
+                    await Native("friends", "close");
+                    await WaitFor("document.querySelector('textarea[maxlength]')?.value === 'Borrador del recorrido local'", "Se perdió el borrador.");
+                    if (socialCore != editor) throw new IOException("Se reinició el editor.");
+                }
                 if (target == "edit" && sidebarIdentity?.Anthem != null && args.Contains("--social-capture")) {
-                    await socialCore.ExecuteScriptAsync("document.querySelector('.of-anthem-picker .of-row').click()");
+                    await socialCore!.ExecuteScriptAsync("document.querySelector('.of-anthem-picker .of-row').click()");
                     await WaitFor("document.querySelector('.of-sheet-song .of-row')", "No se abrió el selector.");
-                    await socialCore.ExecuteScriptAsync("document.querySelector('.of-sheet-song .of-row').click()");
+                    await socialCore!.ExecuteScriptAsync("document.querySelector('.of-sheet-song .of-row').click()");
                     await WaitFor("document.querySelector('.of-timeline input')", "No se abrió la línea de tiempo.");
-                    await socialCore.ExecuteScriptAsync("fill('.of-timeline input','42')");
+                    await socialCore!.ExecuteScriptAsync("fill('.of-timeline input','42')");
                     await WaitFor("document.querySelector('.of-times').innerText.includes('0:42')", "El inicio no se actualizó.");
                     if (model.Playing || profileAudio != null) throw new IOException("El editor inició el audio por sí solo.");
                     await Task.Delay(300);
                     await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "clip.png"));
-                    await socialCore.ExecuteScriptAsync("document.querySelector('.of-dialog-head button').click()");
+                    await socialCore!.ExecuteScriptAsync("document.querySelector('.of-dialog-head button').click()");
                     await WaitFor("!document.querySelector('.of-sheet-song')", "No se cerró el selector.");
                 }
                 if (target == "account") {
-                    await socialCore.ExecuteScriptAsync("button('Cerrar sesión').click()");
+                    await socialCore!.ExecuteScriptAsync("button('Cerrar sesión').click()");
                     await WaitFor("document.querySelector('.of-dialog .of-signout')", "El panel no pidió confirmación para salir.");
+                    await WaitFor("getComputedStyle(button('Cancelar')).backgroundColor !== getComputedStyle(document.querySelector('.of-dialog .of-signout')).backgroundColor",
+                        "El panel no distinguió Cancelar de Cerrar sesión.");
                     if (args.Contains("--social-capture")) {
                         await Task.Delay(400);
                         await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "signout-panel.png"));
                     }
-                    await socialCore.ExecuteScriptAsync("button('Cancelar').click()");
+                    await socialCore!.ExecuteScriptAsync("button('Cancelar').click()");
                     await WaitFor("!document.querySelector('.of-dialog') && button('Cerrar sesión')", "Cancelar no conservó la sesión.");
                     if (sidebarIdentity == null) throw new IOException("Cancelar cerró la sesión.");
                 }
                 CloseFriends();
-                await WaitFor("!document.querySelector('.of-social')", "No se cerró el destino del perfil.");
+                await Native("");
                 for (int i = 0; profileCard != null && i < 30; i++) await Task.Delay(50);
             }
-            foreach (var choice in new[] { "CloseButton", "PrimaryButton" })
+            foreach (var choice in new[] { "PrimaryButton", "SecondaryButton" })
             {
                 new ButtonAutomationPeer(profileButton).Invoke();
                 await Task.Delay(450);
@@ -239,25 +557,29 @@ public sealed partial class MainWindow
                 }
                 if (answer == null) throw new IOException("No se pidió confirmación para cerrar sesión.");
                 await Task.Delay(500);
-                if (DialogButton("CloseButton")?.FocusState is null or FocusState.Unfocused)
-                    throw new IOException("El foco inicial no está en Cancelar.");
-                if (choice == "CloseButton" && args.Contains("--social-capture"))
+                if (choice == "PrimaryButton" && args.Contains("--social-capture"))
                     await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "signout-dialog.png"));
+                var cancel = DialogButton("PrimaryButton");
+                if (cancel?.FocusState is null or FocusState.Unfocused)
+                    throw new IOException("El foco inicial no está en Cancelar.");
+                if (cancel.Background is SolidColorBrush neutral &&
+                    DialogButton("SecondaryButton")?.Background is SolidColorBrush danger && neutral.Color == danger.Color)
+                    throw new IOException("Cancelar y Cerrar sesión tienen el mismo fondo.");
                 new ButtonAutomationPeer(answer).Invoke();
                 for (int i = 0; confirmingSignOut && i < 40; i++) await Task.Delay(50);
-                if (choice == "CloseButton") {
+                if (choice == "PrimaryButton") {
                     await Task.Delay(700);
                     if (sidebarIdentity == null || !model.SocialSigned) throw new IOException("Cancelar cerró la sesión.");
                     continue;
                 }
                 for (int i = 0; (sidebarIdentity != null || model.SocialSigned) && i < 100; i++) await Task.Delay(100);
-                if (sidebarIdentity != null || profilePhoto != null || profileCover != null || model.SocialSigned)
+                if (sidebarIdentity != null || profilePhoto != null || profileCover != null || profileCoverTheme != null || model.SocialSigned)
                     throw new IOException("El acceso lateral conservó datos tras cerrar sesión.");
             }
             OpenFriends();
-            await WaitFor("button('Iniciar sesión')", "No se volvió al acceso sin cuenta.");
+            await Native("friends", extra: () => friendsView is { Signed: false, Returning: false });
             CloseFriends();
         }
-        return new { passed = true, account, reopened = true, protectedStorage = true, reader, sidebar = account };
+        return new { passed = true, account, navigation = account, immersion = account, shortcuts = account, reopened = true, protectedStorage = true, reader, banner, layout = layout && account, sidebar = account };
     }
 }

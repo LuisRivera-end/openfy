@@ -178,9 +178,10 @@ public partial class App : Application
             var arguments = Environment.GetCommandLineArgs();
             if (arguments.Contains("--social-check")) {
                 try {
-                    if (!arguments.Contains("--state-dir") || !arguments.Contains("--data-dir") || model.SocialSigned)
-                        throw new IOException("La prueba de Amigos requiere directorios de prueba sin cuenta.");
-                    await model.Store.WriteAsync("social-check", await main.CheckFriendsAsync());
+                    bool resume = arguments.Contains("--social-resume") && arguments.Contains("--social-test-port");
+                    if (!arguments.Contains("--state-dir") || !arguments.Contains("--data-dir") || model.SocialSigned && !resume)
+                        throw new IOException("La prueba de Amigos requiere directorios aislados y una cuenta ficticia.");
+                    await model.Store.WriteAsync("social-check", resume ? await main.CheckFriendsResumeAsync() : await main.CheckFriendsAsync());
                 } catch (Exception error) { await model.Store.WriteAsync("social-check", new { passed = false, error = error.Message }); }
                 finally { await ShutdownAsync(); }
                 return;

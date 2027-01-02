@@ -97,7 +97,7 @@ public sealed partial class MainWindow
         if (Ui.IsClay)
         {
             pillSpecular.BorderThickness = new(1);
-            pillSpecular.BorderBrush = ClayVisuals.HighlightBorder(AlbumSurfacePage || ArtistSurfacePage);
+            pillSpecular.BorderBrush = ClayVisuals.HighlightBorder(FrameTinted);
             playerPillHighlight = pillSpecular;
         }
         var barContent = new Grid { Children = { layout, pillSpecular } };
@@ -141,7 +141,7 @@ public sealed partial class MainWindow
             var current = model.Current;
             heart.Visibility = current != null && copy.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
             if (current == null) return;
-            bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+            bool tinted = FrameTinted;
             bool favorite = model.Library.IsFavorite(current.Entry);
             if (Ui.IsClay) ClayVisuals.StyleButton(heart, tinted, flat: true);
             Ui.SetActive(heart, favorite, Ui.IsClay ? ClayVisuals.EffectivePalette(tinted) : null);
@@ -227,7 +227,7 @@ public sealed partial class MainWindow
         void SyncPlayRing()
         {
             double buttonSize = hasPlayback ? (Ui.IsClay ? ClayPlaySize : 40) : EmptyPlaySize;
-            bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+            bool tinted = FrameTinted;
             var ringColor = minimal
                 ? ArtistThemes.Color((tinted ? MinimalVisuals.Dark : Ui.P).Accent)
                 : Ui.IsClay
@@ -274,7 +274,7 @@ public sealed partial class MainWindow
             queue.Background = queueVisible ? frameSurface : Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x00));
             if (Ui.IsClay)
             {
-                bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+                bool tinted = FrameTinted;
                 var clayMuted = Ui.Brush(ClayVisuals.EffectivePalette(tinted).TextMuted);
                 var clayStrong = Ui.Brush(ClayVisuals.EffectivePalette(tinted).TextStrong);
                 foreach (var (button, selected) in new[] { (lyrics, lyricsVisible), (queue, queueVisible) })
@@ -406,7 +406,7 @@ bool narrow = available < 900, compactTools = width < 480;
             if (pebbleHost != null)
             {
                 pebbleHost.Width = pebbleHost.Height = play.Width;
-                ClayVisuals.StylePebble(play, AlbumSurfacePage || ArtistSurfacePage);
+                ClayVisuals.StylePebble(play, FrameTinted);
             }
             else
             {
@@ -438,7 +438,7 @@ bool narrow = available < 900, compactTools = width < 480;
         }
         void PaintToggle(Button toggle, bool active)
         {
-            bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+            bool tinted = FrameTinted;
             var brush = active ? queueAccent : (Ui.IsClay ? Ui.Brush(ClayVisuals.EffectivePalette(tinted).TextMuted) : frameMuted);
             toggle.Foreground = brush;
             if (Ui.IsClay)
@@ -471,7 +471,7 @@ bool narrow = available < 900, compactTools = width < 480;
             PaintHeart();
             seek.IsEnabled = enabled;
             menuPrevious.IsEnabled = menuNext.IsEnabled = enabled;
-            if (minimal) MinimalVisuals.Play(play, AlbumSurfacePage || ArtistSurfacePage ? MinimalVisuals.Dark : Ui.P);
+            if (minimal) MinimalVisuals.Play(play, FrameTinted ? MinimalVisuals.Dark : Ui.P);
             else if (!Ui.IsClay) play.Foreground = hasPlayback ? frameWhite : emptyPlayInk;
             Ui.SetIcon(play, (model.Playing || model.Buffering) ? "pause" : "play", hasPlayback ? (Ui.IsClay ? 21 : 26) : 20);
             AutomationProperties.SetName(play, model.PlayLabel); ToolTipService.SetToolTip(play, model.PlayLabel);
@@ -556,7 +556,7 @@ UpdatePanels(); LayoutPlayer();
             StateBrushes.Refresh();
             SyncPlayRing();
         };
-        updateEmptyPlayerBrushes(AlbumSurfacePage || ArtistSurfacePage);
+        updateEmptyPlayerBrushes(FrameTinted);
         model.PropertyChanged += changed;
         Ui.OnRelease(bar, () =>
         {
@@ -636,7 +636,7 @@ UpdatePanels(); LayoutPlayer();
         seek.FocusVisualPrimaryThickness = new(Ui.IsClay ? 2 : 1);
         seek.FocusVisualSecondaryBrush = Ui.Brush(Ui.P.Bg);
         seek.FocusVisualSecondaryThickness = new(Ui.IsClay ? 1 : 0);
-        if (Ui.IsClay) ClayVisuals.StyleFocus(seek, AlbumSurfacePage || ArtistSurfacePage);
+        if (Ui.IsClay) ClayVisuals.StyleFocus(seek, FrameTinted);
         // Keep the Slider's tracker and range semantics. A zero-width thumb lets the native
         // decrease rectangle run all the way to either end of the display.
         seek.Template = (ControlTemplate)XamlReader.Load($"""
@@ -658,7 +658,7 @@ UpdatePanels(); LayoutPlayer();
         """);
 
         var timeInk = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0xE6));
-        var trackBrush = Ui.Brush(Ui.IsClay ? ClayVisuals.EffectiveTokens(AlbumSurfacePage || ArtistSurfacePage).Boundary : ThemePalette.WithAlpha(Ui.P.Overlay, 0x24));
+        var trackBrush = Ui.Brush(Ui.IsClay ? ClayVisuals.EffectiveTokens(FrameTinted).Boundary : ThemePalette.WithAlpha(Ui.P.Overlay, 0x24));
         TextBlock Time(string name, TextAlignment alignment)
         {
             var text = PlayerControls.Time(alignment);
@@ -729,7 +729,7 @@ UpdatePanels(); LayoutPlayer();
                 }
                 if (line.Name == "HorizontalTrackRect")
                 {
-                    line.Fill = Ui.IsClay ? ClayVisuals.WellFill(AlbumSurfacePage || ArtistSurfacePage) : trackBrush;
+                    line.Fill = Ui.IsClay ? ClayVisuals.WellFill(FrameTinted) : trackBrush;
                     if (Ui.IsClay)
                     {
                         line.Stroke = trackBrush;

@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Openfy is a local personal music library with optional, separately hosted social accounts. One Node/Nitro server owns a SQLite library and serves two clients:
 
 - a Nuxt 4 PWA (`app/`), used mainly from an iPhone over Tailscale, with offline downloads;
-- a native Windows app (`desktop/`, .NET 10 / WinUI 3; bounded local `WebView2` surfaces for the annual Recap story, Big Picture Scenes and Friends) that launches and supervises that same Node server.
+- a native Windows app (`desktop/`, .NET 10 / WinUI 3; bounded local `WebView2` surfaces for the annual Recap story, Big Picture Scenes and temporary Friends forms) that launches and supervises that same Node server.
 
 Two standalone mobile clients search, stream and download YouTube Music on the phone without the PC, and optionally sync with Windows over the LAN:
 
@@ -24,7 +24,7 @@ Spanish is the source language for UI strings, error messages and everything in 
 
 In `scripts/configure-social.mjs`, `--check` and `--write` run offline. Only `--verify` calls a configured instance. Run `scripts/test-social-d1.mjs <miniflare> --browser` with Node to exercise the local Worker and simulated identity providers. Also run with `--firebase-google --browser` for the pilot's managed flow (`GOOGLE_AUTH_MODE = "firebase"`). Keep the public support email separate from the verified moderator UID. Keep local tests off the public service.
 
-Android runs the same session in QuickJS (`social/android/`, `provider/SocialRuntime.kt`) under a Compose UI (`social/*.kt`), with a WebView only while a form is open. After changing `social/windows/`, `social/android/` or that engine also run `node scripts/test-android-social.mjs`. On iOS, `AppServices.social` owns the only Friends session. `SocialRuntime.swift` runs `social/ios/session.ts` in JavaScriptCore with the host functions of `social/android/platform.js`. Keep both hosts in step and check `FriendsTests`. Only temporary forms open a `WKWebView`. Never log pipe messages or protected records.
+Keep Friends navigation and profile banners in WinUI. The existing Node process loads the shared controller through `Assets/Social/pipe.mjs`. After building the Windows social assets run `node scripts/test-windows-social.mjs`. Android runs the same session in QuickJS (`social/android/`, `provider/SocialRuntime.kt`) under a Compose UI (`social/*.kt`), with a WebView only while a form is open. After changing `social/windows/`, `social/android/` or that engine also run `node scripts/test-android-social.mjs`. On iOS, `AppServices.social` owns the only Friends session. `SocialRuntime.swift` runs `social/ios/session.ts` in JavaScriptCore with the host functions of `social/android/platform.js`. Keep both hosts in step and check `FriendsTests`. Only temporary forms open a `WKWebView`. Never log pipe messages or protected records. See the [Windows test guide](docs/platforms/windows/performance-and-builds.md) for `--social-banner`, `--social-layout`, `--social-resume` and `--social-measure`.
 
 On Windows, run `--social-check --social-test-port 4188` with isolated directories and the local test service to check the sidebar profile actions and sign-out. Add `--social-capture` to save both views in the test state directory. Choose a free backend `--port` when the installed app is running.
 

@@ -21,15 +21,16 @@ public sealed partial class MainWindow
         history.Visit(model.Route);
         // Preview (tunnelling) so lists and sliders do not swallow the modified arrows before the window sees them.
         KeyEventHandler previewKeyDown = (_, args) => {
-            if (socialOpen) {
-                if (args.Key == global::Windows.System.VirtualKey.Escape) { args.Handled = true; CloseFriends(); }
+            if (recapOverlay != null || shareLayer != null || args.OriginalSource is WebView2) return;
+            if (socialOpen && args.Key == global::Windows.System.VirtualKey.Escape && friendsSearch != null && ReferenceEquals(args.OriginalSource, friendsSearch) &&
+                !args.KeyStatus.WasKeyDown && Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Count == 0) {
+                args.Handled = Run("close");
                 return;
             }
-            if (recapOverlay != null) return;
             if (ShortcutKeys.Command(args, root.XamlRoot) is { } command && Run(command)) args.Handled = true;
         };
         PointerEventHandler pointerPressed = (_, args) => {
-            if (recapOverlay != null || socialOpen) return;
+            if (recapOverlay != null || shareLayer != null || args.OriginalSource is WebView2) return;
             if (ShortcutKeys.Command(args, root) is { } command && Run(command)) args.Handled = true;
         };
         root.PreviewKeyDown += previewKeyDown;
@@ -42,6 +43,17 @@ public sealed partial class MainWindow
 
     private bool Run(string command)
     {
+        if (command == "close" && (lyricsVisible || queueVisible)) {
+            queueVisible = lyricsVisible = model.LyricsVisible = false;
+            BuildSide();
+            return true;
+        }
+        if (socialOpen && command is "back" or "forward" or "close") {
+            if (command == "forward") FriendsCommand("forward");
+            else if (friendsRoute is "" or "friends") DismissFriendsPanel();
+            else FriendsCommand("back");
+            return true;
+        }
         if (ShortcutKeys.RunPlayback(model, command)) return true;
         switch (command)
         {

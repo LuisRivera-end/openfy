@@ -42,10 +42,11 @@ public sealed partial class MainWindow
     private void UpdateClayTopbarChrome(bool tinted)
     {
         if (!Ui.IsClay || clayTopbar == null) return;
-        bool artistPage = ArtistSurfacePage;
+        // Banner pages already have a scroll backdrop. Keep only the individual controls above the art.
+        bool banner = BannerTopBar;
         topbarShadow?.SetTinted(tinted);
-        topbarShadow?.SetDebossed(artistPage);
-        if (artistPage)
+        topbarShadow?.SetDebossed(banner);
+        if (banner)
         {
             clayTopbar.Margin = new(0);
             clayTopbar.Background = null;
@@ -97,24 +98,35 @@ public sealed partial class MainWindow
             root.RemoveHandler(UIElement.KeyDownEvent, interactedKey);
         });
     }
+    private void ApplyWindowCaption()
+    {
+        var title = AppWindow.TitleBar;
+        var tint = socialOpen ? profileTint : null;
+        var background = Ui.Brush(tint?.Background ?? Ui.P.Bg).Color;
+        var foreground = Ui.Brush(tint?.Muted ?? Ui.P.TextMuted).Color;
+        var ink = Ui.Brush(tint == null ? Ui.P.Text : profileLight ? "#14161a" : "#fafafa").Color;
+        if (tint != null && shareLayer != null) {
+            var shade = Ui.Brush(ShareShade).Color;
+            var opacity = shade.A / 255d;
+            shade.A = 255;
+            background = ArtistThemes.Mix(background, shade, opacity);
+            foreground = ink = Microsoft.UI.Colors.White;
+        }
+        var overlay = tint == null ? Ui.P.Overlay : profileLight && shareLayer == null ? "#000000" : "#FFFFFF";
+        title.BackgroundColor = title.ButtonBackgroundColor = title.InactiveBackgroundColor = title.ButtonInactiveBackgroundColor = background;
+        title.ForegroundColor = title.ButtonForegroundColor = title.InactiveForegroundColor = title.ButtonInactiveForegroundColor = foreground;
+        title.ButtonHoverBackgroundColor = Ui.Brush(ThemePalette.WithAlpha(overlay, 0x10)).Color;
+        title.ButtonPressedBackgroundColor = Ui.Brush(ThemePalette.WithAlpha(overlay, 0x1A)).Color;
+        title.ButtonHoverForegroundColor = title.ButtonPressedForegroundColor = ink;
+    }
+
     public MainWindow(Window host, Microsoft.UI.Windowing.AppWindow appWindow, MainViewModel state, Action<string> player, bool swap = false)
     {
         Host = host;
         AppWindow = appWindow;
         model = state; MotionUi.Attach(model); TrackArtwork.Service = model.Artwork; openPlayer = player; Title = "Openfy";
         if (!swap) AppWindow.SetIcon(Branding.IcoPath);
-        AppWindow.TitleBar.BackgroundColor = Ui.Brush(Ui.P.Bg).Color;
-        AppWindow.TitleBar.ForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
-        AppWindow.TitleBar.ButtonBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
-        AppWindow.TitleBar.ButtonForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
-        AppWindow.TitleBar.ButtonHoverBackgroundColor = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)).Color;
-        AppWindow.TitleBar.ButtonHoverForegroundColor = Ui.Brush(Ui.P.Text).Color;
-        AppWindow.TitleBar.ButtonPressedBackgroundColor = Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x1A)).Color;
-        AppWindow.TitleBar.ButtonPressedForegroundColor = Ui.Brush(Ui.P.Text).Color;
-        AppWindow.TitleBar.InactiveBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
-        AppWindow.TitleBar.InactiveForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
-        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
-        AppWindow.TitleBar.ButtonInactiveForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
+        ApplyWindowCaption();
         if (Ui.IsMinimal) SystemBackdrop = null;
         else if (!swap || SystemBackdrop == null) SystemBackdrop = new MicaBackdrop();
         if (!swap) WindowsIntegration.ResizeDefault(this, 1320, 880);
@@ -204,7 +216,8 @@ public sealed partial class MainWindow
         topbar.Children.Add(searchGroup);
         var import = Ui.AsyncButton(I18n.T("home.importMusic"), model, ShowImportAsync); import.Content = Ui.Row(Ui.Icon("plus", 18), Ui.Text(I18n.T("home.importMusic"), 11, true)); import.MinHeight = 38; import.Height = 38; import.Padding = new(14, 0, 14, 0);
         var avatar = Ui.Button(I18n.T("nav.settings"), () => NavigateFromSidebar(() => _ = model.RunAsync(SettingsAsync)), I18n.T("nav.openSettings")); avatar.Width = avatar.Height = avatar.MinWidth = avatar.MinHeight = 36; avatar.Padding = new(0); avatar.Background = Ui.Brush(Ui.P.AvatarFill); avatar.Foreground = Ui.Brush(Ui.P.AvatarInk); Ui.SetIcon(avatar, "settings", 18); ToolTipService.SetToolTip(avatar, I18n.T("nav.settings"));
-        StyleTopBar(search, import, avatar, topbarBack);
+        var friends = FriendsButton();
+        StyleTopBar(search, import, avatar, topbarBack, friends);
         Ui.Tint(searchIcon, frameWhite);
         Ui.Tint((FrameworkElement)clearSearch.Content, frameWhite);
         Ui.Tint((FrameworkElement)topbarBack.Content, frameWhite);
@@ -214,7 +227,7 @@ public sealed partial class MainWindow
             Ui.Tint(importCopy, frameWhite);
             foreach (var label in importCopy.Children.OfType<TextBlock>()) label.Foreground = frameWhite;
         }
-        var actions = Ui.Row(ClayVisuals.WrapControl(import), ClayVisuals.WrapControl(FriendsButton()), ClayVisuals.WrapControl(avatar)); actions.Spacing = 12; actions.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(actions, 1); topbar.Children.Add(actions); main.Children.Add(topbar);
+        var actions = Ui.Row(ClayVisuals.WrapControl(import), ClayVisuals.WrapControl(friends), ClayVisuals.WrapControl(avatar)); actions.Spacing = 12; actions.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(actions, 1); topbar.Children.Add(actions); main.Children.Add(topbar);
         if (Ui.IsClay)
         {
             main.Children.Remove(topbar);
@@ -381,7 +394,7 @@ public sealed partial class MainWindow
         noticeTimer.Tick += HideNotice;
         detach.Add(() => { noticeTimer.Stop(); noticeTimer.Tick -= HideNotice; });
         Canvas.SetZIndex(flightOverlay, 50); root.Children.Add(flightOverlay);
-        if (model.SocialSigned) root.Loaded += (_, _) => { if (!released) _ = PrepareSocialAsync(); };
+        AttachFriends();
         ObserveTransparency();
         SizeChangedEventHandler rootSized = (_, _) => { bool compact = root.ActualWidth < 1100; body.ColumnDefinitions[0].Width = new(compact ? 210 : 244); double inset = compact ? (Ui.IsMinimal ? 32 : 24) : root.ActualWidth >= 1400 ? 48 : 36; topbar.Padding = new(inset, 0, inset, 0); LayoutPageInsets(); shellNotices.Padding = new(inset, 0, inset, 0); searchSurface.Padding = new(inset, 0, inset, 0); avatar.Visibility = root.ActualWidth < 900 ? Visibility.Collapsed : Visibility.Visible; LayoutTopBarShortcut(); LayoutSidePanel(); ResizeTracks(); };
         SizeChangedEventHandler pageScrollSized = (_, _) => { if (AlbumSurfacePage) ApplyPageTrackStyle(); if (Ui.IsMinimal) LayoutTopBarShortcut(); ResizeTracks(); };
@@ -409,7 +422,7 @@ public sealed partial class MainWindow
             // WinUI raises TextChanged asynchronously: while typing fast, an earlier event may already have
             // copied the final text into Query. Later events must not cancel the debounce or suggestions it started.
             if (search.Text == model.Query) return;
-            if (socialOpen) CloseFriends();
+            if (socialOpen) CloseFriends(restoreFocus: false);
             string previousTrimmed = model.Query.Trim();
             string nextTrimmed = search.Text.Trim();
             bool sameTrimmedOnSearch = model.Page == "search" && nextTrimmed == previousTrimmed && nextTrimmed.Length >= SearchSuggestions.MinChars;
@@ -766,7 +779,7 @@ public sealed partial class MainWindow
 
     private void Search(bool submit = true)
     {
-        if (socialOpen) CloseFriends();
+        if (socialOpen) CloseFriends(restoreFocus: false);
         if (submit)
         {
             debounce?.Cancel();
@@ -798,7 +811,7 @@ public sealed partial class MainWindow
         if (model.Page is not ("search" or "localSearch")) debounce?.Cancel();
         UpdateSearchSurface();
         UpdateTopBar();
-        bool wantBack = SocialPageOpen ? profileTint != null : ArtistSurfacePage;
+        bool wantBack = BannerTopBar;
         if (wantBack != wasTopbarBackVisible)
         {
             wasTopbarBackVisible = wantBack;
@@ -868,7 +881,7 @@ public sealed partial class MainWindow
         }
         if (Ui.IsClay)
         {
-            bool tinted = AlbumSurfacePage || ArtistSurfacePage;
+            bool tinted = FrameTinted;
             ClayVisuals.StyleButton(button, tinted, selected: selected, flat: !selected,
                 radius: NavigationCollectionContent(button) != null ? ClayVisuals.ArtRadius : null);
             var palette = ClayVisuals.EffectivePalette(tinted);
@@ -1048,7 +1061,7 @@ public sealed partial class MainWindow
         {
             if (sidebarGlass != null) sidebarGlass.Opacity = .88;
             ApplySidebarBackground();
-            shell.BorderBrush = Ui.IsClay ? ClayVisuals.HighlightBorder(AlbumSurfacePage || ArtistSurfacePage) : frameEdge;
+            shell.BorderBrush = Ui.IsClay ? ClayVisuals.HighlightBorder(FrameTinted) : frameEdge;
             shell.BorderThickness = Ui.IsClay ? new(1) : new(0, 0, 1 / (root.XamlRoot?.RasterizationScale ?? 1), 0);
         }
         Appearance.SetStyle(shell, ApplySidebar);
@@ -1269,7 +1282,7 @@ public sealed partial class MainWindow
                 if (favorite)
                 {
                     Ui.SetActive(button, fav,
-                        Ui.IsClay ? ClayVisuals.EffectivePalette(AlbumSurfacePage || ArtistSurfacePage) : null);
+                        Ui.IsClay ? ClayVisuals.EffectivePalette(FrameTinted) : null);
                     string favLabel = (fav ? "Quitar de favoritos: " : "Añadir a favoritos: ") + song.Title;
                     AutomationProperties.SetName(button, favLabel);
                     ToolTipService.SetToolTip(button, favLabel);

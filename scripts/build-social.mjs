@@ -13,6 +13,7 @@ if (!allowed.some(dir => path.resolve(root, dir) === outDir) && !outDir.endsWith
 }
 const android = outDir.endsWith(path.join(path.sep, 'social-assets', 'social'))
 const ios = outDir === path.resolve(root, 'ios/build/social')
+const windows = outDir.startsWith(path.resolve(root, 'desktop') + path.sep)
 const origin = process.env.OPENFY_SOCIAL_ORIGIN || ''
 if (origin && (new URL(origin).origin !== origin || !origin.startsWith('https://'))) throw Error('Expected HTTPS social origin')
 await build({
@@ -21,7 +22,7 @@ await build({
   // The packaged player is a single classic script. Lazy decoder imports resolve in this document.
   define: { 'import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN': JSON.stringify(origin), 'import.meta.url': 'document.baseURI',
     'import.meta.resolve': 'undefined' },
-  plugins: [vue(), ...(android || ios ? [{
+  plugins: [vue(), ...(windows || android || ios ? [{
     name: 'openfy-native-forms',
     enforce: 'pre',
     resolveId(id, importer) {
@@ -42,18 +43,22 @@ const licenses = await Promise.all(['vue/LICENSE','@lucide/vue/LICENSE','qrcode/
   readFile(path.join(root, 'node_modules', name), 'utf8')))
 await writeFile(path.join(outDir, 'NOTICE.txt'), licenses.join('\n\n'))
 
-// The session runs without a page: in QuickJS on Android and JavaScriptCore on iOS.
-if (android || ios) {
+// The session runs without a page: inside Openfy's Node process on Windows, QuickJS on Android and JavaScriptCore on iOS.
+if (windows || android || ios) {
   const { build: bundle } = await import('esbuild')
+  const { copyFile } = await import('node:fs/promises')
+  if (windows) await copyFile(path.join(root, 'social/windows/pipe.mjs'), path.join(outDir, 'pipe.mjs'))
   await bundle({
-    entryPoints: [path.join(root, ios ? 'social/ios/session.ts' : 'social/android/session.ts')], outfile: path.join(outDir, 'session.js'),
-    platform: 'browser', target: ios ? 'safari17' : 'es2020', format: 'iife',
+    ...(windows ? { entryPoints: [path.join(root, 'social/windows/session.ts')], outfile: path.join(outDir, 'session.mjs'),
+      platform: 'node', target: 'node22', format: 'esm' } :
+    { entryPoints: [path.join(root, ios ? 'social/ios/session.ts' : 'social/android/session.ts')], outfile: path.join(outDir, 'session.js'),
+      platform: 'browser', target: ios ? 'safari17' : 'es2020', format: 'iife' }),
     bundle: true, minify: true,
     define: { 'process.env.NODE_ENV': '"production"', 'navigator.onLine': 'true', 'localStorage': 'preferences', 'window.matchMedia': 'motionQuery',
       '__VUE_OPTIONS_API__': 'false', '__VUE_PROD_DEVTOOLS__': 'false', '__VUE_PROD_HYDRATION_MISMATCH_DETAILS__': 'false',
       'import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN': JSON.stringify(origin) },
     banner: { js: 'const preferences = { getItem: () => null, setItem() {} }, motionQuery = () => ({ matches: globalThis.__openfyReduced === true })' +
-      ', navigator = {};' },
+      (windows ? '' : ', navigator = {};') },
     plugins: [{ name: 'native-storage', setup(b) {
       b.onResolve({ filter: /^\.\/storage$/ }, () => ({ path: path.join(root, 'social/windows/records.ts') }))
     } }],

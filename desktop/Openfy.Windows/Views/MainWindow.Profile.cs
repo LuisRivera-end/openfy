@@ -14,10 +14,13 @@ namespace Openfy.Windows.Views;
 public sealed partial class MainWindow
 {
     private sealed record SidebarIdentity(string? Owner, string? Name, string? Handle, string? Bio,
-        string? Visibility, string? Color, string? Avatar, string? Banner, bool Connected, YouTubeSong? Anthem, int AnthemStart);
+        string? Visibility, string? Color, string? Avatar, string? Banner, bool Connected, YouTubeSong? Anthem, int AnthemStart,
+        Dictionary<string, string>? Theme);
 
     private SidebarIdentity? sidebarIdentity;
     private BitmapImage? profilePhoto, profileCover;
+    private Dictionary<string, string>? profileCoverTheme;
+    private ProfileBrushes? cardBrushes;
     private Button? profileButton;
     private Flyout? profileCard;
     private Action? paintProfileShortcut, paintProfileCard;
@@ -32,7 +35,10 @@ public sealed partial class MainWindow
         if (previous?.Anthem?.VideoId != value?.Anthem?.VideoId || previous?.AnthemStart != value?.AnthemStart) EndProfileAudio("card");
         if (previous?.Owner != value?.Owner || value == null) profileCard?.Hide();
         if (previous?.Owner != value?.Owner || previous?.Avatar != value?.Avatar) profilePhoto = null;
-        if (previous?.Owner != value?.Owner || previous?.Banner != value?.Banner) profileCover = null;
+        if (previous?.Owner != value?.Owner || previous?.Banner != value?.Banner) {
+            profileCover = null;
+            profileCoverTheme = null;
+        }
         sidebarIdentity = value;
         paintProfileShortcut?.Invoke();
         paintProfileCard?.Invoke();
@@ -52,7 +58,12 @@ public sealed partial class MainWindow
         await image.SetSourceAsync(stream);
         if (!Current()) return;
         if (kind == "avatar") profilePhoto = image;
-        else profileCover = image;
+        else {
+            profileCover = image;
+            var pixels = await BannerSampleAsync(stream);
+            if (!Current()) return;
+            PostSocial(new { action = "cardPalette", owner, id, pixels });
+        }
         paintProfileShortcut?.Invoke();
         paintProfileCard?.Invoke();
     }
@@ -65,7 +76,7 @@ public sealed partial class MainWindow
         return line;
     }
 
-    private Grid ProfileAvatar(int size, out Action paint)
+    private Grid ProfileAvatar(int size, out Action paint, ProfileBrushes? colors = null, bool presence = true)
     {
         var avatar = new Grid { Width = size, Height = size };
         var initial = Ui.Text("", size * .45, true);
@@ -81,11 +92,11 @@ public sealed partial class MainWindow
         paint = () => {
             var me = sidebarIdentity;
             initial.Text = me?.Name is { Length: > 0 } name ? StringInfo.GetNextTextElement(name).ToUpperInvariant() : "♪";
-            initial.Foreground = Ui.Brush(Ui.P.OnAccent);
-            face.Background = Ui.Brush(Ui.P.Accent);
+            initial.Foreground = colors?.OnAccent ?? Ui.Brush(Ui.P.OnAccent);
+            face.Background = colors?.Accent ?? Ui.Brush(Ui.P.Accent);
             photo.Source = profilePhoto;
-            dot.Visibility = me == null ? Visibility.Collapsed : Visibility.Visible;
-            dot.BorderBrush = Ui.Brush(Ui.P.Surface);
+            dot.Visibility = !presence || me == null ? Visibility.Collapsed : Visibility.Visible;
+            dot.BorderBrush = colors?.Top ?? Ui.Brush(Ui.P.Surface);
             dot.Background = Ui.Brush(me?.Connected == true && model.InternetAvailable ? "#31C77B" : Ui.P.StatusOffline);
         };
         return avatar;
@@ -157,7 +168,7 @@ public sealed partial class MainWindow
 
     private async Task ConfirmSignOutAsync()
     {
-        if (confirmingSignOut || released || sidebarIdentity?.Owner is not { } owner) return;
+        if (confirmingSignOut || released || (sidebarIdentity?.Owner ?? friendsView?.Owner) is not { } owner) return;
         confirmingSignOut = true;
         try
         {
@@ -168,10 +179,10 @@ public sealed partial class MainWindow
                 XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme,
                 Title = "¿Cerrar sesión?",
                 Content = "Tu música y tus descargas seguirán en este dispositivo. Para volver a usar tu cuenta tendrás que iniciar sesión.",
-                PrimaryButtonText = "Cerrar sesión", CloseButtonText = "Cancelar",
-                // A default button would also take the red accent, so neither is marked.
+                // Without a default, WinUI focuses the first button without applying the accent to it.
+                PrimaryButtonText = "Cancelar", SecondaryButtonText = "Cerrar sesión",
                 DefaultButton = ContentDialogButton.None,
-                PrimaryButtonStyle = (Style)Application.Current.Resources["AccentButtonStyle"]
+                SecondaryButtonStyle = (Style)Application.Current.Resources["AccentButtonStyle"]
             };
             foreach (var (state, fill) in new[] { ("", "#C9353B"), ("PointerOver", "#D6454B"), ("Pressed", "#B02C32") })
             {
@@ -180,9 +191,7 @@ public sealed partial class MainWindow
                 dialog.Resources["AccentButtonForeground" + state] = Ui.Brush("#FFFFFF");
             }
             ClayVisuals.StyleDialog(dialog);
-            // Enter must not sign out by accident.
-            dialog.Opened += (_, _) => DialogButton("CloseButton")?.Focus(FocusState.Programmatic);
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary && !released && sidebarIdentity?.Owner == owner)
+            if (await dialog.ShowAsync() == ContentDialogResult.Secondary && !released && (sidebarIdentity?.Owner ?? friendsView?.Owner) == owner)
                 PostSocial(new { v = 1, action = "signout", owner });
         }
         catch (Exception) { /* Another open dialog or a closing window leaves the session untouched. */ }
@@ -194,24 +203,26 @@ public sealed partial class MainWindow
     {
         if (profileButton == null || profileCard != null || released) return;
         if (sidebarIdentity == null) { OpenFriends(shortcut: "mine"); return; }
-        var surface = Ui.Brush(Ui.P.Surface);
+        var colors = cardBrushes = new ProfileBrushes();
+        var surface = colors.Top;
         var style = new Style(typeof(FlyoutPresenter));
         style.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(0)));
         style.Setters.Add(new Setter(Control.BackgroundProperty, surface));
-        style.Setters.Add(new Setter(Control.BorderBrushProperty, Ui.Brush(ThemePalette.WithAlpha(Ui.P.Overlay, 0x20))));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, colors.Hairline));
         style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(1)));
         style.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(Ui.IsMinimal ? 0 : 16)));
         var flyout = profileCard = new Flyout { Placement = FlyoutPlacementMode.TopEdgeAlignedLeft, FlyoutPresenterStyle = style };
-        var panel = new StackPanel { Width = 300, Background = surface, RequestedTheme = root.ActualTheme };
+        var panel = new StackPanel { Width = 300, Background = colors.Wash, RequestedTheme = root.ActualTheme };
         var cover = new Image { Stretch = Stretch.UniformToFill };
         var banner = new Grid { Height = 100, Children = { cover } };
         panel.Children.Add(banner);
         var head = new Grid { Margin = new(16, -34, 16, 0) };
-        var avatar = ProfileAvatar(64, out var paintAvatar);
+        var avatar = ProfileAvatar(64, out var paintAvatar, colors);
         avatar.Margin = new(4);
         head.Children.Add(new Grid { HorizontalAlignment = HorizontalAlignment.Left,
             Children = { new Border { Background = surface, CornerRadius = new(36) }, avatar } });
         var audience = Ui.Muted("", 12);
+        audience.Foreground = colors.Muted;
         var audienceIcon = new FontIcon { FontSize = 13, Foreground = audience.Foreground };
         var badge = Ui.Row(audienceIcon, audience);
         badge.Spacing = 6;
@@ -222,29 +233,32 @@ public sealed partial class MainWindow
         panel.Children.Add(head);
         var name = ProfileLine(22, true);
         var handle = ProfileLine(13);
-        handle.Foreground = Ui.Brush(Ui.P.TextMuted);
+        name.Foreground = colors.Text;
+        handle.Foreground = colors.Muted;
         var bio = Ui.Text("", 13);
+        bio.Foreground = colors.Text;
         bio.MaxLines = 2;
         bio.TextTrimming = TextTrimming.CharacterEllipsis;
         bio.Margin = new(0, 8, 0, 0);
         panel.Children.Add(new StackPanel { Margin = new(20, 5, 20, 14), Children = { name, handle, bio } });
         var songName = ProfileLine(13, true);
         var artist = ProfileLine(12);
-        artist.Foreground = Ui.Brush(Ui.P.TextMuted);
+        songName.Foreground = colors.Text;
+        artist.Foreground = colors.Muted;
         var songText = new StackPanel { Children = { songName, artist } };
         var play = Ui.Icon("play", 16);
-        Ui.Tint(play, Ui.Brush(Ui.P.Text));
+        Ui.Tint(play, colors.Text);
         var songRow = new Grid { ColumnSpacing = 12 };
         songRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         songRow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         Grid.SetColumn(songText, 1);
         var thumbnail = new Image { Width = 38, Height = 38, Stretch = Stretch.UniformToFill };
-        var placeholder = new FontIcon { Glyph = "\uE8D6", FontSize = 18, Foreground = Ui.Brush(Ui.P.TextMuted) };
+        var placeholder = new FontIcon { Glyph = "\uE8D6", FontSize = 18, Foreground = colors.Muted };
         var sleeve = new Border {
-            CornerRadius = new(6), Background = Ui.Brush(Ui.P.Raised),
+            CornerRadius = new(6), Background = colors.Top,
             Child = new Grid { Width = 38, Height = 38, Children = { placeholder, thumbnail } }
         };
-        var stop = new FontIcon { Glyph = "\uE71A", FontSize = 15, Foreground = Ui.Brush(Ui.P.Text) };
+        var stop = new FontIcon { Glyph = "\uE71A", FontSize = 15, Foreground = colors.Text };
         songRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         Grid.SetColumn(play, 2);
         Grid.SetColumn(stop, 2);
@@ -256,38 +270,32 @@ public sealed partial class MainWindow
             if (sidebarIdentity?.Anthem is not { } song || !SocialContract.Valid(song)) return;
             if (profileAudioKey == "card") EndProfileAudio("card");
             else _ = model.RunAsync(() => ListenToProfileAsync("card", song.VideoId, sidebarIdentity.AnthemStart));
-        });
+        }, palette: Ui.P);
         AutomationProperties.SetAutomationId(anthem, "profile.anthem");
         anthem.HorizontalAlignment = anthem.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         anthem.CornerRadius = new(Ui.IsMinimal ? 0 : 12);
         anthem.Margin = new(16, 0, 16, 12);
         anthem.Padding = new(14, 7, 12, 7);
+        colors.Style(anthem);
+        anthem.BorderBrush = colors.Hairline;
+        anthem.BorderThickness = new(1);
         anthem.Content = songRow;
         panel.Children.Add(anthem);
-        var edit = Ui.PrimaryButton("Editar perfil", () => OpenFriends(shortcut: "edit"));
-        AutomationProperties.SetAutomationId(edit, "profile.edit");
-        var editLabel = Ui.Text("Editar perfil", 13, true);
-        editLabel.Foreground = edit.Foreground;
-        edit.Content = Ui.Row(new FontIcon { Glyph = "\uE70F", FontSize = 14, Foreground = edit.Foreground }, editLabel);
-        edit.Margin = new(16, 0, 16, 10);
-        edit.HorizontalAlignment = HorizontalAlignment.Stretch;
-        edit.MinHeight = 36;
-        edit.Padding = new(10, 6, 10, 6);
-        panel.Children.Add(edit);
         var actions = new StackPanel { Margin = new(8, 0, 8, 8) };
         void Add(string title, string target, string glyph)
         {
-            var item = Ui.Button(title, () => OpenFriends(shortcut: target));
+            var item = Ui.Button(title, () => OpenFriends(shortcut: target), palette: Ui.P);
             item.MinHeight = 40;
-            item.Background = Ui.Brush("#00000000");
-            item.BorderThickness = new(0);
+            colors.Style(item, flat: true);
             item.CornerRadius = new(Ui.IsMinimal ? 0 : 9);
             item.Padding = new(12, 0, 12, 0);
             item.HorizontalAlignment = item.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            var icon = new FontIcon { Glyph = glyph, FontSize = 16, Foreground = Ui.Brush(Ui.P.TextMuted) };
-            var arrow = Ui.Icon("forward", 15);
+            var icon = new FontIcon { Glyph = glyph, FontSize = 16, Foreground = colors.Muted };
+            var arrow = ProfileIcon("forward", 15, colors.Muted);
             arrow.HorizontalAlignment = HorizontalAlignment.Right;
-            var line = Ui.Row(icon, Ui.Text(title, 14));
+            var label = Ui.Text(title, 14);
+            label.Foreground = colors.Text;
+            var line = Ui.Row(icon, label);
             line.Spacing = 12;
             item.Content = new Grid { Children = { line, arrow } };
             AutomationProperties.SetAutomationId(item, "profile." + target);
@@ -295,11 +303,11 @@ public sealed partial class MainWindow
         }
         Add("Ver mi perfil", "mine", "\uE77B");
         Add("Privacidad", "privacy", "\uE72E");
-        Add("Cuenta y dispositivos", "account", "\uE772");
+        Add("Cuenta y sesiones", "account", "\uE772");
         actions.Margin = new(8, 0, 8, 10);
         panel.Children.Add(actions);
-        var danger = Ui.Brush(Ui.P.Danger);
-        var leave = Ui.Button("Cerrar sesión", () => _ = ConfirmSignOutAsync());
+        var danger = colors.Danger;
+        var leave = Ui.Button("Cerrar sesión", () => _ = ConfirmSignOutAsync(), palette: Ui.P);
         AutomationProperties.SetAutomationId(leave, "profile.signout");
         var leaveLabel = Ui.Text("Cerrar sesión", 13, true);
         leaveLabel.Foreground = danger;
@@ -319,15 +327,19 @@ public sealed partial class MainWindow
         panel.Children.Add(leave);
         paintProfileCard = () => {
             if (sidebarIdentity is not { } me) return;
+            if ((profileCoverTheme ?? me.Theme) is { } theme) {
+                colors.Apply(theme);
+                panel.RequestedTheme = theme["colorScheme"] == "light" ? ElementTheme.Light : ElementTheme.Dark;
+            }
             paintAvatar();
             cover.Source = profileCover;
-            banner.Background = Ui.Gradient(Palette.NormalizeSeed(me.Color) ?? Ui.P.Accent, Ui.P.Raised);
+            banner.Background = Ui.Gradient(Palette.NormalizeSeed(me.Color) ?? Ui.P.Accent, me.Theme?["--of-top"] ?? Ui.P.Raised);
             name.Text = me.Name;
             handle.Text = "@" + me.Handle;
             audienceIcon.Glyph = me.Visibility == "public" ? "\uE774" : "\uE72E";
             audience.Text = me.Visibility == "public" ? "Perfil público" : "Perfil privado";
             anthem.Visibility = SocialContract.Valid(me.Anthem) ? Visibility.Visible : Visibility.Collapsed;
-            var art = SocialContract.Cover(me.Anthem);
+            var art = ProfileArt(me.Anthem);
             if ((thumbnail.Source as BitmapImage)?.UriSource != art)
                 thumbnail.Source = art == null ? null : new BitmapImage(art) { DecodePixelWidth = 90 };
             stop.Visibility = profileAudioKey == "card" ? Visibility.Visible : Visibility.Collapsed;
@@ -343,6 +355,7 @@ public sealed partial class MainWindow
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         flyout.Closed += (_, _) => {
             paintProfileCard = null;
+            cardBrushes = null;
             EndProfileAudio("card");
             profileCard = null;
             Ui.ReleaseTree(panel, permanent: true);

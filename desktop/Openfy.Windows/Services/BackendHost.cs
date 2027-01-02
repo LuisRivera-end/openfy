@@ -11,6 +11,7 @@ namespace Openfy.Windows.Services;
 public record BackendOptions(string Workspace, string DataDirectory, int Port);
 public sealed class BackendHost(BackendClient api, BackendOptions? options = null) : IAsyncDisposable
 {
+    internal FriendsChannel? Friends { get; private set; }
     private NamedPipeServerStream? pipe;
     private StreamWriter? writer;
     private Process? child;
@@ -83,8 +84,9 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
         pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var info = new ProcessStartInfo(node) { WorkingDirectory = Root, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        info.ArgumentList.Add(Path.Combine(Root, "scripts", "serve.mjs"));
         foreach (var value in environment) info.Environment[value.Key] = value.Value;
+        Friends = new FriendsChannel(info);
+        info.ArgumentList.Add(Path.Combine(Root, "scripts", "serve.mjs"));
         info.Environment["NITRO_PORT"] = Port.ToString();
         info.Environment["OPENFY_STATE_DIR"] = stateDir;
         if (lanActive && syncIdentity != null && syncServer != null)
@@ -251,6 +253,8 @@ public sealed class BackendHost(BackendClient api, BackendOptions? options = nul
         Connected = false;
         syncServer?.SetBackendPort(0);
         lifetime?.Cancel();
+        Friends?.Dispose();
+        Friends = null;
         writer = null;
         pipe?.Dispose(); pipe = null;
         job?.Dispose(); job = null;
