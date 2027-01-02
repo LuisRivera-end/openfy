@@ -22,7 +22,10 @@
 .of-social.of-profile.of-compact:not(.of-integrated) .of-head {
   background:var(--of-top);margin-inline:calc(-1 * var(--of-pad));padding-inline:var(--of-pad);color:var(--text)
 }
-.of-social.of-profile .of-head .of-icon {background:#0e10168c;color:white;border:1px solid #fff3;backdrop-filter:blur(20px)}
+.of-social.of-profile .of-head :is(.of-icon,.of-chip) {
+  background:var(--of-lift);color:var(--text);border:1px solid var(--of-hair)
+}
+.of-social.of-profile .of-head :is(.of-icon,.of-chip):hover {background:var(--of-surface)}
 .of-social.of-profile.of-integrated .of-head {
   position:absolute;top:calc(var(--of-banner) - 64px);right:var(--of-pad);height:44px;margin:0;z-index:2
 }
