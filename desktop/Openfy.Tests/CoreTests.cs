@@ -157,6 +157,17 @@ public class CoreTests
     [InlineData(false, true, true, false)] [InlineData(true, false, true, false)] [InlineData(true, true, false, false)] [InlineData(true, true, true, true)]
     public void InactiveAndReducedMotionViewsStopRendering(bool visible, bool playing, bool effects, bool reduced)
         => Assert.Equal(0, RenderPolicy.Target(240, visible, playing, effects, reduced, false, false));
+    [Theory]
+    [InlineData(10, 10, 300, 1000, false)]      // Nothing changed.
+    [InlineData(10, 10.1, 300, 1000, false)]    // A third of a pixel.
+    [InlineData(10, 10.2, 300, 1000, true)]     // More than half a pixel.
+    [InlineData(10, 10.9, 36000, 100, false)]   // A very long track waits at most one second.
+    [InlineData(10, 11, 36000, 100, true)]
+    [InlineData(299.99, 300, 300, 1000, true)]  // The ends are always exact.
+    [InlineData(.01, 0, 300, 1000, true)]
+    [InlineData(10, 10.01, 300, 0, true)]       // Not laid out yet.
+    public void Progress_bars_skip_invisible_moves(double shown, double value, double maximum, double width, bool expected)
+        => Assert.Equal(expected, RenderPolicy.SeekMoves(shown, value, maximum, width));
     [Fact]
     public void CatalogAndLyricsPreserveTheCommonTypescriptFixture()
     {

@@ -281,7 +281,9 @@ public partial class App : Application
     /// <summary>Self-exiting checks and benchmarks: no update driver and no "Novedades" dialog in front of them.</summary>
     private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--recap-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--social-check", "--discord-test", "--discord-live-test", "--video-check"];
     internal static bool CheckRun => VideoBenchmark || Environment.GetCommandLineArgs().Any(CheckModes.Contains);
-    private long? trimAfter;
+    private long? trimAfter, closedPlayersAfter;
+    private bool idleReleased;
+    private static volatile bool windowsHidden;
     private Task? restorePaint;
     private static bool OnScreen(Window? window) => window is { Visible: true, AppWindow.IsVisible: true }
         && window.AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized };
@@ -299,20 +301,60 @@ public partial class App : Application
         model.Engine.Analyzer.Enabled = (compact || full) && model.Playing && model.Settings.Effects && WindowsIntegration.AnimationsEnabled;
 
         // Allow quick restores and window transitions without discarding reusable views.
-        if (primary || full || compact) { trimAfter = null; return; }
+        windowsHidden = !(primary || full || compact);
+        if (!windowsHidden)
+        {
+            trimAfter = null; idleReleased = false;
+            if (!HasClosedPlayer) { closedPlayersAfter = null; return; }
+            closedPlayersAfter ??= Environment.TickCount64 + 8000;
+            if (Environment.TickCount64 < closedPlayersAfter) return;
+            closedPlayersAfter = null;
+            ReleaseClosedPlayers();
+            _ = ReleaseMemoryAsync(null);
+            return;
+        }
+        closedPlayersAfter = null;
         trimAfter ??= Environment.TickCount64 + 8000;
         if (Environment.TickCount64 < trimAfter) return;
-        trimAfter = long.MaxValue;
-        main.ReleaseIdleViews();
-        // Minimized windows still belong to the user. Only discard closed players.
+        // Track changes bring some pages back; hand them over again every few minutes while hidden.
+        trimAfter = Environment.TickCount64 + 300_000;
+        if (!idleReleased)
+        {
+            idleReleased = true;
+            main.ReleaseIdleViews();
+            ReleaseClosedPlayers();
+            Ui.ClearBitmapCache();
+        }
+        _ = ReleaseMemoryAsync(model.Host.ProcessId);
+    }
+    private bool HasClosedPlayer => mini?.AppWindow.IsVisible == false || widget?.AppWindow.IsVisible == false || fullscreen?.AppWindow.IsVisible == false;
+    // Minimized windows still belong to the user. Only discard closed players.
+    private void ReleaseClosedPlayers()
+    {
         if (mini?.AppWindow.IsVisible == false) { mini.Destroy(); mini = null; }
         if (widget?.AppWindow.IsVisible == false) { widget.Destroy(); widget = null; }
         if (fullscreen?.AppWindow.IsVisible == false) { fullscreen.Destroy(); fullscreen = null; }
-        Ui.ClearBitmapCache();
-        // No synchronous collection or finalizer wait on the UI/audio threads.
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false, compacting: false);
-        _ = Task.Run(ReleaseUnusedHeapPages);
     }
+    /// <summary>
+    /// Frees what the released views held. Finalizers hand the XAML objects back to the UI thread, so the native heap
+    /// is only worth decommitting afterwards. While every window is hidden Windows also takes back the resident pages
+    /// of both processes; the few that playback needs return on demand.
+    /// </summary>
+    private static Task ReleaseMemoryAsync(int? backend) => Task.Run(async () => {
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        await Task.Delay(500);
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        ReleaseUnusedHeapPages();
+        if (backend == null || !windowsHidden) return;
+        try
+        {
+            using var own = System.Diagnostics.Process.GetCurrentProcess(); using var node = System.Diagnostics.Process.GetProcessById(backend.Value);
+            K32EmptyWorkingSet(own.Handle); K32EmptyWorkingSet(node.Handle);
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { /* The backend may be restarting. */ }
+    });
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool K32EmptyWorkingSet(nint process);
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct HeapOptimization { public uint Version, Flags; }
@@ -322,7 +364,7 @@ public partial class App : Application
 
     private static void ReleaseUnusedHeapPages()
     {
-        // Ask Windows to decommit unused native heap blocks. Keep the live working set warm.
+        // Ask Windows to decommit unused native heap blocks.
         const int HeapOptimizeResources = 3;
         var info = new HeapOptimization { Version = 1 };
         HeapSetInformation(0, HeapOptimizeResources, ref info, (nuint)System.Runtime.InteropServices.Marshal.SizeOf<HeapOptimization>());
@@ -870,6 +912,13 @@ public partial class App : Application
             if (scenario == "tray") { await BenchmarkTrayAsync(); return; }
             if (scenario != "idle" && model.Library.Tracks.Count > 0) await model.PlayAsync(model.Describe(new("local", model.Library.Tracks[0].Id)));
             if (scenario is "animated" or "limited") { OpenPlayer("mini"); OpenPlayer("widget"); OpenPlayer("fullscreen"); }
+            if (scenario is "fullscreen" or "mini" or "widget") OpenPlayer(scenario);
+            // A realistic session: Big Picture opened and closed, then a walk through the main sections.
+            if (scenario == "session")
+            {
+                await Task.Delay(1000); OpenPlayer("fullscreen"); await Task.Delay(4000); fullscreen!.Close(); await Task.Delay(700);
+                foreach (string view in new[] { "library", "favorites", "downloads", "settings", "home" }) { model.ShowLocal(view); await Task.Delay(900); }
+            }
             await model.Store.WriteAsync("benchmark-ready", new { scenario, pid = Environment.ProcessId, node = model.Host.ProcessId, rendering = model.RenderDiagnostics() });
             await Task.Delay(TimeSpan.FromMinutes(2));
         }

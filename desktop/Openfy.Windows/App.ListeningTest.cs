@@ -38,7 +38,7 @@ public partial class App
                 long resident = process.WorkingSet64, committed = process.PrivateMemorySize64;
                 long managed = GC.GetTotalMemory(false), heap = GC.GetGCMemoryInfo().TotalCommittedBytes;
                 double played = model.Engine.Position - start;
-                if (!model.Playing || played < 10 || model.MainWindowVisible || trimAfter != long.MaxValue)
+                if (!model.Playing || played < 10 || model.MainWindowVisible || !idleReleased)
                     throw new IOException("La reproducción o la limpieza en bandeja falló.");
                 var frame = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var watch = new Stopwatch();

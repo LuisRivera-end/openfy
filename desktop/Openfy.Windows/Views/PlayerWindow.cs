@@ -137,7 +137,7 @@ public sealed partial class PlayerWindow : Window
         void Place(UIElement element) { if (stage != null) stage.Children.Add(element); else content.Children.Add(element); }
 
         // The mini keeps a shorter header so the sung line fits above the transport; Big Picture grows for the 46 px mode pill.
-        var top = new Grid { MinHeight = full ? 44 : double.NaN, Height = full ? double.NaN : mini ? 36 : 44, Margin = new Thickness(0, 0, 0, full ? 20 : mini ? 4 : 10), ColumnSpacing = 10 };
+        var top = new Grid { MinHeight = full ? 44 : 0, Height = full ? double.NaN : mini ? 36 : 44, Margin = new Thickness(0, 0, 0, full ? 20 : mini ? 4 : 10), ColumnSpacing = 10 };
         top.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); top.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) }); top.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var close = Ui.IconButton(full ? "down" : "close", "Cerrar reproductor", Close, 44, Fixed);
         source = PlayerControls.SingleLine(full ? "De tu biblioteca" : "openfy.", full ? 12 : 14, !full, Fixed); source.Foreground = Ui.Brush(full ? "#FFFFFFA0" : "#F4F4F5"); source.VerticalAlignment = VerticalAlignment.Center;

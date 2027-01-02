@@ -37,6 +37,9 @@ public static class RenderPolicy
     public static double Target(double refresh, bool visible, bool playing, bool effects, bool reducedMotion, bool fullscreenOther, bool force24)
         => !visible || !playing || !effects || reducedMotion ? 0 : fullscreenOther || force24 ? Math.Min(24, ValidRefresh(refresh)) : ValidRefresh(refresh);
     private static double ValidRefresh(double refresh) => double.IsFinite(refresh) && refresh >= 10 && refresh <= 1000 ? refresh : 60;
+    /// <summary>False when moving a progress bar would stay under half a pixel and under a second.</summary>
+    public static bool SeekMoves(double shown, double value, double maximum, double width)
+        => shown != value && (width <= 0 || maximum <= 0 || value <= 0 || value >= maximum || Math.Abs(value - shown) >= Math.Min(1, maximum / width / 2));
     public static double? ActiveLyricsTime(IReadOnlyList<LyricsLine> lines, double position)
     {
         int low = 0, high = lines.Count - 1, found = -1;

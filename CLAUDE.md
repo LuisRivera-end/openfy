@@ -92,6 +92,8 @@ Distinguish the installed app from workspace development before telling the user
 
 Add `--filter "FullyQualifiedName~ListeningTests"` for a single xUnit class. `Openfy.Audio.Tests` needs Windows, an audio output device and a built production backend (`.output/`).
 
+`scripts/measure-desktop-footprint.ps1` compares visible and hidden memory, CPU and GPU of a published `Openfy.exe` against a seed library (never the personal one).
+
 `Openfy.exe` accepts `--data-dir`, `--state-dir` and `--port` to run against an isolated library, plus self-exiting checks that write a JSON report: `--startup-check <file>`, `--smoke-test <audio>`, `--youtube-test <videoId>`, `--listening-test <audio>`, `--visual-check <dir>`, `--visual-players <dir> --visual-fixtures <dir>` (fullscreen/mini/widget captures with the Direct3D background composited), `--recap-check <dir>`; the full list is `CheckModes` in `desktop/Openfy.Windows/App.xaml.cs`. Use those isolation flags for any native test run.
 
 Native Android app (Android SDK Platform 37, JDK 25, and a Rust + `cargo-ndk` + NDK toolchain for song recognition; exact versions in `docs/platforms/android/android-native.md`):

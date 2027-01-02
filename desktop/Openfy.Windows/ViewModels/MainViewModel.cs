@@ -190,7 +190,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IAsyncDispos
         }
     }
     public int SelectionGeneration => selectionGeneration;
-    public double Position { get => position; private set { if (position == value) return; position = value; Notify(); Notify(nameof(PositionText)); } }
+    public double Position { get => position; private set {
+        if (position == value) return;
+        // With lyrics on screen this runs 20 times a second; the label only changes once.
+        string before = PositionText; position = value; Notify();
+        if (PositionText != before) Notify(nameof(PositionText));
+    } }
     public bool EnginePositionMatchesSelection => engineKey == Current?.Key && engineGeneration == selectionGeneration;
     /// <summary>Live playback clock for word sweeps and scenes; holds the target position while an asynchronous seek is reopening the engine.</summary>
     public double LivePosition => Engine.Playing && EnginePositionMatchesSelection ? Engine.Position : Position;
