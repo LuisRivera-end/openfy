@@ -50,10 +50,6 @@ internal data class FriendsColors(
                 color("--of-hair") ?: return null, color("--of-accent") ?: return null, color("--of-ink") ?: return null,
                 theme?.get("colorScheme") == "light")
         }
-        /** Same variables for a form page that opens over these colours. */
-        fun css(theme: Map<String, String>, drawer: Boolean) = if (!drawer) theme else theme + mapOf(
-            "--of-surface" to theme.getValue("--of-top"), "--of-drawer-end" to theme.getValue("--of-bg"),
-            "--of-accent" to theme.getValue("--text"), "--of-ink" to theme.getValue("--of-bg"))
     }
 }
 

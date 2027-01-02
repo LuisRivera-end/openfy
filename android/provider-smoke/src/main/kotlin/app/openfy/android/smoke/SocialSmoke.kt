@@ -50,32 +50,39 @@ private fun checkSession(args: Array<String>) {
     fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull
     fun command(target: String, value: String = "") = send("command") { put("target", target); put("value", value); put("visit", 1) }
     fun view(route: String, test: (JsonObject) -> Boolean = { true }) = await(route, "view") { it.text("route") == route && test(it) }
-    fun rpc(route: String, method: String, vararg list: JsonElement): JsonObject {
-        val id = UUID.randomUUID().toString()
-        send("call") { put("method", method); put("args", JsonArray(list.toList())); put("target", route); put("id", id); put("visit", 1) }
-        return await(method, "answer") { it.text("id") == id }.also { check(it["error"] == null) { "$method: ${it.text("error")}" } }
-    }
     val started = System.nanoTime()
-    send("init") { put("origin", origin); put("process", UUID.randomUUID().toString().replace("-", "")); put("foreground", true); put("reduced", false) }
+    send("init") { put("origin", origin); put("process", UUID.randomUUID().toString().replace("-", "")); put("foreground", true); put("reduced", false); putJsonArray("forms") { add("auth"); add("account") } }
     await("inicio", "ready") { true }
     val readyMs = (System.nanoTime() - started) / 1_000_000
     send("visibility") { put("visible", true); put("visit", 1); put("foreground", true) }
     view("friends")
     command("auth")
     view("auth")
-    rpc("auth", "connect")
     val handle = "android_" + UUID.randomUUID().toString().take(8)
-    rpc("auth", "signIn", buildJsonObject {
-        put("email", "$handle@example.test"); put("password", "Solo-para-pruebas"); put("handle", handle); put("name", handle)
-        put("visibility", "public"); put("mode", "automatic"); put("register", true); put("terms", true)
-    })
+    fun form(key: String) = await("formulario $key", "form") { m -> m.getValue("nodes").jsonArray.any { it.jsonObject.text("key") == key } }
+    fun input(key: String, value: JsonElement = JsonNull, seq: Int? = null) = send("input") {
+        put("target", "auth"); put("key", key); put("data", value); put("visit", 1); if (seq != null) put("seq", seq)
+    }
+    form("switch")
+    input("switch")
+    form("terms")
+    input("email", JsonPrimitive("$handle@example.test"), 1)
+    input("password", JsonPrimitive("Solo-para-pruebas"), 1)
+    input("handle", JsonPrimitive(handle), 1)
+    input("name", JsonPrimitive(handle), 1)
+    input("visibility", JsonPrimitive("public"))
+    input("submit")
+    view("auth") { it.text("error") == "Lee y acepta las normas para crear tu perfil." }
+    input("terms", JsonPrimitive(true))
+    input("submit")
     val status = await("sesión", "status") { it["signed"]?.jsonPrimitive?.booleanOrNull == true }
     check(status.getValue("signed").jsonPrimitive.boolean)
+    // The form itself leads to the new profile.
+    view("mine")
     val login = stored.getValue("active-session").jsonObject.getValue("login").jsonObject
     command("account")
     view("account")
-    val devices = rpc("account", "request", JsonPrimitive("devices"))
-    check(devices.getValue("data").toString().contains("Android")) { "El dispositivo no se identifica como Android" }
+    await("dispositivo Android", "form") { it.text("route") == "account" && it.getValue("nodes").toString().contains("Android") }
     command("mine")
     val mine = view("mine") { it["profile"] is JsonObject }
     check(mine.getValue("profile").jsonObject.text("handle") == handle)
@@ -100,5 +107,5 @@ private fun checkSession(args: Array<String>) {
     for (i in 0 until 50) if (stored.containsKey("active-session")) Thread.sleep(50)
     check(!stored.containsKey("active-session")) { "La sesión sigue guardada" }
     engine.close()
-    println("Sesión de Android correcta: motor listo en $readyMs ms, entrada, perfil, paleta, panel, sesión privada, segundo plano y cierre")
+    println("Sesión de Android correcta: motor listo en $readyMs ms, acceso nativo, perfil, paleta, panel, sesión privada, segundo plano y cierre")
 }

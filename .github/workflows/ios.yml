@@ -182,7 +182,7 @@ jobs:
           for (const test of JSON.parse(readFileSync(dir + 'manifest.json', 'utf8'))) {
             for (const item of test.attachments ?? []) {
               if (item.suggestedHumanReadableName?.startsWith('Amigos-iOS')) {
-                const name = item.suggestedHumanReadableName.startsWith('Amigos-iOS-perfil') ? 'Amigos-iOS-perfil' : 'Amigos-iOS'
+                const name = item.suggestedHumanReadableName.replace(/_\d+_.*$|\.png$/, '')
                 copyFileSync(dir + item.exportedFileName, 'ios/build/studio-check/' + name + '.png')
               }
               if (item.suggestedHumanReadableName?.startsWith('Escenas-iOS')) {
@@ -464,7 +464,7 @@ jobs:
           for file in index.html NOTICE.txt scenes/aurora.webp scenes/3d-spiral-galaxy.webp; do
             [ -s "$app/scenes-player/$file" ] || { echo "Falta scenes-player/$file" >&2; exit 1; }
           done
-          for file in index.html style.css social.js session.js NOTICE.txt; do
+          for file in index.html social.js session.js NOTICE.txt; do
             [ -s "$app/social/$file" ] || { echo "Falta social/$file" >&2; exit 1; }
           done
           plutil -convert json -o Info.json "$plist"

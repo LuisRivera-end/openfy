@@ -1,9 +1,7 @@
 package app.openfy.android.social
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.webkit.ValueCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,12 +15,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,7 +39,7 @@ internal fun FriendsSummary(social: SocialState) {
     }
 }
 
-/** Native Friends. Only the temporary forms open a browser, and it ends with them. */
+/** Native Friends. Nothing here opens a browser. */
 @Composable
 internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song?, player: PlayerState, library: LibraryState) {
     if (!social.started) return
@@ -55,32 +53,44 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
 
     val scope = rememberCoroutineScope()
     val canFind by rememberUpdatedState(active && !scanning)
-    val pages = remember(social.visit) { mutableStateListOf<FriendsPage>() }
     val radio = remember(social) {
-        SocialBluetooth(context.applicationContext) { value -> if (canFind) pages.forEach { it.send("near") { put("value", value) } } }
+        SocialBluetooth(context.applicationContext) { value -> if (canFind) social.found("near", value) }
     }
     var nearToken by remember { mutableStateOf("") }
     var asked by remember(social.visit) { mutableStateOf(false) }
     val permit = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (nearToken.isNotEmpty()) radio.start(nearToken)
     }
-    var document by remember { mutableStateOf<Triple<FriendsPage, String, String>?>(null) }
+    var document by remember { mutableStateOf<Pair<String, (String?) -> Unit>?>(null) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        val (page, id, text) = document ?: return@rememberLauncherForActivityResult
+        val (text, done) = document ?: return@rememberLauncherForActivityResult
         document = null
         scope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching { requireNotNull(context.contentResolver.openOutputStream(requireNotNull(uri), "wt")).use { it.write(text.toByteArray()) } }.isSuccess
             }
-            page.reply(id, error = if (saved) null else "No se guardó la copia. Tu cuenta se conserva.")
+            done(if (saved) null else "No se guardó la copia. Tu cuenta se conserva.")
         }
+    }
+    var picking by rememberSaveable { mutableStateOf("") }
+    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri?.scheme == "content") social.pick("edit", uri, picking == "banner")
+        picking = ""
     }
     DisposableEffect(social) {
         social.screen = object : FriendsScreen {
-            override fun export(page: FriendsPage, id: String, text: String) {
+            override fun export(text: String, done: (String?) -> Unit) {
                 check(document == null)
-                document = Triple(page, id, text)
+                document = text to done
                 export.launch("Openfy-biblioteca.json")
+            }
+            override fun copy(text: String): Boolean {
+                val clipboard = context.getSystemService(android.content.ClipboardManager::class.java) ?: return false
+                return runCatching { clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Openfy", text)) }.isSuccess
+            }
+            override fun share(text: String, title: String) {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, title)
+                context.startActivity(Intent.createChooser(send, title))
             }
             override fun near(token: String) {
                 nearToken = if (canFind && SocialWire.bytes(token) != null) token else ""
@@ -89,6 +99,11 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
                 else { asked = true; permit.launch(SocialBluetooth.permissions) }
             }
             override fun external(url: String) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            override fun pick(banner: Boolean) {
+                if (picking.isNotEmpty()) return
+                picking = if (banner) "banner" else "avatar"
+                choose.launch(if (banner) arrayOf("image/*", "video/*") else arrayOf("image/*"))
+            }
             override fun scan() { if (canFind) { radio.stop(); scanning = true } }
         }
         onDispose { radio.stop(); social.screen = null }
@@ -120,26 +135,40 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
         if (view.page.isNotEmpty()) key(view.page, under[0], social.visit) {
             if (view.profilePage) FriendProfile(social, view, lower, interactive = !view.drawer && view.route != "share")
             else Box(Modifier.fillMaxSize().background(app.bg).blockUnderlyingTouches().safeDrawingPadding().imePadding()) {
-                FriendsForm(social, view, view.page, app, null, pages)
+                FriendsNativeForm(social, view, view.page, app)
             }
         }
-        if (view.route == "share") FriendsForm(social, view, "share", lower, theme, pages)
+        if (view.route == "share") ShareSheet(social, view, lower)
         if (view.drawer) {
             if (layered) Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = social::dismiss))
             FriendsDrawer(social, view, if (layered && view.profilePage) lower.drawer() else app, layered && view.profilePage) {
-                if (view.form) key(view.route) { FriendsForm(social, view, view.route, app, theme?.takeIf { layered }?.let { FriendsColors.css(it, true) }, pages) }
+                if (view.native) key(view.route) { FriendsNativeForm(social, view, view.route, if (layered && view.profilePage) lower.drawer() else app) }
                 else FriendsPeople(social, view, if (layered && view.profilePage) lower.drawer() else app)
             }
         }
     }
     if (scanning) QrScannerOverlay(onScanned = {}, onDismiss = { scanning = false }, onInvitation = { raw ->
         scanning = false
-        pages.forEach { it.send("scan") { put("value", raw) } }
+        social.found("scan", raw)
     })
     SystemBarAppearance(!(if (view?.drawer == true && !layered) app else lower).light)
     val dark = OpenfyTheme.isDark
     val activity = androidx.activity.compose.LocalActivity.current as? androidx.activity.ComponentActivity
     DisposableEffect(dark) { onDispose { activity?.applyEdgeToEdgeBars(dark) } }
+}
+
+/** The library over the profile, to choose what to share. */
+@Composable
+private fun ShareSheet(social: SocialState, view: FriendsView, colors: FriendsColors) {
+    Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+        // A sibling: a clickable parent would merge the whole sheet into one element for screen readers.
+        Box(Modifier.matchParentSize().background(Color(0x99000000)).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Cerrar") { social.command("back") })
+        Box(Modifier.statusBarsPadding().padding(top = 28.dp).widthIn(max = 640.dp).fillMaxSize()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(colors.surface)
+            .blockUnderlyingTouches().navigationBarsPadding().imePadding().testTag("friends-share")) {
+            FriendsNativeForm(social, view, "share", colors)
+        }
+    }
 }
 
 /** Playback and library changes that the session publishes, open or closed. */
@@ -179,59 +208,7 @@ private fun FriendsDrawer(social: SocialState, view: FriendsView, colors: Friend
     Column(Modifier.graphicsLayer { translationX = (1 - enter.value) * shift; alpha = enter.value }
         .widthIn(max = SocialWire.DRAWER_WIDTH.dp).fillMaxSize().background(fill).testTag("friends-drawer")
         .blockUnderlyingTouches().safeDrawingPadding().imePadding()) {
-        if (!view.form) FriendsHeader(social, view, colors)
+        FriendsHeader(social, view, colors)
         content()
     }
 }
-
-/** One form inside its own browser. Leaving the composition destroys it. */
-@Composable
-private fun FriendsForm(social: SocialState, view: FriendsView, route: String, colors: FriendsColors, profile: Map<String, String>?, pages: MutableList<FriendsPage>) {
-    val context: Context = LocalContext.current
-    val page = remember { social.openPage(context, view, route) }
-    var pending by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
-    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        pending?.onReceiveValue(uri?.takeIf { it.scheme == "content" }?.let { arrayOf(it) })
-        pending = null
-    }
-    DisposableEffect(page) {
-        pages += page
-        page.chooseFile = { callback, video ->
-            pending?.onReceiveValue(null)
-            pending = callback
-            choose.launch(if (video) arrayOf("image/*", "video/*") else arrayOf("image/*"))
-        }
-        onDispose { pending?.onReceiveValue(null); pages -= page }
-    }
-    val style = OpenfyTheme.style
-    val app = OpenfyTheme.colors
-    val top = view.route == route
-    Box(Modifier.fillMaxSize().then(if (route == "share") Modifier.safeDrawingPadding().imePadding() else Modifier), Alignment.Center) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val height = maxHeight.value
-            LaunchedEffect(page.ready, colors, style, app, profile, height) {
-                if (page.ready) page.send("visibility") {
-                    put("target", route); put("visit", page.visit); put("height", height)
-                    put("light", if (profile != null) profile["colorScheme"] == "light" else colors.light)
-                    put("theme", if (style == OpenfyThemeStyle.Plain) "classic" else style.name.lowercase())
-                    if (profile != null) putJsonObject("profile") { profile.forEach { (key, value) -> put(key, value) } }
-                    putJsonObject("palette") {
-                        put("bg", app.bg.hex()); put("surface", app.surface.hex()); put("raised", app.raised.hex())
-                        put("text", app.text.hex()); put("text-muted", app.textMuted.hex())
-                        put("accent", app.accent.hex()); put("on-accent", app.onAccent.hex())
-                    }
-                }
-            }
-            AndroidView({ page.view }, Modifier.fillMaxSize().testTag("friends-form"), onRelease = { social.closePage(page) })
-        }
-        if (!page.ready) CircularProgressIndicator(color = colors.accent)
-    }
-    // The page kept its draft under the side panel. Ask for what changed meanwhile.
-    var waited by remember { mutableStateOf(false) }
-    LaunchedEffect(top, page.ready) {
-        if (!top) waited = true
-        else if (waited && page.ready) { waited = false; social.refreshPage(page) }
-    }
-}
-
-private fun Color.hex() = "#%06x".format(toArgb() and 0xffffff)

@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Openfy is a local personal music library with optional, separately hosted social accounts. One Node/Nitro server owns a SQLite library and serves two clients:
 
 - a Nuxt 4 PWA (`app/`), used mainly from an iPhone over Tailscale, with offline downloads;
-- a native Windows app (`desktop/`, .NET 10 / WinUI 3; bounded local `WebView2` surfaces for the annual Recap story, Big Picture Scenes and temporary Friends forms) that launches and supervises that same Node server.
+- a native Windows app (`desktop/`, .NET 10 / WinUI 3; bounded local `WebView2` surfaces for the annual Recap story and Big Picture Scenes) that launches and supervises that same Node server.
 
 Two standalone mobile clients search, stream and download YouTube Music on the phone without the PC, and optionally sync with Windows over the LAN:
 
@@ -26,7 +26,7 @@ Spanish is the source language for UI strings, error messages and everything in 
 
 In `scripts/configure-social.mjs`, `--check` and `--write` run offline. Only `--verify` calls a configured instance. Run `scripts/test-social-d1.mjs <miniflare> --browser` with Node to exercise the local Worker and simulated identity providers. Also run with `--firebase-google --browser` for the pilot's managed flow (`GOOGLE_AUTH_MODE = "firebase"`). Keep the public support email separate from the verified moderator UID. Keep local tests off the public service.
 
-Keep Friends navigation and profile banners in WinUI. The existing Node process loads the shared controller through `Assets/Social/pipe.mjs`. After building the Windows social assets run `node scripts/test-windows-social.mjs`. Android runs the same session in QuickJS (`social/android/`, `provider/SocialRuntime.kt`) under a Compose UI (`social/*.kt`), with a WebView only while a form is open. After changing `social/windows/`, `social/android/` or that engine also run `node scripts/test-android-social.mjs`. On iOS, `AppServices.social` owns the only Friends session. `SocialRuntime.swift` runs `social/ios/session.ts` in JavaScriptCore with the host functions of `social/android/platform.js`. Keep both hosts in step and check `FriendsTests`. Only temporary forms open a `WKWebView`. Never log pipe messages or protected records. See the [Windows test guide](docs/platforms/windows/performance-and-builds.md) for `--social-banner`, `--social-layout`, `--social-resume` and `--social-measure`.
+Keep Friends navigation and profile banners in WinUI. The existing Node process loads the shared controller through `Assets/Social/pipe.mjs`. After building the Windows social assets run `node scripts/test-windows-social.mjs`. Android runs the same session in QuickJS (`social/android/`, `provider/SocialRuntime.kt`) under a Compose UI (`social/*.kt`). All ten forms are native in every app and none may open a web page. Native forms live in `social/native/forms/`: a presenter owns the rules and publishes nodes, and each app lists the forms it draws in `init.forms`. Change a node in every app at once. After changing `social/windows/`, `social/android/` or that engine also run `node scripts/test-android-social.mjs`. On iOS, `AppServices.social` owns the only Friends session. `SocialRuntime.swift` runs `social/ios/session.ts` in JavaScriptCore with the host functions of `social/android/platform.js`. Keep both hosts in step and check `FriendsTests`. `social/native/main.ts` is the only packaged page. It opens once, never on screen, to move records of older versions. Run `tests/e2e/social-records.spec.ts` after changing it. `social/windows/node.ts` also decodes the QR samples of the Windows scanner. Never log pipe messages or protected records. See the [Windows test guide](docs/platforms/windows/performance-and-builds.md) for `--social-banner`, `--social-layout`, `--social-resume` and `--social-measure`.
 
 On macOS, Friends lives in `macos/Openfy/Social/`: native views over the same session (`social/mac/session.ts` in JavaScriptCore) and a WKWebView only while a form is open. Tests and generated libraries must keep using `SocialRehearsal.origin`, because the session falls back to the public service when no origin is set. Build with `node scripts/build-social.mjs macos/build/social`, start `scripts/social-local.mjs --test --memory` before `MacSocialTests`, and run the `amigos` stability group after changing views or forms.
 
@@ -38,7 +38,7 @@ Share the event protocol in `social/client/live.ts`, `social/service/live.ts` an
 
 Run `node scripts/bench-social.mjs --test` for a synthetic registration, profile and publishing measurement. Use `node scripts/test-social-d1.mjs <miniflare> --playlists` for requests, JSON bytes, storage and D1 rows. Keep the `sharing` and `playlistCache` contract in sync across all four clients. Revalidate on open, resume, play and copy. Cache only metadata and limit the shared catalog to songs in published lists.
 
-Preserve the shared `friendsPanel` contract. The right drawer keeps the current profile or editor mounted (`friendsPanel.keepsPage`) and follows the visible profile palette (`friendsPanel.profilePalette`). Test `friendsPanel.styles` in Classic, Glass, Clay and Minimal. Pass the native `theme` with the palette. Check `friendsPanel.contrast` on light and dark banners. Use `profileClayTint` to preserve the Social background in Clay. Check shortcuts outside fields and dialogs. Keep local PC pairing independent from account sessions. Sharing a playlist from a profile opens a dialog and restores focus on close.
+Preserve the shared `friendsPanel` contract. The right drawer keeps the current profile or editor mounted (`friendsPanel.keepsPage`) and follows the visible profile palette (`friendsPanel.profilePalette`). Test `friendsPanel.styles` in Classic, Glass, Clay and Minimal. Check `friendsPanel.contrast` on light and dark banners. Use `profileClayTint` to preserve the Social background in Clay. Check shortcuts outside fields and dialogs. Keep local PC pairing independent from account sessions. Sharing a playlist from a profile opens a dialog and restores focus on close.
 
 Keep `profileSong` catalog-only and tap-to-play. Preserve integer `anthem.start`, the 30-second cap, the main queue and manual overrides. Check native `searchSongs`, `preview`, `scrubPreview`, `previewProgress` and `stopPreview`. Test profile colors across the entire shell and their removal on exit in `tests/e2e/social.spec.ts` and Windows `--social-check --social-capture`.
 
@@ -95,6 +95,8 @@ Distinguish the installed app from workspace development before telling the user
 ```
 
 Add `--filter "FullyQualifiedName~ListeningTests"` for a single xUnit class. `Openfy.Audio.Tests` needs Windows, an audio output device and a built production backend (`.output/`).
+
+`scripts/measure-desktop-footprint.ps1` compares visible and hidden memory, CPU and GPU of a published `Openfy.exe` against a seed library (never the personal one).
 
 `Openfy.exe` accepts `--data-dir`, `--state-dir` and `--port` to run against an isolated library, plus self-exiting checks that write a JSON report: `--startup-check <file>`, `--smoke-test <audio>`, `--youtube-test <videoId>`, `--listening-test <audio>`, `--visual-check <dir>`, `--visual-players <dir> --visual-fixtures <dir>` (fullscreen/mini/widget captures with the Direct3D background composited), `--recap-check <dir>`; the full list is `CheckModes` in `desktop/Openfy.Windows/App.xaml.cs`. Use those isolation flags for any native test run.
 
@@ -169,7 +171,7 @@ The real library lives in `%LOCALAPPDATA%\Openfy\data` (or `OPENFY_DATA_DIR`). A
 - Kotlin/Compose with Room, DataStore and Media3. `android/provider-js` bundles YouTube.js plus the server's adapters and runs in QuickJS-KT, so changes to `server/utils/youtube-*` or `music-*` can affect both phones. Kotlin supplies HTTP, and audio bytes never cross JavaScript.
 - `playback/PlaybackService.kt` is a `MediaLibraryService` whose single session serves the phone, system controls, Bluetooth and Android Auto (`CarMediaLibrary.kt`, `CarCatalog.kt`).
 - Streaming may read the download cache but never writes to it; only explicit downloads do.
-- Screens are `ui/*Screen.kt` files feeding the single `LazyColumn` in `OpenfyApp.kt`. Recap, the Friends forms and the local Scenes studio use separate WebViews. Media3 owns playback and the scene spectrum.
+- Screens are `ui/*Screen.kt` files feeding the single `LazyColumn` in `OpenfyApp.kt`. Recap and the local Scenes studio use separate WebViews. Media3 owns playback and the scene spectrum.
 
 ### Song recognition (Android and iOS)
 
@@ -226,6 +228,7 @@ Several rules are implemented once per platform and pinned by fixtures in `tests
 | doubled song length (Apple media stack) | `song-length-contract` | `song-length.ts` | — | — | `Library/SongLength.swift` |
 | failure alerts (reason, text key, action, duration) | `alerts-contract` | `alerts.ts` | `Alerts.cs` | `ui/Alerts.kt` | `Shared/Alerts.swift` |
 | keyboard shortcuts | `shortcuts-contract` | `shortcuts.ts` | `Shortcuts.cs` | — | macOS only: `macos/Openfy/Desktop/ShortcutRouter.swift` |
+| profile photo and banner crop | `social-crop-contract` | `social/client/crop.ts` | `SocialCrop.cs` | `social/FriendsMedia.kt` | `Social/FriendsMedia.swift` |
 | font names | `font-name-contract` | `font-name.ts` | `FontNameReader.cs` | `ui/FontNameReader.kt` | — |
 | Spotify export | `spotify-export-contract` | `server/utils/spotify-export.ts` | — | `spotify/SpotifyExport.kt` | `Spotify/SpotifyExport.swift` (not pinned) |
 | update channels | `update-channel-contract` | `update-channel.ts` | `UpdateChannel.cs` | `updates/UpdateChannel.kt` | `Updates/UpdateChannel.swift` |

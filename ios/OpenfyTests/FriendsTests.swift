@@ -101,8 +101,6 @@ final class FriendsTests: XCTestCase {
         XCTAssertTrue(colors.light)
         XCTAssertEqual(colors.drawer.surface, colors.top)
         XCTAssertEqual(colors.drawer.accent, colors.text)
-        XCTAssertEqual(FriendsColors.css(theme, drawer: true)["--of-drawer-end"], theme["--of-bg"])
-        XCTAssertEqual(FriendsColors.css(theme, drawer: false), theme)
         theme["--of-top"] = nil
         XCTAssertNil(FriendsColors(theme: theme))
     }
@@ -263,7 +261,7 @@ final class FriendsTests: XCTestCase {
         kept = library
         return (session, defaults, playback)
     }
-    private var kept: AnyObject?
+    private var kept: LibraryRepository?
 
     @MainActor
     private func wait(_ what: String, seconds: Double = 25, file: StaticString = #filePath, line: UInt = #line, until done: () -> Bool) async throws {
@@ -373,20 +371,7 @@ final class FriendsTests: XCTestCase {
     }
 
     @MainActor
-    private func form(_ session: SocialSession, _ route: String, _ expression: String, file: StaticString = #filePath, line: UInt = #line) async throws {
-        for _ in 0..<250 {
-            if let web = session.pages.last(where: { $0.route == route && $0.ready })?.web,
-               (try? await web.evaluateJavaScript("""
-                window.field = (selector, value) => { const e = document.querySelector(selector); e.value = value
-                  e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })) }
-                window.button = label => [...document.querySelectorAll('.of-social button')].find(b => (b.getAttribute('aria-label') || b.textContent.trim()) === label)
-                !!(\(expression))
-                """)) as? Bool == true { return }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        XCTFail(route + ": " + expression, file: file, line: line)
-        throw NSError(domain: "OpenfySocial", code: 2)
-    }
+    private func browsers(_ view: UIView) -> Int { (view is WKWebView ? 1 : 0) + view.subviews.reduce(0) { $0 + browsers($1) } }
 
     @MainActor
     func testNativeFriendsAgainstTheLocalService() async throws {
@@ -404,14 +389,13 @@ final class FriendsTests: XCTestCase {
         session.setScreen(active: true, reduced: false)
         session.open()
         try await wait("welcome", seconds: 60) { session.view?.route == "friends" }
-        XCTAssertTrue(session.pages.isEmpty, "La lista no debe abrir un navegador.")
+        XCTAssertEqual(Set(SocialSession.nativeForms).count, 10)
         try await capture(window, name: "Amigos-iOS")
 
         session.command("auth")
         func node(_ key: String) -> FormNode? { session.forms["auth"]?.nodes.first { $0.key == key } }
         try await wait("access") { node("switch") != nil }
         XCTAssertNil(node("google"), "El servicio local no ofrece Google.")
-        XCTAssertTrue(session.pages.isEmpty, "El acceso no debe abrir un navegador.")
         try await capture(window, name: "Amigos-iOS-acceso")
         session.input("auth", "switch", nil, nil)
         try await wait("registration") { node("terms") != nil }
@@ -427,7 +411,6 @@ final class FriendsTests: XCTestCase {
         try await capture(window, name: "Amigos-iOS-registro")
         session.input("auth", "submit", nil, nil)
         try await wait("profile", seconds: 150) { session.view?.route == "mine" && session.view?.profile?.rel.me == true }
-        try await wait("no browser") { session.pages.isEmpty }
         XCTAssertTrue(defaults.bool(forKey: SocialSession.flag))
         XCTAssertNotNil(session.view?.me)
         XCTAssertNotNil(FriendsColors(theme: session.view?.profile?.theme))
@@ -446,16 +429,9 @@ final class FriendsTests: XCTestCase {
         session.dismiss()
         try await wait("back to the profile") { session.view?.route == "mine" }
 
-        session.command("share")
-        try await form(session, "share", "document.querySelector('.of-sheet-collection .of-tabs')")
-        XCTAssertEqual(session.view?.page, "mine")
-        session.back()
-        try await wait("picker closed") { session.view?.route == "mine" && session.pages.isEmpty }
-
         session.command("edit")
         func portrait() -> FormNode? { session.forms["edit"]?.nodes.first { $0.key == "portrait" } }
         try await wait("native editor") { portrait() != nil }
-        XCTAssertTrue(session.pages.isEmpty, "El editor no debe abrir un navegador.")
         try await capture(window, name: "Amigos-iOS-editar")
         session.input("edit", "portrait", "banner", nil)
         try await wait("banner menu") { session.forms["edit"]?.sheet?.key == "menu" }
@@ -471,7 +447,95 @@ final class FriendsTests: XCTestCase {
         XCTAssertEqual(session.view?.error, "")
         try await capture(window, name: "Amigos-iOS-banner")
         session.command("mine")
-        try await wait("editor closed") { session.view?.route == "mine" && session.pages.isEmpty }
+        try await wait("editor closed") { session.view?.route == "mine" }
+
+        func privacy(_ key: String) -> FormNode? { session.forms["privacy"]?.nodes.first { $0.key == key } }
+        session.command("privacy")
+        try await wait("native privacy") { privacy("submit") != nil }
+        try await capture(window, name: "Amigos-iOS-privacidad")
+        session.input("privacy", "audience.last", "selected", nil)
+        try await wait("people") { privacy("audience.last.query") != nil }
+        session.input("privacy", "audience.last", "friends", nil)
+        session.input("privacy", "discover", false, nil)
+        try await wait("choices") { privacy("audience.last")?.written == "friends" && privacy("discover")?.on == false }
+        session.input("privacy", "submit", nil, nil)
+        try await wait("saved privacy") { session.view?.route == "mine" }
+        session.command("privacy")
+        try await wait("stored choices") { privacy("audience.last")?.written == "friends" && privacy("discover")?.on == false }
+        session.command("back")
+        try await wait("privacy closed") { session.view?.route == "mine" }
+
+        func find(_ route: String, _ key: String) -> FormNode? {
+            guard let form = session.forms[route] else { return nil }
+            return (form.nodes + (form.sheet?.nodes ?? [])).first { $0.key == key || $0.items.contains { $0.key == key } }
+        }
+        for (route, ready) in [("account", "signout"), ("backup", "submit"), ("moderation", "")] {
+            session.command(route)
+            try await wait("native " + route) { session.view?.route == route && session.forms[route]?.busy == false && (ready.isEmpty || find(route, ready) != nil) }
+            try await capture(window, name: "Amigos-iOS-" + route)
+            if route == "account" {
+                session.input(route, "signout", nil, nil)
+                try await wait("leave") { session.forms[route]?.sheet?.key == "leave" }
+                try await capture(window, name: "Amigos-iOS-cerrar-sesion")
+                session.input(route, "@dismiss", nil, nil)
+                try await wait("stay") { session.forms[route]?.sheet == nil }
+            }
+            if route == "backup" {
+                session.input(route, "protect", nil, nil)
+                try await wait("recovery code") { (find(route, "generated")?.text.count ?? 0) > 60 }
+                try await capture(window, name: "Amigos-iOS-codigo")
+                session.input(route, "cancel", nil, nil)
+                try await wait("automatic") { find(route, "generated") == nil }
+            }
+            session.back()
+            try await wait("profile after " + route) { session.view?.route == "mine" }
+        }
+
+        let library = try XCTUnwrap(kept)
+        let list = try library.createPlaylist(name: "Ruta de la costa")
+        for i in 1...3 {
+            try library.addToPlaylist(id: list.id, song: YouTubeSong(videoId: "qaSong0000\(i)", title: "Marea \(i)", artists: ["Aurora Ríos"], duration: 180))
+        }
+        session.command("share")
+        func local() -> FormNode? { session.forms["share"]?.nodes.first { $0.key.hasPrefix("local.") && $0.label == "Ruta de la costa" } }
+        try await wait("local playlist", seconds: 60) { local() != nil }
+        XCTAssertEqual(session.view?.page, "mine")
+        try await capture(window, name: "Amigos-iOS-compartir")
+        session.input("share", try XCTUnwrap(local()).key, nil, nil)
+        try await wait("permissions") { find("share", "audience") != nil }
+        session.input("share", "audience", "friends", nil)
+        try await wait("valid permissions") { find("share", "submit")?.disabled == false }
+        try await capture(window, name: "Amigos-iOS-permisos")
+        session.input("share", "submit", nil, nil)
+        try await wait("published", seconds: 60) { find("share", "copyLink") != nil && find("share", "track.2") != nil }
+        session.input("share", "copyLink", nil, nil)
+        try await wait("copied link") { find("share", "copyLink")?.items.contains { $0.label == "Copiado" } == true }
+        try await capture(window, name: "Amigos-iOS-publicada")
+        session.back()
+        try await wait("library") { find("share", "tab") != nil }
+        session.back()
+        try await wait("list in the profile") { session.view?.route == "mine" && session.view?.profile?.lists.count == 1 }
+        session.command("playlist", try XCTUnwrap(session.view?.profile?.lists.first).id)
+        try await wait("native playlist") { find("playlist", "filter") != nil && find("playlist", "track.2") != nil }
+        try await capture(window, name: "Amigos-iOS-playlist")
+        session.input("playlist", "withdraw", nil, nil)
+        try await wait("withdraw confirmation") { session.forms["playlist"]?.sheet?.key == "confirm" }
+        session.input("playlist", "confirmRun", nil, nil)
+        try await wait("withdrawn") { session.view?.route == "mine" && session.view?.profile?.lists.isEmpty ?? true }
+
+        session.command("near")
+        try await wait("native near") { find("near", "invite") != nil }
+        session.input("near", "invite", nil, nil)
+        try await wait("invitation") { (find("near", "qr")?.bits.count ?? 0) > 400 }
+        try await capture(window, name: "Amigos-iOS-cerca")
+        let invitation = try XCTUnwrap(find("near", "code")).text
+        session.scanning = true
+        session.scanResult(invitation)
+        XCTAssertFalse(session.scanning)
+        try await wait("own invitation") { find("near", "keep") != nil }
+        session.input("near", "revoke", nil, nil)
+        try await wait("cancelled invitation") { find("near", "qr") == nil }
+        XCTAssertEqual(browsers(window), 0, "Ningún formulario debe abrir un navegador.")
 
         session.command("friends")
         try await wait("friends") { session.view?.route == "friends" }

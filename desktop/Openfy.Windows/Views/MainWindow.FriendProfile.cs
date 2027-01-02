@@ -80,7 +80,7 @@ public sealed partial class MainWindow
         (savedPage?.Layer ?? socialLayer).Background = pageBrushes.Wash;
         SetProfileTint(new(theme["--of-top"], theme["--of-lift"], theme["--of-muted"], theme["--of-bg"]), light);
         ApplyDrawerPalette();
-        if (shareLayer != null) SendFormAppearance();
+        if (shareLayer != null) PaintShareSheet();
     }
     private async Task NativeMediaAsync(JsonElement m)
     {
@@ -107,6 +107,7 @@ public sealed partial class MainWindow
             return;
         }
         bool avatar = m.GetProperty("kind").GetString() == "avatar";
+        await ShowFormMediaAsync(m, avatar, owner, id);
         var output = avatar ? friendFaces.GetValueOrDefault((owner, id)) : current?.Id == owner && current.Banner == id ? bannerImage : null;
         if (output == null) return;
         var parts = m.GetProperty("parts").EnumerateArray().Take(60).Select(x => x.GetString()!).ToArray();

@@ -50,7 +50,7 @@ struct FriendsView: Equatable, Sendable {
         if drawer { return "" }
         return route == "share" ? "mine" : route
     }
-    /// SwiftUI draws this form. The others still open a temporary page.
+    /// The session describes this form and SwiftUI draws it.
     func nativeForm(_ name: String) -> Bool { name == route ? native : name == base && nativeBase }
     var profilePage: Bool { page == "mine" || page == "profile" }
 }

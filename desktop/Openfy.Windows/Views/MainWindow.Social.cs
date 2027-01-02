@@ -79,7 +79,7 @@ public sealed partial class MainWindow
                 {
                     await model.RecapAudio.PlayProfileClipAsync(video, from, slice.Token, requestId == null ? null : elapsed => {
                         if (profileAudio == source && revision == owned)
-                            PostForm(new { v = 1, action = "previewProgress", token = key, id = requestId, start = from, elapsed });
+                            PostSocial(new { v = 1, action = "previewProgress", token = key, id = requestId, start = from, elapsed });
                     });
                 }
                 catch (Exception) when (revision != owned) { }
@@ -150,7 +150,6 @@ public sealed partial class MainWindow
         if (bannerArt != null) bannerArt.Height = Math.Clamp(socialHost.ActualWidth / 3, 208, 560);
         if (shareSheet != null && shareSheet.MaxHeight != ShareHeightLimit) {
             shareSheet.MaxHeight = ShareHeightLimit;
-            PostForm(new { v = 1, action = "sheetLimit", height = ShareHeightLimit });
         }
         bool narrow = socialOpen && friendsDrawer;
         bool floating = narrow && Ui.IsClay && socialHost.ActualWidth >= SocialContract.DrawerWidth + 24;
@@ -234,34 +233,14 @@ public sealed partial class MainWindow
         socialHost.Children.Add(layer);
     }
 
-    private async Task PrepareSocialAsync()
+    /// <summary>Opens the page that held Friends before it was native, once and out of sight, to move its records.</summary>
+    private async Task OpenFormerPageAsync()
     {
         if (released || socialBrowser != null) return;
         EnsureFriendsLayer();
-        var layer = socialLayer!;
-        var waiting = new ProgressRing { IsActive = true, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var view = socialBrowser = new WebView2 { DefaultBackgroundColor = drawerColors?.Top.Color ?? Ui.Brush(Ui.P.Bg).Color };
-        AutomationProperties.SetName(view, "Amigos");
-        if (friendsRoute == "share") {
-            // Keep the profile intact. Only the sheet needs a browser, the scrim covers the entire client area.
-            var dim = new Border { Background = Ui.Brush(ShareShade) };
-            dim.Tapped += (_, _) => FriendsCommand("back");
-            var surface = Ui.Brush(profilePalette?["--of-surface"] ?? Ui.P.Surface);
-            view.DefaultBackgroundColor = surface.Color;
-            shareSheet = new Border { CornerRadius = new(Ui.IsMinimal ? 4 : Ui.IsClay ? ClayVisuals.ContainerRadius : 20), MaxWidth = 620, MaxHeight = ShareHeightLimit,
-                Margin = new(24), VerticalAlignment = VerticalAlignment.Center, Child = view, Background = surface,
-                Opacity = 0, Shadow = new Microsoft.UI.Xaml.Media.ThemeShadow(), Translation = new(0, 0, 32) };
-            view.Height = 320;
-            shareLayer = new Grid { Children = { dim, waiting, shareSheet }, TabFocusNavigation = Microsoft.UI.Xaml.Input.KeyboardNavigationMode.Cycle };
-            Grid.SetRowSpan(shareLayer, Math.Max(1, root.RowDefinitions.Count));
-            Canvas.SetZIndex(shareLayer, 60);
-            root.Children.Add(shareLayer);
-            ApplyWindowCaption();
-        }
-        else {
-            layer.Children.Add(view);
-            layer.Children.Add(waiting);
-        }
+        var view = socialBrowser = new WebView2 { DefaultBackgroundColor = Ui.Brush(Ui.P.Bg).Color, IsTabStop = false, IsHitTestVisible = false };
+        socialLayer!.Children.Add(view);
+        socialLayer.Children.Add(new ProgressRing { IsActive = true, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
         UpdateSocialVisibility();
         try
         {
@@ -283,7 +262,7 @@ public sealed partial class MainWindow
             core.SetVirtualHostNameToFolderMapping(SocialContract.Host, folder, CoreWebView2HostResourceAccessKind.Deny);
             core.NavigationStarting += (_, e) => e.Cancel = e.Uri != SocialContract.Page || formReady;
             core.NewWindowRequested += (_, e) => e.Handled = true;
-            core.PermissionRequested += SocialPermission;
+            core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
             // WinRT can give the event sender a different managed wrapper. Bind the event to
             // this exact control and keep both source checks at the message boundary.
             socialReceiver = (sender, args) => {
@@ -307,31 +286,6 @@ public sealed partial class MainWindow
         catch (Exception ex) { socialPhase = ex.GetType().Name + "/" + ex.HResult; SocialFailed(view); }
     }
 
-    private async void SocialPermission(CoreWebView2 sender, CoreWebView2PermissionRequestedEventArgs args)
-    {
-        args.State = CoreWebView2PermissionState.Deny;
-        if (args.PermissionKind != CoreWebView2PermissionKind.Camera || !CameraAvailable()) return;
-        using var deferral = args.GetDeferral();
-        try
-        {
-            args.SavesInProfile = false;
-            var dialog = new ContentDialog
-            {
-                XamlRoot = root.XamlRoot, RequestedTheme = root.ActualTheme,
-                Title = "Permitir la cámara para esta invitación",
-                Content = "Openfy leerá el QR en este equipo. La cámara se detendrá al cerrar el lector.",
-                PrimaryButtonText = "Permitir esta vez", CloseButtonText = "Cancelar",
-                DefaultButton = ContentDialogButton.Close
-            };
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary && CameraAvailable())
-                args.State = CoreWebView2PermissionState.Allow;
-        }
-        catch (Exception) { /* Closing the window or a competing dialog leaves permission denied. */ }
-        bool CameraAvailable() => !released && socialOpen && model.MainWindowVisible && socialCore == sender &&
-            sender.Source == SocialContract.Page && Uri.TryCreate(args.Uri, UriKind.Absolute, out var uri) &&
-            uri.Scheme == "https" && uri.IsDefaultPort && uri.Host == SocialContract.Host;
-    }
-
     private void SocialFailed(WebView2 view)
     {
         if (released || socialBrowser != view || socialLayer == null) return;
@@ -348,7 +302,7 @@ public sealed partial class MainWindow
     private void UpdateSocialVisibility()
     {
         if (!model.MainWindowVisible) EndProfileAudio();
-        if (!socialOpen || !model.MainWindowVisible) StopSocialRadio();
+        if (!socialOpen || !model.MainWindowVisible) { StopSocialRadio(); closeScanner?.Invoke(); }
         SetBannerActivity();
         if (socialReady) PostSocial(new { action = "visibility", visible = socialOpen, visit = socialVisit,
             target = profileShortcut, value = socialSource, foreground = model.MainWindowVisible });
@@ -378,26 +332,6 @@ public sealed partial class MainWindow
             UpdateProfileBar();
         }
         socialLayer.IsHitTestVisible = socialOpen;
-        if (socialBrowser != null) socialBrowser.IsTabStop = socialOpen;
-        if (!migrating) SendFormAppearance();
-    }
-
-    private void SendFormAppearance()
-    {
-        PostForm(new {
-            v = 1, action = "visibility", target = friendsRoute, height = ShareHeightLimit, visible = socialOpen, foreground = model.MainWindowVisible,
-            source = socialSource, shortcut = profileShortcut, visit = socialVisit, process = SocialProcess,
-            theme = ThemeStartup.Theme,
-            light = shareLayer != null || drawerColors != null ? profileLight : root.ActualTheme == ElementTheme.Light,
-            profile = drawerColors != null && profilePalette != null ? new Dictionary<string, string>(profilePalette) {
-                ["--of-surface"] = profilePalette["--of-top"], ["--of-drawer-end"] = profilePalette["--of-bg"],
-                ["--of-accent"] = profilePalette["--text"], ["--of-ink"] = profilePalette["--of-bg"]
-            } : shareLayer != null ? profilePalette : null,
-            palette = new Dictionary<string, string> {
-                ["bg"] = Ui.P.Bg, ["text"] = Ui.P.Text, ["surface"] = Ui.P.Surface, ["raised"] = Ui.P.Raised,
-                ["accent"] = Ui.P.Accent, ["text-muted"] = Ui.P.TextMuted, ["on-accent"] = Ui.P.OnAccent
-            }
-        });
     }
 
     private static readonly string SocialProcess = Guid.NewGuid().ToString("N");
@@ -414,7 +348,8 @@ public sealed partial class MainWindow
         if (released || !socialReady || !socialOpen || !model.MainWindowVisible || !SocialContract.Id(token)) return;
         var radio = new SocialBluetooth(DispatcherQueue, value =>
         {
-            if (socialOpen && model.MainWindowVisible) PostForm(new { v = 1, action = "near", value });
+            if (!socialOpen || !model.MainWindowVisible) return;
+            PostSocial(new { action = "near", value, visit = socialVisit });
         });
         socialRadio = radio;
         _ = radio.StartAsync(token!);
@@ -471,54 +406,26 @@ public sealed partial class MainWindow
                 if (formReady) return;
                 formReady = true;
                 formLoaded?.TrySetResult();
-                if (socialLayer?.Children.LastOrDefault() is ProgressRing ring) socialLayer.Children.Remove(ring);
-                if (migrating) PostForm(new { action = "migrate" });
-                else UpdateSocialVisibility();
-                return;
+                PostForm(new { action = "migrate" });
             }
-            if (migrating) { await ImportFriendsAsync(m); return; }
-            if (!socialOpen || !CurrentVisit(m) || m.GetProperty("target").GetString() != friendsRoute) return;
-            if (action == "shortcut" && shareLayer == null && recapOverlay == null &&
-                Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Count == 0) {
-                var key = m.GetProperty("key").GetString();
-                if (key is { Length: > 0 and <= 16 } && Shortcuts.Command(new(key,
-                    m.GetProperty("ctrl").GetBoolean(), m.GetProperty("shift").GetBoolean(),
-                    m.GetProperty("alt").GetBoolean())) is { } command) Run(command);
-                return;
-            }
-            if (action == "sheetHeight" && friendsRoute == "share" && shareSheet != null && socialBrowser != null) {
-                var height = Math.Clamp(m.GetProperty("height").GetDouble(), 140, 740);
-                socialBrowser.Height = Math.Min(height, ShareHeightLimit);
-                if (shareSheet.Opacity == 0) {
-                    if (shareLayer?.Children.OfType<ProgressRing>().FirstOrDefault() is { } spinner) shareLayer.Children.Remove(spinner);
-                    shareSheet.Opacity = 1;
-                    socialBrowser.Focus(FocusState.Programmatic);
-                }
-                return;
-            }
-            if (action is "call" or "formReady" or "watch") { PostSocial(m); return; }
-            if (action == "navigate") { FriendsCommand(m.GetProperty("command").GetString()!, m.GetProperty("value").GetString() ?? ""); return; }
-            if (action is "close" or "near" or "catalog" or "save" or "export" or "searchSongs" or "preview" or "scrubPreview" or "stopPreview" or "play" or "external")
-                await HandleSocialAsync(m, sender);
+            else if (migrating) await ImportFriendsAsync(m);
         }
         catch (Exception ex) { socialPhase = "form-" + ex.GetType().Name; }
     }
 
-    private async Task HandleSocialAsync(JsonElement m, CoreWebView2? sender = null)
+    private async Task HandleSocialAsync(JsonElement m)
     {
         var channel = friendsChannel;
         string? id = null;
         void Reply(object? data = null, string? error = null)
         {
             if (!SocialContract.Id(id)) return;
-            var packet = new { v = 1, action = "reply", id, data, error };
-            if (sender == null) channel?.Send(packet);
-            else if (sender == socialCore) PostForm(packet);
+            channel?.Send(new { v = 1, action = "reply", id, data, error });
         }
         try
         {
             var action = m.GetProperty("action").GetString();
-            if (action is "record" or "catalog" or "save" or "export" or "preview" or "searchSongs")
+            if (action is "record" or "catalog" or "save" or "export" or "copy" or "preview" or "searchSongs")
             {
                 id = m.GetProperty("id").GetString();
                 if (!SocialContract.Id(id)) return;
@@ -540,8 +447,11 @@ public sealed partial class MainWindow
                 case "view":
                     if (socialOpen && CurrentVisit(m)) RenderFriends(m);
                     break;
-                case "answer": case "formState":
-                    if (socialOpen && CurrentVisit(m)) PostForm(m);
+                case "form":
+                    if (socialOpen && CurrentVisit(m)) ApplyForm(m.Deserialize<FormView>(Contracts.Json)!);
+                    break;
+                case "pick":
+                    if (socialOpen && CurrentVisit(m)) await PickFormMediaAsync(m.GetProperty("kind").GetString() == "banner");
                     break;
                 case "media": case "palette": case "anthem":
                     if (socialOpen && CurrentVisit(m) && model.MainWindowVisible) await NativeMediaAsync(m);
@@ -550,7 +460,21 @@ public sealed partial class MainWindow
                     DismissFriendsPanel();
                     break;
                 case "near":
-                    SetSocialRadio(m.GetProperty("token").GetString());
+                    // A form that closes stops the radio after its visit has ended.
+                    SetSocialRadio(CurrentVisit(m) ? m.GetProperty("token").GetString() : null);
+                    break;
+                case "scan":
+                    if (socialOpen && CurrentVisit(m) && model.MainWindowVisible) await ScanInvitationAsync();
+                    break;
+                case "decoded":
+                    if (m.GetProperty("id").GetString() == decodeId) decoding?.TrySetResult(m.GetProperty("text").GetString() ?? "");
+                    break;
+                case "copy":
+                    if (!socialOpen || !CurrentVisit(m)) throw new InvalidOperationException();
+                    var copied = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+                    copied.SetText(m.GetProperty("text").GetString() ?? "");
+                    global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(copied);
+                    Reply();
                     break;
                 case "identity":
                     SetProfileIdentity(m.Deserialize<SidebarIdentity>(Contracts.Json));
@@ -638,29 +562,32 @@ public sealed partial class MainWindow
         catch (Exception ex) { socialPhase = "receive-" + ex.GetType().Name; Reply(error: "No se pudo completar la operación en este equipo."); }
     }
 
-    private void ReleaseSocialBrowser()
+    private void CloseShareSheet()
     {
         StopSocialRadio();
-        if (socialCore != null) socialCore.PermissionRequested -= SocialPermission;
+        closeScanner?.Invoke();
+        if (shareLayer == null) return;
+        if (nativeForm?.Route == "share") { nativeForm.Close(); nativeForm = null; }
+        if (shareSheet != null) shareSheet.Child = null;
+        root.Children.Remove(shareLayer);
+        shareLayer = null;
+        shareSheet = null;
+        shareColors = null;
+        if (!released) ApplyWindowCaption();
+    }
+
+    private void CloseFormerPage()
+    {
         formLoaded?.TrySetResult();
         formLoaded = null;
         formReady = false;
         if (socialCore != null && socialReceiver != null) socialCore.WebMessageReceived -= socialReceiver;
         socialReceiver = null;
         socialCore = null;
-        var view = socialBrowser;
+        if (socialBrowser is not { } view) return;
         socialBrowser = null;
-        if (shareLayer != null) {
-            if (shareSheet != null) shareSheet.Child = null;
-            root.Children.Remove(shareLayer);
-            shareLayer = null;
-            shareSheet = null;
-            if (!released) ApplyWindowCaption();
-        }
-        if (view != null) {
-            socialLayer?.Children.Remove(view);
-            view.Close();
-        }
+        socialLayer?.Children.Remove(view);
+        view.Close();
     }
 
     private void ReleaseSocial()

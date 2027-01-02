@@ -1,6 +1,6 @@
 # Rendimiento y mantenimiento de compilaciones
 
-> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Rendimiento y empaquetado | **Estado:** Vigente para 1.0.0 pre-release con Escenas y Amigos nativo con navegación integrada y formularios temporales | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/LyricGlow.cs`, `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`
+> **Categoría:** Plataforma · Windows | **Plataformas:** Windows | **Tipo:** Rendimiento y empaquetado | **Estado:** Vigente para 1.0.0 pre-release con Escenas y Amigos nativo con navegación integrada y formularios de WinUI | **Código:** `desktop/`, `desktop/Openfy.Windows/Views/LyricGlow.cs`, `scripts/package-desktop.ps1`, `scripts/cleanup-builds.ps1`
 
 `package-desktop.ps1` añade `channel` a `openfy-update.json` y a la copia local `latest.json`. Se mantienen el protocolo 1 y los esquemas 1 a 14. Para una comprobación aislada usa `-FeedRoot` con `-NoInstall`. El manifiesto usa `channel: stable` tanto en la etapa pre-release como en la final. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -22,7 +22,7 @@ Las mediciones de navegación usan 500 favoritas y una cola de 500, doce sugeren
 
 El [estudio compartido](../../general/big-picture.md#integración-con-windows) se genera con Vite desde `scenes-player/` y los componentes de `app/`. Usa el Node de `.openfy-runtime.json`. En una copia sin `.nuxt/tsconfig.app.json`, el script ejecuta `nuxt prepare` antes de generar los recursos. En preparación y empaquetado se genera `desktop/Openfy.Windows/Assets/ScenesPlayer/` antes de evaluar el proyecto .NET. `start-desktop.ps1` actualiza directamente los archivos junto al ejecutable de desarrollo. El instalador lleva su propia copia. La publicación comprueba la entrada HTML y el empaquetado exige además una miniatura 3D. El perfil de WebView2 queda en `<estado>/scenes-webview`.
 
-El paquete de [Amigos](../../system/social.md) se genera también antes de evaluar el proyecto de escritorio. Los scripts de preparación, inicio y empaquetado ejecutan `scripts/build-social.mjs` con el Node privado. Para sustituir el servicio oficial, el operador define `OPENFY_SOCIAL_ORIGIN` antes de compilar. La aplicación resuelve el origen sin ofrecer un campo de servidor. Para `--social-check --social-test-port 4188`, compilar sin origen fijado y usar el servicio ficticio de bucle local con datos y estado de prueba separados. Al comprobar manualmente una instalación, verificar `index.html`, `pipe.mjs` y `session.mjs` en `Assets/Social/`. WebView2 mantiene su directorio de formularios en `<estado>/social-webview`. La sesión y la caché protegidas se guardan en `<estado>/social-native`.
+El paquete de [Amigos](../../system/social.md) se genera también antes de evaluar el proyecto de escritorio. Los scripts de preparación, inicio y empaquetado ejecutan `scripts/build-social.mjs` con el Node privado. Para sustituir el servicio oficial, el operador define `OPENFY_SOCIAL_ORIGIN` antes de compilar. La aplicación resuelve el origen sin ofrecer un campo de servidor. Para `--social-check --social-test-port 4188`, compilar sin origen fijado y usar el servicio ficticio de bucle local con datos y estado de prueba separados. Al comprobar manualmente una instalación, verificar `index.html`, `pipe.mjs` y `session.mjs` en `Assets/Social/`. Si existe `<estado>/social-webview` de una versión anterior, la primera apertura traslada sus registros. Crear esa carpeta vacía en el estado de prueba permite comprobar ese paso. La sesión y la caché protegidas se guardan en `<estado>/social-native`.
 
 Tras generar los recursos, `node scripts/test-windows-social.mjs` comprueba dos cuentas ficticias, navegación, seguimiento, privacidad, una única conexión y diez reaperturas sin nuevas solicitudes HTTP. Usa un servidor efímero local. El recorrido con cuenta ficticia comprueba también el panel encima del perfil, la cola, volver y avanzar en la búsqueda, el atajo de sonido fuera de un campo y la conservación del borrador del editor. Con `--social-capture` guarda `friends-over-profile.png` y `friends-search.png`. Comprueba los pinceles del fondo, la pestaña activa, los controles y el campo de búsqueda. Repite con `--social-banner` para verificar el contraste de la variante clara. Para recorrer los estilos, prepara un directorio de estado nuevo por ejecución y escribe en su `settings.json` el campo `theme` con `classic`, `glass`, `clay` o `minimal`. El recorrido comprueba el material del panel y el estilo comunicado a Conectar cerca. En Clay verifica el fondo del buscador y de los botones Volver, Importar música, Amigos y Ajustes al entrar al perfil, al abrir Amigos encima y al regresar a Inicio. Comprueba también que la barra deje ver el banner entre los controles, que aparezca un fondo con el nombre tras desplazar el perfil y que se retire al volver arriba. Compara `profile.png` con `profile-compact.png`. Repite con `themeMode` en `light` y en `dark` y el mismo GIF claro. El color base de Clay debe coincidir con el perfil y el buscador debe usar tinta negra en ambos modos. En el recorrido de Windows se puede añadir `--social-banner` con una instancia de prueba nueva para probar un GIF como moderador ficticio. Con `--social-capture --social-layout` en una instancia nueva, se suben dos imágenes de Escenas al servidor de prueba y se comprueba la distribución de la tarjeta y el perfil en ventanas de 1917, 1280 y 780 píxeles de ancho a escala 100 %. Las capturas incluyen una canción y una última escucha simuladas solo en la presentación. La variante con `--social-banner` conserva el GIF claro en lugar de la imagen estática. Para comprobar una sesión ficticia conservada de una ejecución anterior, usar `--social-resume` junto con el mismo puerto y los mismos directorios de prueba. El resultado indica si hubo importación. Repetir el arranque para verificar que solo se importa una vez.
 
@@ -134,3 +134,36 @@ Tras incorporar la sincronización por palabra en Big Picture y el resplandor (*
   - Benchmark de estabilidad (`--benchmark-mode animated`, 20 s continuos a `239,76 Hz` con letra por palabra y vistas abiertas): `t=0s 155,5 MB` → `t=4s 196,3 MB` → `t=12s 190,6 MB` → `t=20s 196,8 MB` (`Handles` estables en `2180 -> 2193`, cero errores en `native.jsonl`).
   - `--big-picture-check --big-picture-followup`: `"passed":true` (`layout: "split"`), comprobando visualmente en capturas reales (`windows-full.png`, `windows-next-playing.png`, `lyrics-reset-skip.png`) el halo centrado sobre cada palabra activa sin recortes.
   - Instalación local actualizada mediante `scripts/package-desktop.ps1` a **`0.7.2+1795648951`** (tras retirar `.openfy-library.lock` huérfano del cierre abrupto previo para desbloquear `Openfy.Setup.CheckClosed`), validada por `output/desktop/reports/release-1795648951.json`, `startup-1795648951.json` y `cleanup-1795648951.json`.
+
+## Consumo en primer y segundo plano (1.0.0, 2027-01-01)
+
+El objetivo era reducir un 60 % el consumo visible y oculto. Se cumple en la memoria residente con las ventanas ocultas. No se cumple con ventanas visibles ni en la memoria comprometida.
+
+Medición en Windows x64 Release, monitor a 239,76 Hz, 500 canciones sintéticas con portada y 12 s por fase. «Antes» es el mismo árbol sin estos cambios, salvo la corrección del mini que permite abrirlo. La memoria es la privada residente de Openfy y Node juntos. La CPU es la de Openfy en millones de ciclos por segundo.
+
+| Escenario | Memoria visible (MiB) | Memoria oculta (MiB) | CPU visible | CPU oculta |
+| --- | --- | --- | --- | --- |
+| Reposo | 117,8 → 116,7 | 120,3 → 5,2 | 11,4 → 8,7 | sin medir antes |
+| Sesión con Big Picture cerrado y cinco secciones | 196,3 → 182,2 | 197,1 → 33,6 | 108,3 → 74,5 | 64,1 → 63,9 |
+| Reproducción | 144,7 → 140,8 | 143,6 → 29,3 | 111,2 → 88,5 | 56,5 → 56,8 |
+| Big Picture, mini y widget a la vez | 168,0 → 158,0 | 163,7 → 26,7 | 1754,4 → 1109,3 | 52,3 → 57,1 |
+
+Son ejecuciones únicas de cada versión. Otra pasada de los cambios dio 945 en el último escenario y 77 en reproducción, así que las cifras de CPU visible son aproximadas.
+
+- **Memoria oculta:** la baja procede de `K32EmptyWorkingSet`. La memoria comprometida se mantiene casi igual (sesión: 216,8 → 190,1 MiB en Openfy). Con `--benchmark-mode tray` la ventana vuelve a dibujar en 10 a 20 ms, frente a 6,5 a 12 ms antes.
+- **Gráficos:** el dispositivo Direct3D se crea sin el hilo interno del controlador y se libera al cerrar el último reproductor.
+- **Barras de progreso:** `RenderPolicy.SeekMoves` omite los movimientos menores de medio píxel y el texto del tiempo solo se notifica cuando cambia.
+- **.NET:** recolector no concurrente, `System.GC.ConserveMemory=7` y sin PGO dinámico.
+- **Mini y widget:** un `MinHeight = NaN` impedía abrirlos desde el 8 de diciembre de 2026. Corregido en `Views/PlayerWindow.cs`.
+
+El gasto restante de Big Picture está en el fondo y el barrido de la letra por palabra, que se dibujan a la frecuencia del monitor. Son los puntos W1 y W8 de la [auditoría de noviembre](../../general/auditoria-memoria-rendimiento-2026-11-19.md), que el propietario pidió conservar.
+
+Para repetir la medición, usa un ejecutable publicado y una biblioteca de prueba, nunca la personal:
+
+```powershell
+.\scripts\measure-desktop-footprint.ps1 -Executable <Openfy.exe> -Seed <biblioteca-de-prueba> -Report output\footprint.json -Scenarios idle,session
+```
+
+Los escenarios son `idle`, `playback`, `session`, `fullscreen`, `mini`, `widget` y `animated`. Los de una misma orden se miden a la vez, así que compara siempre los mismos grupos.
+
+Comprobaciones: 755 pruebas de `Openfy.Tests`, 86 de `Openfy.Audio.Tests`, 1854 de Vitest, navegación, secciones, descargas, `--big-picture-check` y `--visual-players` con el ejecutable publicado. Instalado como **1.0.0+1798845339** y confirmado por `/api/status`. No se midió la autonomía de un portátil.

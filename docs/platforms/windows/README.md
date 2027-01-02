@@ -14,7 +14,7 @@ Aplicación nativa de escritorio para Windows 11 escrita en C#/.NET 10 y WinUI 3
 | **Escenas** | `scenes-player/`, `desktop/Openfy.Windows/Views/SceneStudioHost.cs`, `desktop/Openfy.Core/SceneStudio.cs` | Editor y escenario compartidos con la web. [Compilación y comparación](performance-and-builds.md#estudio-de-escenas) |
 | **Instalador / actualizador** | `desktop/Openfy.Setup/` | Ejecutable de instalación transaccional (`Transaction.cs`, `Program.cs`) con respaldo de SQLite y estado |
 | **Pruebas automatizadas** | `desktop/Openfy.Tests/`, `desktop/Openfy.Audio.Tests/` | Pruebas xUnit de contratos/lógica y pruebas WASAPI/host con salida de audio real |
-| **Scripts Windows** | `scripts/setup-desktop.ps1`, `start-desktop.ps1`, `package-desktop.ps1`, `cleanup-builds.ps1`, `measure-desktop.ps1` | Preparación de SDK privado, ejecución `--workspace`, empaquetado/instalación local y benchmarks |
+| **Scripts Windows** | `scripts/setup-desktop.ps1`, `start-desktop.ps1`, `package-desktop.ps1`, `cleanup-builds.ps1`, `measure-desktop.ps1`, `measure-desktop-footprint.ps1` | Preparación de SDK privado, ejecución `--workspace`, empaquetado/instalación local y benchmarks |
 
 > **Regla clave de compilación:** `npm run build` solo compila `.output/` para desarrollo y `--workspace`. La app instalada en `%LOCALAPPDATA%\Programs\Openfy` usa su propio `backend/.output/` y se actualiza únicamente con `scripts/package-desktop.ps1` (o `-FeedRoot ... -NoInstall` para pruebas aisladas).
 

@@ -103,12 +103,18 @@ public sealed partial class MainWindow
                 if (FindAction(VisualTreeHelper.GetChild(parent, i), id) is { } found) return found;
             return null;
         }
+        static FrameworkElement? FindControl(DependencyObject parent, string id) {
+            if (parent is FrameworkElement view && AutomationProperties.GetAutomationId(view) == id) return view;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                if (FindControl(VisualTreeHelper.GetChild(parent, i), id) is { } found) return found;
+            return null;
+        }
         async Task Native(string route, string? action = null, Func<bool>? extra = null)
         {
             for (int i = 0; i < 160; i++) {
                 if (friendsRoute == route && socialBrowser == null && (extra?.Invoke() ?? true)) {
                     if (action == null) return;
-                    if (socialLayer != null && FindAction(socialLayer, "friends." + action) is { IsLoaded: true } button) {
+                    if ((shareLayer ?? socialLayer) is { } layer && FindAction(layer, "friends." + action) is { IsLoaded: true, IsEnabled: true } button) {
                         new ButtonAutomationPeer(button).Invoke();
                         return;
                     }
@@ -117,20 +123,13 @@ public sealed partial class MainWindow
             }
             throw new IOException($"Falta la vista nativa {route} / {action}. Estado {friendsRoute}, {socialPhase}.");
         }
-        async Task WaitFor(string expression, string failure)
+        FormNode? Node(string route, string key) => friendsForms.GetValueOrDefault(route) is { } shown ? shown.Nodes.Concat(shown.Sheet?.Nodes ?? [])
+            .FirstOrDefault(n => n.Key == key || n.Items?.Any(x => x.Key == key) == true) : null;
+        async Task Capture(string name)
         {
-            const string helpers = """
-                window.fill = (selector,value) => { const field=document.querySelector(selector); field.value=value;field.dispatchEvent(new Event('input',{bubbles:true})) };
-                window.button = label => [...document.querySelectorAll('button')].find(node=>node.textContent.trim()===label);
-                """;
-            for (int attempt = 0; attempt < 140; attempt++) {
-                if (formReady && socialCore is { } core && core.Source == SocialContract.Page &&
-                    await core.ExecuteScriptAsync(helpers + "!!(" + expression + ")") == "true") return;
-                await Task.Delay(125);
-            }
-            if (Environment.GetCommandLineArgs().Contains("--social-capture") && friendsRoute != "auth")
-                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "failed-view.png"));
-            throw new IOException(failure + " " + socialPhase + " / " + friendsRoute);
+            if (!Environment.GetCommandLineArgs().Contains("--social-capture")) return;
+            await Task.Delay(450);
+            await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), name + ".png"));
         }
         await Native("friends", extra: () => friendsScroll?.ActualWidth > 0);
         if (profileButton.ActualWidth <= 0 || socialLayer?.Parent != socialHost || Grid.GetColumn(socialHost) != 1 ||
@@ -158,24 +157,38 @@ public sealed partial class MainWindow
                 await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "welcome-native.png"));
             }
             await Native("friends", "login");
-            await WaitFor("button('Crear cuenta de Openfy') && document.body.innerText.includes('Entorno local de pruebas')", "El servidor no es de ensayo.");
-            await WaitFor("!document.querySelector('input[type=url]') && !document.body.innerText.includes('127.0.0.1')", "Se mostró una dirección técnica.");
-            await socialCore!.ExecuteScriptAsync("button('Crear cuenta de Openfy').click()");
-            await WaitFor("document.querySelector('.of-login input[autocomplete=username]')", "No se abrió el registro.");
-            await socialCore!.ExecuteScriptAsync("""
-                const testUser='win_'+Math.random().toString(36).slice(2,10);
-                fill('input[type=email]',testUser+'@example.test');
-                fill('input[type=password]','Solo-para-pruebas');
-                fill('input[autocomplete=username]',testUser);
-                document.querySelector('.of-login input[type=checkbox]').click();
-                """);
-            if (banner || layout) await socialCore!.ExecuteScriptAsync("fill('input[type=email]','moderador@example.test')");
-            if (layout) await socialCore!.ExecuteScriptAsync("""
-                fill('input[autocomplete=username]','aurora');
-                fill('input[maxlength="48"]','Aurora Ríos');
-                button('Pública').click();
-                """);
-            await socialCore!.ExecuteScriptAsync("button('Crear perfil').click()");
+            FormNode? AccessNode(string key) => Node("auth", key);
+            await Native("auth", extra: () => AccessNode("local") != null);
+            if (friendsForms["auth"].Nodes.Any(n => (n.Text + n.Label).Contains("127.0.0.1"))) throw new IOException("Se mostró una dirección técnica.");
+            if (args.Contains("--social-capture")) {
+                await Task.Delay(350);
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "access-native.png"));
+            }
+            await Native("auth", "form.switch");
+            await Native("auth", extra: () => AccessNode("terms") != null);
+            async Task Fill(string key, string value) {
+                switch (FindControl(socialLayer!, "friends.form." + key)) {
+                    case PasswordBox secret: secret.Password = value; break;
+                    case TextBox box: box.Text = value; break;
+                    default: throw new IOException("Falta el campo " + key);
+                }
+                await Native("auth", extra: () => AccessNode(key) is { } sent && (key == "password" ? sent.Seq > 0 && sent.Value.ValueKind == System.Text.Json.JsonValueKind.Undefined : sent.Written == value));
+            }
+            var handle = layout ? "aurora" : "win_" + Guid.NewGuid().ToString("N")[..8];
+            await Fill("email", banner || layout ? "moderador@example.test" : handle + "@example.test");
+            await Fill("password", "Solo-para-pruebas");
+            await Fill("handle", handle);
+            if (layout) {
+                await Fill("name", "Aurora Ríos");
+                ((RadioButton)FindControl(socialLayer!, "friends.form.visibility.public")!).IsChecked = true;
+            }
+            await Native("auth", "form.submit");
+            await Native("auth", extra: () => friendsView?.Error == "Lee y acepta las normas para crear tu perfil.");
+            Ui.Find<ToggleSwitch>(FindControl(socialLayer!, "friends.form.terms")!)!.IsOn = true;
+            await Native("auth", extra: () => AccessNode("terms")?.Value.ValueKind == System.Text.Json.JsonValueKind.True);
+            if (args.Contains("--social-capture"))
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "register-native.png"));
+            await Native("auth", "form.submit");
             await Native("mine", extra: () => friendsView?.Profile?.Link?.StartsWith("openfy-profile:v1:") == true);
             await Native("mine", "copy");
             for (int i = 0; i < 40 && DialogButton("CloseButton") == null; i++) await Task.Delay(50);
@@ -183,52 +196,59 @@ public sealed partial class MainWindow
             new ButtonAutomationPeer(dismiss).Invoke();
             await Task.Delay(400);
             await Native("mine", "edit");
-            await WaitFor("document.querySelector('.of-edit-banner') && !button('Elegir banner')", "Se repitieron los controles de imagen.");
-            await socialCore!.ExecuteScriptAsync("document.querySelector('.of-edit-banner').click()");
-            await WaitFor("button('Elegir banner') && button('Ver banner').disabled && button('Quitar banner').disabled", "No se abrió el menú de banner.");
-            await socialCore!.ExecuteScriptAsync("document.querySelector('.of-dialog [aria-label=Cerrar]').click()");
-            await WaitFor("!document.querySelector('.of-dialog') && button('Volver')", "No se cerró el menú de banner.");
+            FormView? Editor() => friendsForms.GetValueOrDefault("edit");
+            FormNode? EditNode(string key) => Editor()?.Nodes.Concat(Editor()!.Sheet?.Nodes ?? []).FirstOrDefault(n => n.Key == key);
+            FrameworkElement? SheetControl(string id) => VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot)
+                .Select(p => p.Child == null ? null : FindControl(p.Child, id)).FirstOrDefault(x => x != null);
+            async Task Sheet(string? key) => await Native("edit", extra: () => Editor() is { } form && form.Sheet?.Key == key &&
+                (key == null ? VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Count == 0 : SheetControl("friends.form.sheet")?.IsLoaded == true));
+            async Task Press(string id) {
+                await Native("edit", extra: () => SheetControl("friends.form." + id) is Button { IsLoaded: true, IsEnabled: true });
+                new ButtonAutomationPeer((Button)SheetControl("friends.form." + id)!).Invoke();
+            }
+            async Task Shot(string name) {
+                if (!args.Contains("--social-capture")) return;
+                await Task.Delay(450);
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), name + ".png"));
+            }
+            async Task Media(string kind, string file) {
+                await Native("edit", "form.portrait." + kind);
+                await Sheet("menu");
+                FormInput("edit", "@dismiss");
+                await Sheet(null);
+                await OpenFormMediaAsync(await global::Windows.Storage.StorageFile.GetFileFromPathAsync(file), kind == "banner");
+                await Sheet("crop");
+                await Shot("crop-" + kind);
+                await Press("crop.save");
+                await Sheet(null);
+                await Native("edit", extra: () => kind == "banner" ? EditNode("portrait")?.Banner != null : EditNode("portrait")?.Avatar != null);
+            }
+            await Native("edit", extra: () => EditNode("portrait") != null);
+            await Native("edit", "form.portrait.banner");
+            await Sheet("menu");
+            if (EditNode("mediaView")?.Disabled != true || EditNode("mediaRemove")?.Disabled != true) throw new IOException("El menú de banner ofrece acciones sin imagen.");
+            await Shot("edit-menu");
+            FormInput("edit", "@dismiss");
+            await Sheet(null);
+            await Native("edit", "form.song");
+            await Sheet("songs");
+            await Shot("edit-songs");
+            FormInput("edit", "@dismiss");
+            await Sheet(null);
+            var assets = Path.Combine(AppContext.BaseDirectory, "Assets", "ScenesPlayer", "scenes");
             if (banner) {
                 // Two solid GIF frames, 12 by 4 pixels, generated locally with gifenc.
-                await socialCore!.ExecuteScriptAsync("""
-                    const bytes = Uint8Array.from(atob('R0lGODlhDAAEAPAAAPjstvbYsyH/C05FVFNDQVBFMi4wAwEAAAAh+QQAKAAAACwAAAAADAAEAAAIDgABCBxIsKDBgwgTDgwIACH5BAAoAAAALAAAAAAMAAQAgPjstvbYswgOAAMIHEiwoMGDCBMODAgAOw=='), c => c.charCodeAt(0));
-                    const file = document.querySelector('input[accept*="video"]'), input = new DataTransfer();
-                    input.items.add(new File([bytes], 'banner.gif', {type:'image/gif'}));
-                    file.files = input.files; file.dispatchEvent(new Event('change',{bubbles:true}));
-                    """);
-                await WaitFor("button('Guardar banner') && !button('Guardar banner').disabled", "No se preparó el recorte.");
-                await socialCore.ExecuteScriptAsync("button('Guardar banner').click()");
-                await WaitFor("document.querySelector('.of-editor .of-art img') && !document.querySelector('.of-dialog')", "No se guardó el banner.");
+                var gif = Path.Combine(ViewModels.MainViewModel.StateDirectory(), "banner.gif");
+                await File.WriteAllBytesAsync(gif, Convert.FromBase64String("R0lGODlhDAAEAPAAAPjstvbYsyH/C05FVFNDQVBFMi4wAwEAAAAh+QQAKAAAACwAAAAADAAEAAAIDgABCBxIsKDBgwgTDgwIACH5BAAoAAAALAAAAAAMAAQAgPjstvbYswgOAAMIHEiwoMGDCBMODAgAOw=="));
+                await Media("banner", gif);
             }
-            if (layout) {
-                foreach (var (kind, asset) in new[] { ("foto", "3d-lotus-pond"), ("banner", "3d-sky-lanterns") }) {
-                    if (banner && kind == "banner") continue;
-                    var bytes = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "Assets", "ScenesPlayer", "scenes", asset + ".webp"));
-                    var selector = kind == "banner" ? "[accept*=video]" : ":not([accept*=video])";
-                    await socialCore!.ExecuteScriptAsync($$"""
-                        (() => {
-                          const blob = Uint8Array.from(atob('{{Convert.ToBase64String(bytes)}}'), c => c.charCodeAt(0));
-                          const input = document.querySelector('input[type=file]{{selector}}'), dt = new DataTransfer();
-                          dt.items.add(new File([blob], 'prueba.webp', {type:'image/webp'}));
-                          input.files = dt.files; input.dispatchEvent(new Event('change',{bubbles:true}));
-                        })()
-                        """);
-                    await WaitFor($"button('Guardar {kind}') && !button('Guardar {kind}').disabled", "No se abrió el recorte de " + kind);
-                    await socialCore.ExecuteScriptAsync($"button('Guardar {kind}').click()");
-                    var art = kind == "banner" ? ".of-art" : ".of-avatar";
-                    await WaitFor($"document.querySelector('.of-editor {art} img') && !document.querySelector('.of-dialog')", "No se guardó " + kind);
-                }
-                await WaitFor("document.querySelector('textarea[maxlength]') && button('Guardar perfil') && !button('Guardar perfil').disabled", "No se activó el formulario.");
-                await socialCore!.ExecuteScriptAsync("fill('textarea[maxlength]','Música para el camino')");
-                await WaitFor("document.querySelector('textarea[maxlength]').value === 'Música para el camino'", "No se escribió la biografía.");
-                await socialCore!.ExecuteScriptAsync("button('Guardar perfil').click()");
-                try { await Native("mine", extra: () => sidebarIdentity?.Bio == "Música para el camino" && profilePhoto != null); }
-                catch {
-                    if (friendsRoute == "edit") await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "failed-edit.png"));
-                    throw;
-                }
-            }
-            else await socialCore!.ExecuteScriptAsync("button('Volver').click()");
+            await Media("avatar", Path.Combine(assets, "3d-lotus-pond.webp"));
+            if (layout && !banner) await Media("banner", Path.Combine(assets, "3d-sky-lanterns.webp"));
+            ((TextBox)FindControl(socialLayer!, "friends.form.bio")!).Text = "Música para el camino";
+            await Native("edit", extra: () => EditNode("bio")?.Written == "Música para el camino");
+            await Shot("edit-native");
+            await Native("edit", "form.submit");
+            await Native("mine", extra: () => sidebarIdentity?.Bio == "Música para el camino" && profilePhoto != null);
             if (banner) {
                 await Native("mine", extra: () => profileLight && bannerImage?.Source != null);
                 if (bannerPaused) await Native("mine", "motion");
@@ -243,12 +263,20 @@ public sealed partial class MainWindow
                 if (still != bannerImage.Source) throw new IOException("El banner no quedó en pausa.");
             }
             await Native("mine", "privacy");
-            await WaitFor("button('Guardar privacidad')", "No se abrió Privacidad.");
-            await socialCore!.ExecuteScriptAsync("""
-                const toggle = [...document.querySelectorAll('label')].find(l=>l.textContent.includes('Conectar cerca')).querySelector('input');
-                if (toggle.checked) toggle.click();
-                button('Guardar privacidad').click();
-                """);
+            FormNode? PrivacyNode(string key) => friendsForms.GetValueOrDefault("privacy")?.Nodes.FirstOrDefault(n => n.Key == key);
+            await Native("privacy", extra: () => PrivacyNode("submit") != null);
+            if (socialBrowser != null) throw new IOException("Privacidad abrió un navegador.");
+            FormInput("privacy", "audience.last", "selected");
+            await Native("privacy", "form.audience.last.find");
+            await Native("privacy", extra: () => PrivacyNode("audience.last.query") != null && PrivacyNode("submit")?.Disabled != true);
+            if (args.Contains("--social-capture")) {
+                await Task.Delay(400);
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "privacy.png"));
+            }
+            FormInput("privacy", "audience.last", "onlyMe");
+            FormInput("privacy", "discover", false);
+            await Native("privacy", extra: () => PrivacyNode("discover")?.Value.ValueKind == JsonValueKind.False && PrivacyNode("audience.last.query") == null);
+            await Native("privacy", "form.submit");
             await Native("mine", extra: () => friendsScroll?.IsLoaded == true && profilePalette != null);
             await Native("mine", extra: () => !frameTintAnimating && profileTint != null &&
                 frameBackground.Color == ArtistThemes.Color(profileTint.Background) &&
@@ -311,35 +339,42 @@ public sealed partial class MainWindow
                 await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "friends-over-profile.png"));
             }
             await Native("friends", "near");
-            await WaitFor("button('Mostrar mi QR')", "No se abrió Conectar cerca.");
-            await WaitFor("document.documentElement.dataset.theme === '" + ThemeStartup.Theme + "'", "El formulario perdió el estilo del equipo.");
-            await WaitFor("getComputedStyle(document.querySelector('.of-drawer')).getPropertyValue('--of-drawer-end').trim() === '" +
-                profilePalette!["--of-bg"] + "'", "Conectar cerca perdió el color del perfil.");
-            await socialCore!.ExecuteScriptAsync("""
-                Object.defineProperty(navigator, 'mediaDevices', {configurable:true, value:{
-                    getUserMedia:()=>Promise.reject(new DOMException('Permission denied','NotAllowedError'))
-                }});
-                """);
-            await WaitFor("button('Mostrar mi QR') && !document.querySelector('.of-radar')", "No se respetó la detección desactivada.");
-            await socialCore!.ExecuteScriptAsync("button('Mostrar mi QR').click()");
-            await WaitFor("document.querySelector('.of-qr img')?.naturalWidth > 0", "No se creó el QR.");
-            await socialCore!.ExecuteScriptAsync("""
-                const qr=document.querySelector('.of-qr img');
-                window.invitation=document.querySelector('.of-qr code').textContent.trim();
-                const canvas=document.createElement('canvas'); canvas.width=qr.naturalWidth;canvas.height=qr.naturalHeight;
-                canvas.getContext('2d').drawImage(qr,0,0);
-                canvas.toBlob(blob=>window.imageFile=new File([blob],'qa.png',{type:'image/png'}));
-                button('Escanear QR').click();
-                """);
-            await WaitFor("window.imageFile && button('Abrir cámara')", "No se pudo elegir una imagen sin acceso a la cámara.");
-            await socialCore!.ExecuteScriptAsync("""
-                const input=document.querySelector('.of-camera input[type=file]'), dt=new DataTransfer();
-                dt.items.add(window.imageFile); input.files=dt.files; input.dispatchEvent(new Event('change',{bubbles:true}));
-                """);
-            await WaitFor("button('Guardar invitación') && [...document.querySelectorAll('input')].some(i=>i.value===window.invitation)",
-                "El lector no reconoció la imagen o permitió usar una invitación propia.");
+            await Native("near", extra: () => Node("near", "invite") != null && Node("near", "radar") == null);
+            if (FindAction(socialLayer!, "friends.form.invite") is not { } invite || invite.Background == null || socialRadio != null)
+                throw new IOException("No se respetó la detección desactivada.");
+            await Native("near", "form.invite");
+            await Native("near", extra: () => Node("near", "qr")?.Bits?.Length > 400 && Node("near", "submit")?.Disabled == false);
+            await Capture("near");
+            var symbol = Node("near", "qr")!;
+            var invitation = Node("near", "code")!.Text!;
+            // A picture of the code goes through the same reader as the one a person chooses.
+            const int dot = 6;
+            int side = (symbol.Size + 8) * dot;
+            var pixels = new byte[side * side * 4];
+            Array.Fill(pixels, (byte)255);
+            for (int y = 0; y < symbol.Size * dot; y++)
+                for (int x = 0; x < symbol.Size * dot; x++)
+                    if (symbol.Bits![y / dot * symbol.Size + x / dot] == '1') pixels.AsSpan(((y + 4 * dot) * side + x + 4 * dot) * 4, 3).Clear();
+            var shot = Path.Combine(ViewModels.MainViewModel.StateDirectory(), "invitation.png");
+            File.WriteAllBytes(shot, []);
+            var image = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(shot);
+            using (var output = await image.OpenAsync(global::Windows.Storage.FileAccessMode.ReadWrite))
+            {
+                var encoder = await global::Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(global::Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, output);
+                encoder.SetPixelData(global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, global::Windows.Graphics.Imaging.BitmapAlphaMode.Ignore, (uint)side, (uint)side, 96, 96, pixels);
+                await encoder.FlushAsync();
+            }
+            if (await DecodePictureAsync(image) != invitation) throw new IOException("El lector no reconoció la imagen.");
+            await Native("near", "form.scan");
+            for (int i = 0; i < 40 && closeScanner == null; i++) await Task.Delay(50);
+            if (closeScanner == null) throw new IOException("No se abrió el lector de invitaciones.");
+            await Capture("scanner");
+            closeScanner();
+            for (int i = 0; i < 40 && closeScanner != null; i++) await Task.Delay(50);
+            PostSocial(new { action = "scan", value = invitation, visit = socialVisit });
+            await Native("near", extra: () => Node("near", "keep") != null && Node("near", "invitation")?.Written == invitation);
             reader = true;
-            await socialCore!.ExecuteScriptAsync("document.querySelector('.of-title').click()");
+            await Native("near", "form.back");
             await Native("friends", "incoming");
             await Native("incoming", "followers");
             await Native("followers", "following");
@@ -379,9 +414,9 @@ public sealed partial class MainWindow
             if (sidebarIdentity == null || !AutomationProperties.GetName(profileButton).Contains("@" + sidebarIdentity.Handle))
                 throw new IOException("Falta la identidad en la barra lateral.");
             var sampleSong = new YouTubeSong("qaProfile01", "Horizonte", ["Aurora Ríos"], null, null, 189);
-            foreach (var (target, expected) in new[] {
-                ("mine", ""), ("edit", "document.querySelector('.of-edit-banner')"),
-                ("privacy", "button('Guardar privacidad')"), ("account", "button('Cerrar sesión')")
+            foreach (var (target, _) in new[] {
+                ("mine", ""), ("edit", ""),
+                ("privacy", ""), ("account", ""), ("backup", "")
             }) {
                 if (target == "mine" && args.Contains("--social-capture")) {
                     if (layout) SetProfileIdentity(sidebarIdentity! with { Anthem = sampleSong });
@@ -393,7 +428,7 @@ public sealed partial class MainWindow
                 for (int i = 0; i < 60 && profileCard?.Content is not FrameworkElement { IsLoaded: true }; i++)
                     await Task.Delay(50);
                 if (profileCard?.Content is not FrameworkElement { IsLoaded: true } card || socialOpen ||
-                    FindAction(card, target == "edit" ? "profile.mine" : "profile." + target) is not { } action)
+                    FindAction(card, target is "edit" or "backup" ? "profile.mine" : "profile." + target) is not { } action)
                     throw new IOException("No se encontró la acción del perfil: " + target);
                 if (FindAction(card, "profile.edit") != null)
                     throw new IOException("La tarjeta repite el acceso a Editar perfil.");
@@ -409,9 +444,12 @@ public sealed partial class MainWindow
                         throw new IOException("No se pudo capturar la tarjeta de perfil.");
                 }
                 new ButtonAutomationPeer(action).Invoke();
-                if (target == "edit") await Native("mine", "edit");
+                if (target is "edit") await Native("mine", "edit");
+                if (target == "backup") { await Native("mine"); FriendsCommand("backup"); }
                 if (target == "mine") await Native("mine", extra: () => friendsScroll?.IsLoaded == true);
-                else await WaitFor(expected, "Destino del perfil incorrecto: " + target);
+                else if (target == "edit") await Native("edit", extra: () => friendsForms.GetValueOrDefault("edit")?.Nodes.Any(n => n.Key == "portrait") == true);
+                else if (target == "privacy") await Native("privacy", extra: () => friendsForms.GetValueOrDefault("privacy")?.Nodes.Any(n => n.Key == "submit") == true);
+                else await Native(target, extra: () => Node(target, target == "account" ? "signout" : "submit") != null);
                 if (target == "mine") {
                     if (layout) {
                         SetProfileIdentity(sidebarIdentity! with { Anthem = null });
@@ -449,33 +487,52 @@ public sealed partial class MainWindow
                             throw new IOException("El título de Windows perdió el color del banner.");
                         var originalPalette = profilePalette;
                         await Native("mine", "share");
-                        await WaitFor("document.querySelector('.of-profile .of-sheet-collection .of-tabs')", "Se perdió el perfil al compartir.");
+                        await Native("share", extra: () => Node("share", "tab") != null);
                         await Task.Delay(350);
                         if (profileTint == null || !content.IsLoaded || !friendsScroll.IsLoaded || shareLayer?.Parent != root ||
                             shareLayer.ActualWidth != root.ActualWidth || shareLayer.ActualHeight != root.ActualHeight ||
                             shareSheet?.Opacity != 1 || shareSheet.ActualWidth > 621 || originalPalette == null)
                             throw new IOException("El selector no se superpone al marco completo del perfil.");
                         var surface = originalPalette["--of-surface"];
-                        await WaitFor("getComputedStyle(document.querySelector('.of-sheet-collection')).getPropertyValue('--of-surface').trim() === '" +
-                            surface + "'", "El selector perdió el color del banner.");
+                        if ((shareSheet.Background as SolidColorBrush)?.Color != ArtistThemes.Color(surface))
+                            throw new IOException("El selector perdió el color del banner.");
                         await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "share-playlist.png"));
-                        await socialCore!.ExecuteScriptAsync("document.querySelector('.of-sheet-collection .of-dialog-head button').click()");
+                        await Native("share", "form.back");
                         await Native("mine");
                         if (shareLayer != null || profilePalette != originalPalette || !content.IsLoaded ||
                             AppWindow.TitleBar.BackgroundColor != frameBackground.Color)
                             throw new IOException("Cerrar el selector reinició el perfil.");
                         if (layout) {
                             await Native("mine", "bannerShare");
-                            await WaitFor("document.querySelector('.of-sheet-collection .of-tabs')", "No se abrió el selector desde el banner.");
-                            await socialCore!.ExecuteScriptAsync("document.querySelector('.of-sheet-collection .of-dialog-head button').click()");
+                            await Native("share", "form.back", () => Node("share", "tab") != null);
                             await Native("mine");
                             if (FindAction(content, "friends.bannerShare")?.FocusState is null or FocusState.Unfocused ||
                                 friendsScroll.VerticalOffset > 1 || !content.IsLoaded)
                                 throw new IOException("El selector perdió el acceso del banner al cerrarse.");
                         }
+                        if (friendsView?.Profile?.Lists is null or []) {
+                            var sea = Enumerable.Range(0, 4).Select(i => new YouTubeSong("qaSong0000" + i, "Marea " + (i + 1), ["Aurora Ríos"], "Costa", null, 180 + i)).ToArray();
+                            await model.Api.SendAsync<JsonElement>("api/library-backup", HttpMethod.Post,
+                                new LibraryBackup([], [new("aaaaaaaa-0000-4000-8000-000000000001", "Ruta de la costa", sea.Select(x => "youtube:" + x.VideoId).ToList())], sea));
+                            await model.RefreshAsync();
+                            await Native("mine", "share");
+                            FormNode? Local() => friendsForms.GetValueOrDefault("share")?.Nodes.FirstOrDefault(n => n.Key.StartsWith("local."));
+                            await Native("share", extra: () => Local()?.Disabled == false);
+                            await Native("share", "form." + Local()!.Key);
+                            await Native("share", extra: () => Node("share", "audience") != null);
+                            FormInput("share", "audience", "friends");
+                            await Native("share", extra: () => Node("share", "submit")?.Disabled == false);
+                            await Capture("share-permissions");
+                            await Native("share", "form.submit");
+                            await Native("share", extra: () => Node("share", "copyLink") != null && Node("share", "track.3") != null);
+                            await Capture("share-published");
+                            await Native("share", "form.back");
+                            await Native("share", "form.back", () => Node("share", "tab") != null);
+                            await Native("mine", extra: () => friendsView?.Profile?.Lists?.Length == 1);
+                        }
                         if (friendsView?.Profile?.Lists?.Length > 0) {
                             await Native("mine", "playlist");
-                            await WaitFor("document.querySelector('.of-track')", "No se abrió la colección.");
+                            await Native("playlist", extra: () => Node("playlist", "track.0") != null);
                             await Task.Delay(700);
                             await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "playlist.png"));
                         }
@@ -494,51 +551,40 @@ public sealed partial class MainWindow
                     continue;
                 }
                 if (target == "edit") {
-                    var editor = socialCore!;
-                    double initial = model.Volume;
-                    await editor.ExecuteScriptAsync("""
-                        const bio = document.querySelector('textarea[maxlength]');
-                        fill('textarea[maxlength]', 'Borrador del recorrido local');
-                        bio.focus();
-                        bio.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true }));
-                        """);
-                    await Task.Delay(200);
-                    if (model.Volume != initial) throw new IOException("Escribir activó un atajo.");
-                    await editor.ExecuteScriptAsync("document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'m',bubbles:true,cancelable:true}))");
-                    for (int i = 0; i < 30 && model.Volume == initial; i++) await Task.Delay(50);
-                    if (model.Volume == initial) throw new IOException("El formulario no reenvió el atajo de sonido.");
-                    model.Volume = initial;
-                    await editor.ExecuteScriptAsync("document.querySelector('.of-title').click()");
+                    FormView? Form() => friendsForms.GetValueOrDefault("edit");
+                    bool Opened(string? key) => Form()?.Sheet?.Key == key &&
+                        (key != null || VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Count == 0);
+                    var editor = nativeForm;
+                    ((TextBox)FindControl(socialLayer!, "friends.form.bio")!).Text = "Borrador del recorrido local";
+                    await Native("edit", extra: () => Form()?.Nodes.Any(n => n.Key == "bio" && n.Written == "Borrador del recorrido local") == true);
+                    FriendsCommand("friends");
                     await Native("friends", "close");
-                    await WaitFor("document.querySelector('textarea[maxlength]')?.value === 'Borrador del recorrido local'", "Se perdió el borrador.");
-                    if (socialCore != editor) throw new IOException("Se reinició el editor.");
-                }
-                if (target == "edit" && sidebarIdentity?.Anthem != null && args.Contains("--social-capture")) {
-                    await socialCore!.ExecuteScriptAsync("document.querySelector('.of-anthem-picker .of-row').click()");
-                    await WaitFor("document.querySelector('.of-sheet-song .of-row')", "No se abrió el selector.");
-                    await socialCore!.ExecuteScriptAsync("document.querySelector('.of-sheet-song .of-row').click()");
-                    await WaitFor("document.querySelector('.of-timeline input')", "No se abrió la línea de tiempo.");
-                    await socialCore!.ExecuteScriptAsync("fill('.of-timeline input','42')");
-                    await WaitFor("document.querySelector('.of-times').innerText.includes('0:42')", "El inicio no se actualizó.");
-                    if (model.Playing || profileAudio != null) throw new IOException("El editor inició el audio por sí solo.");
-                    await Task.Delay(300);
-                    await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "clip.png"));
-                    await socialCore!.ExecuteScriptAsync("document.querySelector('.of-dialog-head button').click()");
-                    await WaitFor("!document.querySelector('.of-sheet-song')", "No se cerró el selector.");
+                    await Native("edit", extra: () => FindControl(socialLayer!, "friends.form.bio") is TextBox { IsLoaded: true, Text: "Borrador del recorrido local" });
+                    if (nativeForm != editor) throw new IOException("Se reinició el editor.");
+                    if (sidebarIdentity?.Anthem != null && args.Contains("--social-capture")) {
+                        await Native("edit", "form.song");
+                        await Native("edit", extra: () => Opened("songs"));
+                        FormInput("edit", "songCurrent");
+                        await Native("edit", extra: () => Opened("clip"));
+                        FormInput("edit", "songClip", new { start = 42, held = false });
+                        await Native("edit", extra: () => Form()?.Sheet?.Nodes.Any(n => n.Shown?.StartsWith("0:42") == true) == true);
+                        if (model.Playing || profileAudio != null) throw new IOException("El editor inició el audio por sí solo.");
+                        await Task.Delay(300);
+                        await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "clip.png"));
+                        FormInput("edit", "@dismiss");
+                        await Native("edit", extra: () => Opened(null));
+                    }
                 }
                 if (target == "account") {
-                    await socialCore!.ExecuteScriptAsync("button('Cerrar sesión').click()");
-                    await WaitFor("document.querySelector('.of-dialog .of-signout')", "El panel no pidió confirmación para salir.");
-                    await WaitFor("getComputedStyle(button('Cancelar')).backgroundColor !== getComputedStyle(document.querySelector('.of-dialog .of-signout')).backgroundColor",
-                        "El panel no distinguió Cancelar de Cerrar sesión.");
-                    if (args.Contains("--social-capture")) {
-                        await Task.Delay(400);
-                        await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "signout-panel.png"));
-                    }
-                    await socialCore!.ExecuteScriptAsync("button('Cancelar').click()");
-                    await WaitFor("!document.querySelector('.of-dialog') && button('Cerrar sesión')", "Cancelar no conservó la sesión.");
+                    await Capture("account");
+                    await Native("account", "form.signout");
+                    await Native("account", extra: () => friendsForms["account"].Sheet?.Key == "leave");
+                    await Capture("signout-panel");
+                    FormInput("account", "leaveCancel");
+                    await Native("account", extra: () => friendsForms["account"].Sheet == null);
                     if (sidebarIdentity == null) throw new IOException("Cancelar cerró la sesión.");
                 }
+                if (target == "backup") await Capture("backup");
                 CloseFriends();
                 await Native("");
                 for (int i = 0; profileCard != null && i < 30; i++) await Task.Delay(50);

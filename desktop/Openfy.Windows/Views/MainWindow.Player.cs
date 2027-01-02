@@ -1126,7 +1126,13 @@ internal static class PlayerControls
         // and freeze the bar for the rest of the session. Follow the model by hand instead, except while the
         // person is choosing a position or that seek is still reopening the track.
         bool holding = false; int pending = 0;
-        void Sync() { if (holding || pending > 0) return; seek.Maximum = Math.Max(0, model.Duration); seek.Value = Math.Clamp(model.Position, 0, seek.Maximum); }
+        void Sync() {
+            if (holding || pending > 0) return;
+            double maximum = Math.Max(0, model.Duration), value = Math.Clamp(model.Position, 0, maximum);
+            // Each write costs a layout pass. Skip the ones that would not move the thumb by half a pixel.
+            if (seek.Maximum == maximum && !RenderPolicy.SeekMoves(seek.Value, value, maximum, seek.ActualWidth)) return;
+            seek.Maximum = maximum; seek.Value = value;
+        }
         async Task CommitAsync() {
             holding = false; pending++;
             commit?.Invoke(seek.Value);

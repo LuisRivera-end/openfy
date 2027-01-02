@@ -364,10 +364,13 @@ public sealed partial class PlayerWindow
     }
     private void UpdateMiniProgress()
     {
-        if (miniBar != null) miniBar.Value = model.Duration > 0 && double.IsFinite(model.Duration) ? Math.Clamp(model.Position / model.Duration * 100, 0, 100) : 0;
-        if (miniFill != null && miniProgress != null) miniFill.Width = miniProgress.ActualWidth * (miniBar?.Value ?? 0) / 100;
-        if (miniPosition != null) miniPosition.Text = model.PositionText;
-        if (miniDuration != null) miniDuration.Text = model.DurationText;
+        double progress = model.Duration > 0 && double.IsFinite(model.Duration) ? Math.Clamp(model.Position / model.Duration * 100, 0, 100) : 0;
+        double track = miniProgress?.ActualWidth ?? 0;
+        // Ten calls a second: write only what moves half a pixel or changes the label.
+        if (miniBar != null && RenderPolicy.SeekMoves(miniBar.Value, progress, 100, track)) miniBar.Value = progress;
+        if (miniFill != null && !(Math.Abs(miniFill.Width - track * progress / 100) < .5)) miniFill.Width = track * progress / 100;
+        if (miniPosition != null && miniPosition.Text != model.PositionText) miniPosition.Text = model.PositionText;
+        if (miniDuration != null && miniDuration.Text != model.DurationText) miniDuration.Text = model.DurationText;
     }
 
     private void UpdatePicture()

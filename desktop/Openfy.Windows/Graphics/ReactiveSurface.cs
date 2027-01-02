@@ -26,6 +26,9 @@ public sealed class ReactiveSurface : IDisposable
     private static string? sceneFailure;
     private static bool sceneRequested;
     private static event Action? ScenesReady;
+    // Guarded by GraphicsGate. The shared device lives only while a player window uses it.
+    private static int deviceUsers;
+    private bool usesDevice;
     private readonly SwapChainPanel panel;
     // «Escenas» Big Picture: the same swap chain draws SceneShader instead of the ambient artwork (app/lib/scenes-gl.ts).
     private static readonly Dictionary<string, float> SceneStillTime = new() { ["aurora"] = 11.4f, ["relief"] = 16.2f, ["contours"] = 29.8f };
@@ -199,7 +202,9 @@ public sealed class ReactiveSurface : IDisposable
         {
             if (device == null)
             {
-                D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, [FeatureLevel.Level_11_0], out device, out context).CheckError();
+                D3D11CreateDevice(null, DriverType.Hardware,
+                    // One triangle per frame does not need the driver's own worker thread, which cost as much CPU as the UI thread.
+                    DeviceCreationFlags.BgraSupport | DeviceCreationFlags.PreventInternalThreadingOptimizations, [FeatureLevel.Level_11_0], out device, out context).CheckError();
                 using var protection = context.QueryInterface<ID3D11Multithread>();
                 protection.SetMultithreadProtected(true);
                 // Bytecode comes from ShaderCache, warmed at startup: compiling here blocked the UI thread for seconds.
@@ -221,6 +226,7 @@ public sealed class ReactiveSurface : IDisposable
                 }
             }
             // «Escenas» falls back to the ambient background until its shader arrives (DrawsScene checks scenePixel).
+            if (!usesDevice) { usesDevice = true; deviceUsers++; }
             if (sceneMode) RequestSceneShader();
             sceneConstants = device.CreateBuffer((uint)Marshal.SizeOf<SceneConstants>(), BindFlags.ConstantBuffer, ResourceUsage.Default);
             for (int i = 0; i < 3; i++)
@@ -247,6 +253,13 @@ public sealed class ReactiveSurface : IDisposable
     {
         vertex?.Dispose(); vertex = null; pixel?.Dispose(); pixel = null;
         vertex = device!.CreateVertexShader(vs); pixel = device.CreatePixelShader(ps);
+    }
+    // Caller holds GraphicsGate. The driver keeps tens of MiB per device; the next player recreates it from cached bytecode.
+    private static void ReleaseDevice()
+    {
+        vertex?.Dispose(); vertex = null; pixel?.Dispose(); pixel = null; scenePixel?.Dispose(); scenePixel = null;
+        sampler?.Dispose(); sampler = null; sceneRequested = false;
+        context?.Dispose(); context = null; device?.Dispose(); device = null;
     }
     // Caller holds GraphicsGate. Other players share the same device and shader.
     private static void RequestSceneShader()
@@ -487,6 +500,7 @@ public sealed class ReactiveSurface : IDisposable
             foreach (var texture in artTextures) texture?.Dispose();
             context?.Flush();
             swap?.Dispose(); swap = null; context?.Flush();
+            if (usesDevice) { usesDevice = false; if (--deviceUsers == 0) ReleaseDevice(); }
         }
         cancellation.Dispose(); wake.Dispose();
     }

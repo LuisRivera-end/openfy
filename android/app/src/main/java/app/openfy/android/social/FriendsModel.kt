@@ -8,7 +8,7 @@ import kotlinx.serialization.json.*
 @Serializable
 internal data class FriendsView(
     val route: String, val base: String = "", val visit: Int, val query: String = "", val searched: Boolean = false, val list: String = "",
-    val form: Boolean = false, val me: Me? = null, val signed: Boolean = false, val returning: Boolean = false, val owner: String? = null,
+    val form: Boolean = false, val native: Boolean = false, val nativeBase: Boolean = false, val me: Me? = null, val signed: Boolean = false, val returning: Boolean = false, val owner: String? = null,
     val lost: Boolean = false, val error: String = "", val notice: String = "", val pending: Boolean = false, val locked: Boolean = false,
     val sync: Boolean = false, val minutes: Int = 0, val paused: Boolean = false, val incoming: Int = 0, val moderator: Boolean = false,
     val cached: Boolean = false, val rows: List<Person> = emptyList(), val profile: Person? = null,
@@ -16,6 +16,7 @@ internal data class FriendsView(
     val drawer get() = route in DRAWER
     /** The page under the side panel, or the page itself. The playlist picker floats over the own profile. */
     val page get() = when { base.isNotEmpty() -> base; drawer -> ""; route == "share" -> "mine"; else -> route }
+    fun nativeForm(name: String) = if (name == route) native else name == base && nativeBase
     val profilePage get() = page == "mine" || page == "profile"
 
     companion object { val DRAWER = setOf("friends", "followers", "following", "incoming", "search", "near", "auth") }
@@ -47,6 +48,23 @@ internal data class FriendsView(
     }
     val followCommand get() = if (rel.follower || rel.requested) "unfollow" else "follow"
 }
+
+/** One form that the shared session describes and Compose draws. Mirrors social/native/forms/model.ts. */
+@Serializable internal data class FriendsFormView(val route: String, val visit: Int, val title: String, val back: String, val busy: Boolean = false, val nodes: List<FormNode> = emptyList(), val sheet: FormSheet? = null)
+@Serializable internal data class FormSheet(val key: String, val title: String, val locked: Boolean = false, val nodes: List<FormNode> = emptyList())
+@Serializable internal data class FormOption(val value: String, val label: String, val icon: String? = null)
+@Serializable internal data class FormFace(val owner: String, val name: String, val avatar: String? = null, val color: String? = null)
+@Serializable internal data class FormAction(val key: String, val label: String, val icon: String? = null, val tone: String? = null, val disabled: Boolean = false)
+@Serializable internal data class FormNode(
+    val kind: String, val key: String, val label: String = "", val text: String = "", val style: String = "body", val tone: String = "outline",
+    val icon: String? = null, val disabled: Boolean = false, val live: Boolean = false, val submit: Boolean = false, val value: JsonPrimitive? = null,
+    val seq: Int = 0, val input: String = "text", val placeholder: String? = null, val max: Double? = null, val complete: String? = null,
+    val options: List<FormOption> = emptyList(), val segmented: Boolean = false,
+    val owner: String = "", val name: String = "", val avatar: String? = null, val banner: String? = null, val color: String? = null, val only: String? = null,
+    val media: String = "", val detail: String? = null, val art: List<String> = emptyList(), val end: String? = null, val fixed: Boolean = false,
+    val face: FormFace? = null, val actions: List<FormAction> = emptyList(), val items: List<FormAction> = emptyList(), val size: Int = 0, val bits: String = "",
+    val min: Double = 0.0, val step: Double = 1.0, val length: Double = 0.0, val duration: Double = 0.0, val elapsed: Double? = null, val shown: String = "",
+)
 
 internal class FriendsImage(val parts: List<String>, val fps: Double, val still: Boolean)
 

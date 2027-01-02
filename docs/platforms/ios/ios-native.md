@@ -12,7 +12,7 @@ El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción
 
 ## Amigos
 
-[Openfy Social](../../system/social.md) no mantiene ningún navegador abierto. La sesión, la lista, la búsqueda, las relaciones, los perfiles y el resumen de Inicio son nativos. Solo los formularios (acceso, edición, privacidad, cuenta, biblioteca privada, Conectar cerca, playlists y moderación) abren un `WKWebView` local, que se destruye al salir.
+[Openfy Social](../../system/social.md) no mantiene ningún navegador abierto. La sesión, la lista, la búsqueda, las relaciones, los perfiles, los diez [formularios](../../system/social.md#formularios-nativos) y el resumen de Inicio son nativos.
 
 | Pieza | Función |
 |---|---|
@@ -20,7 +20,8 @@ El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción
 | `Social/SocialRuntime.swift` | Ejecuta `social/ios/session.ts` en JavaScriptCore, en su propio hilo. Aporta criptografía, temporizadores, peticiones y el canal de eventos. |
 | `Social/FriendsStore.swift` | Registros protegidos en `Application Support/friends`. |
 | `Social/SocialPanel.swift`, `FriendsPeople.swift`, `FriendProfile.swift`, `FriendsUI.swift` | Vistas de SwiftUI. |
-| `Social/FriendsPage.swift` | Página temporal de un formulario. |
+| `Social/FriendsForms.swift`, `FriendsFormMedia.swift` | Controles de los formularios, compartidos con el Mac. |
+| `Social/FriendsPage.swift` | Página que no se muestra y traslada una sola vez los registros anteriores. |
 | `Social/ProfileClip.swift` | Fragmento de la canción de perfil. |
 
 **Motor.** `social/ios/session.ts` reutiliza la sesión compartida `social/windows/session.ts` y las funciones del host de `social/android/platform.js`. JavaScript nunca espera dentro del motor. Cada mensaje, respuesta o temporizador despierta el hilo para un turno corto y no hay sondeo HTTP. Solo se admite HTTPS y WSS (HTTP a `127.0.0.1` en compilaciones de depuración), sin redirecciones, cookies ni caché y con un máximo de 16 MiB por respuesta. Los mensajes, las direcciones y los registros nunca se escriben en el diagnóstico.
@@ -37,7 +38,7 @@ La leyenda de la sesión privada no menciona Discord en los móviles: «Tu activ
 
 **Segundo plano.** iOS puede suspender la conexión. Al volver se comprueban las versiones y la audiencia antes de mostrar contenido compartido. Al salir de Conectar cerca se detienen el anuncio y la exploración de Bluetooth. Consulta [Eventos y presencia](../../system/social.md#eventos-y-presencia).
 
-Antes de XcodeGen hay que ejecutar `node scripts/build-social.mjs ios/build/social`, que genera la página de formularios y `session.js`. `OPENFY_SOCIAL_ORIGIN` fija el origen HTTPS. Sin ese ajuste se usa el oficial. `FriendsTests` comprueba el modelo, el almacén, el motor, la migración y, con `OPENFY_SOCIAL_LOOPBACK`, el recorrido completo contra el servidor aislado del workflow. `SocialTests` comprueba el contrato compartido.
+Antes de XcodeGen hay que ejecutar `node scripts/build-social.mjs ios/build/social`, que genera `session.js` y la página que traslada los registros anteriores. `OPENFY_SOCIAL_ORIGIN` fija el origen HTTPS. Sin ese ajuste se usa el oficial. `FriendsTests` comprueba el modelo, el almacén, el motor, la migración y, con `OPENFY_SOCIAL_LOOPBACK`, el recorrido completo contra el servidor aislado del workflow. `SocialTests` comprueba el contrato compartido.
 
 ## Consumo en segundo plano
 

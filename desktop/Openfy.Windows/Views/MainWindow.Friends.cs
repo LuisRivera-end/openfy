@@ -22,7 +22,7 @@ public sealed partial class MainWindow
     private FriendsView? friendsView;
     private sealed record FriendsView(string Route, string Base, string List, string Query, string? Owner, bool Searched, bool Signed, bool Returning,
         bool Lost, string Error, string Notice, bool Pending, int Minutes, bool Paused, bool Locked, bool Sync,
-        bool Cached, int Incoming, bool Moderator, bool Form, Person[] Rows, Person? Profile);
+        bool Cached, int Incoming, bool Moderator, bool Native, Person[] Rows, Person? Profile);
     private sealed record Person(string Id, string Name, string Handle, string Visibility, string? Avatar, bool Online,
         Relation Rel, YouTubeSong? Now, YouTubeSong? Last, string? Banner, int Frames, Mood? Mood, string? Bio,
         YouTubeSong? Anthem, int Start, int FollowerCount, int FollowingCount, string? Link, Dictionary<string,string>? Theme, SharedList[]? Lists);
@@ -60,7 +60,7 @@ public sealed partial class MainWindow
             if (Directory.Exists(Path.Combine(state, "social-webview"))) {
                 if (Environment.GetCommandLineArgs().Contains("--social-check")) migratedForCheck = true;
                 migrating = true;
-                _ = PrepareSocialAsync();
+                _ = OpenFormerPageAsync();
                 return;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(friendsStore.Marker)!);
@@ -72,7 +72,7 @@ public sealed partial class MainWindow
             && port is >= 1024 and <= 65535 ? "http://127.0.0.1:" + port : null;
         startingFriends = true;
         PostSocial(new { action = "init", process = SocialProcess, foreground = model.MainWindowVisible,
-            reduced = !WindowsIntegration.AnimationsEnabled, origin });
+            reduced = !WindowsIntegration.AnimationsEnabled, origin, forms = NativeForms });
     }
 
     private async Task ImportFriendsAsync(JsonElement m)
@@ -125,8 +125,7 @@ public sealed partial class MainWindow
 
     // A side panel owns its own visual tree. Keep the page attached so media, drafts and scroll survive.
     private sealed record SocialPage(Grid Layer, FriendsView State, ScrollViewer? Scroll, Control? Focus,
-        WebView2? Browser, Microsoft.Web.WebView2.Core.CoreWebView2? Core,
-        global::Windows.Foundation.TypedEventHandler<Microsoft.Web.WebView2.Core.CoreWebView2, Microsoft.Web.WebView2.Core.CoreWebView2WebMessageReceivedEventArgs>? Receiver);
+        NativeForm? Form);
     private SocialPage? savedPage;
     private Border? drawerDismissArea;
     private ProfileBrushes? drawerColors;
@@ -141,7 +140,6 @@ public sealed partial class MainWindow
         socialLayer.Background = PlaybackGlassEnabled ? sidePanelGlass : drawerColors.Panel;
         socialLayer.BorderBrush = drawerColors.Hairline;
         socialLayer.RequestedTheme = profileLight ? ElementTheme.Light : ElementTheme.Dark;
-        if (formReady) SendFormAppearance();
     }
     private double profileOffset;
     private string? offsetOwner;
@@ -150,21 +148,14 @@ public sealed partial class MainWindow
     {
         if (socialLayer == null || friendsView == null || savedPage != null) return;
         savedPage = new(socialLayer, friendsView, friendsScroll,
-            Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) as Control,
-            socialBrowser, socialCore, socialReceiver);
-        if (friendsRoute is "playlist" or "collection") PostForm(new { action = "suspendPage" });
+            Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) as Control, nativeForm);
         socialLayer.IsHitTestVisible = false;
         drawerDismissArea = new Border { Background = Ui.Brush("#00000000") };
         drawerDismissArea.Tapped += (_, _) => DismissFriendsPanel();
         Grid.SetRow(drawerDismissArea, 2);
         Canvas.SetZIndex(drawerDismissArea, 7);
         socialHost.Children.Add(drawerDismissArea);
-        if (socialBrowser != null) socialBrowser.IsTabStop = false;
-        socialBrowser = null;
-        socialCore = null;
-        socialReceiver = null;
-        formLoaded = null;
-        formReady = false;
+        nativeForm = null;
         socialLayer = null;
         friendsScroll = null;
         EnsureFriendsLayer();
@@ -174,7 +165,7 @@ public sealed partial class MainWindow
     private void RemoveDrawer()
     {
         if (savedPage is not { } page) return;
-        ReleaseSocialBrowser();
+        CloseShareSheet();
         ClearFriendsContent();
         socialHost.Children.Remove(socialLayer!);
         if (drawerDismissArea != null) socialHost.Children.Remove(drawerDismissArea);
@@ -187,10 +178,7 @@ public sealed partial class MainWindow
         friendsView = page.State;
         friendsRoute = page.State.Route;
         friendsDrawer = false;
-        socialBrowser = page.Browser;
-        socialCore = page.Core;
-        socialReceiver = page.Receiver;
-        formReady = socialCore != null;
+        nativeForm = page.Form;
     }
 
     private void DismissFriendsPanel()
@@ -204,10 +192,12 @@ public sealed partial class MainWindow
         if (migrating && !released) return;
         RemoveDrawer();
         offsetOwner = null;
-        ReleaseSocialBrowser();
+        CloseFormerPage();
+        CloseShareSheet();
         ClearFriendsContent();
         friendsRoute = "";
         friendsView = null;
+        friendsForms.Clear();
         SetProfileTint(null);
     }
     private void ClearFriendsContent()
@@ -216,6 +206,8 @@ public sealed partial class MainWindow
         else friendFaces.Clear();
         friendsSearch = null;
         friendsScroll = null;
+        nativeForm?.Close();
+        nativeForm = null;
         if (socialLayer == null) return;
         foreach (var item in socialLayer.Children) Ui.ReleaseTree(item, permanent: true);
         socialLayer.Children.Clear();
@@ -237,27 +229,30 @@ public sealed partial class MainWindow
                 state.Owner == saved.State.Owner && state.Moderator == saved.State.Moderator &&
                 SameProfile(saved.State.Profile, state.Profile)) {
                 friendsView = state;
+                nativeForm?.Show(state);
                 UpdateSocialVisibility();
                 UpdateNavigation();
-                if (socialBrowser != null) PostSocial(new { action = "formReady", target = route, visit = socialVisit });
                 if (saved.Focus?.IsLoaded == true && (saved.Focus.FocusState == FocusState.Unfocused)) saved.Focus.Focus(FocusState.Programmatic);
                 return;
             }
         }
         if (layered && state.Base is "mine" or "profile" && state.Profile != null && savedPage == null &&
             (friendsRoute != state.Base || !SameProfile(friendsView?.Profile, state.Profile))) {
-            var page = state with { Route = state.Base, Base = "", Form = false, List = "", Rows = [] };
+            var page = state with { Route = state.Base, Base = "", Native = false, List = "", Rows = [] };
             RenderFriends(JsonSerializer.SerializeToElement(page, Contracts.Json));
         }
-        if (layered && friendsRoute == state.Base && friendsView != null && friendsView.Owner == state.Owner &&
-            (!friendsView.Form || formReady)) ShowDrawerOverPage();
+        if (layered && friendsRoute == state.Base && friendsView != null && friendsView.Owner == state.Owner) ShowDrawerOverPage();
         var previous = friendsView;
         bool same = friendsRoute == route && previous?.List == state.List
-            && (state.Form || previous.Profile?.Id == state.Profile?.Id);
+            && (state.Native || previous.Profile?.Id == state.Profile?.Id);
         bool share = route == "share" && friendsRoute == "mine";
         bool returnFromShare = route == "mine" && friendsRoute == "share";
         if (!same && savedPage == null && profileAudioKey != "card") EndProfileAudio();
-        if (state.Form && same && socialBrowser != null) return;
+        if (state.Native && same && nativeForm != null) {
+            friendsView = state;
+            nativeForm.Show(state);
+            return;
+        }
         if (same && !friendsDrawer && state.Profile != null && previous != null &&
             SameProfile(previous.Profile, state.Profile) && (previous.Error, previous.Notice, previous.Moderator, previous.Paused) ==
             (state.Error, state.Notice, state.Moderator, state.Paused)) {
@@ -268,7 +263,7 @@ public sealed partial class MainWindow
         if (returnFromShare && state.Profile != null && previous != null && shareTrigger != null &&
             JsonSerializer.Serialize(state.Profile, Contracts.Json) == JsonSerializer.Serialize(previous.Profile, Contracts.Json) &&
             (state.Error, state.Notice, state.Moderator) == (previous.Error, previous.Notice, previous.Moderator)) {
-            ReleaseSocialBrowser();
+            CloseShareSheet();
             friendsView = state;
             friendsRoute = route;
             SetBannerActivity();
@@ -285,7 +280,7 @@ public sealed partial class MainWindow
         var oldQuery = same ? friendsSearch?.Text : null;
         var focus = same && friendsSearch?.FocusState is FocusState.Keyboard or FocusState.Programmatic or FocusState.Pointer;
         if (!share) {
-            ReleaseSocialBrowser();
+            CloseShareSheet();
             ClearFriendsContent();
         }
         friendsView = state;
@@ -294,28 +289,32 @@ public sealed partial class MainWindow
         if (savedPage == null && (state.Profile == null || friendsDrawer) && !share) SetProfileTint(null);
         UpdateSocialVisibility();
         UpdateNavigation();
-        if (state.Form) {
-            if (!share && drawerColors == null) socialLayer.Background = Ui.Brush(Ui.P.Bg);
-            _ = PrepareSocialAsync();
-            return;
-        }
+        if (share) { ShowShareSheet(state); return; }
         if (drawerColors == null) socialLayer.Background = friendsDrawer && PlaybackGlassEnabled ? sidePanelGlass : Ui.Brush(Ui.P.Surface);
         var scroll = friendsScroll = new ScrollViewer { HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var content = new StackPanel { Spacing = 14, Padding = new(18, 18, 18, 30) };
-        scroll.Content = content;
-        if (!friendsDrawer && state.Profile is { } profile) {
+        if (state.Native) { content.MaxWidth = 680; content.HorizontalAlignment = HorizontalAlignment.Stretch; }
+        // A scroll viewer misplaces a stretched child that has a maximum width. The grid centers it.
+        scroll.Content = state.Native ? new Grid { Children = { content } } : content;
+        if (!friendsDrawer && !state.Native && state.Profile is { } profile) {
             socialLayer.Children.Add(scroll);
             BuildNativeProfile(state, profile, content, scroll);
         }
         else {
             var frame = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() { Height = new(1, GridUnitType.Star) } } };
-            frame.Children.Add(FriendsHeader(state));
+            if (friendsDrawer) frame.Children.Add(FriendsHeader(state));
             Grid.SetRow(scroll, 1);
             frame.Children.Add(scroll);
             socialLayer.Children.Add(frame);
-            FriendsNotices(state, content, drawerColors);
-            if (route == "search") BuildFriendsSearch(state, content, oldQuery);
+            if (state.Native) {
+                nativeForm = new NativeForm(this, route, content);
+                nativeForm.Show(state);
+                if (friendsForms.TryGetValue(route, out var form)) nativeForm.Apply(form);
+            }
+            else FriendsNotices(state, content, drawerColors);
+            if (state.Native) { }
+            else if (route == "search") BuildFriendsSearch(state, content, oldQuery);
             else if (state.Signed) BuildFriendsFeed(state, content);
             else BuildFriendsWelcome(state, content);
         }
@@ -339,25 +338,25 @@ public sealed partial class MainWindow
     private TextBlock FriendsHeading(string title, double size)
     {
         var text = Ui.Heading(title, size);
-        if (drawerColors != null) text.Foreground = drawerColors.Text;
+        if (FormColors != null) text.Foreground = FormColors.Text;
         return text;
     }
 
     private TextBlock FriendsHint(string title, double size = 13)
     {
         var text = Ui.Muted(title, size);
-        if (drawerColors != null) text.Foreground = drawerColors.Muted;
+        if (FormColors != null) text.Foreground = FormColors.Muted;
         return text;
     }
 
     private Button FriendButton(string title, string id, Action action, bool primary = false)
     {
         // Profile controls own their hover resources, including the banner's white icons.
-        var b = Ui.IsClay && (!friendsDrawer || drawerColors != null)
+        var b = Ui.IsClay && (!friendsDrawer || FormColors != null)
             ? Ui.Button(title, action, palette: Ui.P)
             : primary ? Ui.PrimaryButton(title, action) : Ui.Button(title, action);
         AutomationProperties.SetAutomationId(b, "friends." + id);
-        drawerColors?.Style(b, primary);
+        FormColors?.Style(b, primary);
         b.MinHeight = 36;
         b.Padding = new(12, 6, 12, 6);
         return b;

@@ -1,6 +1,6 @@
 # Openfy nativo para Android
 
-> **Categoría:** Plataforma · Android | **Plataformas:** Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Amigos nativo con formularios web temporales y sincronización local · Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, fragmentos de perfil y playlists por versión | **Código:** `android/`, `scripts/package-android.ps1`
+> **Categoría:** Plataforma · Android | **Plataformas:** Android | **Tipo:** Arquitectura, compilación y distribución | **Estado:** Amigos nativo, formularios incluidos, y sincronización local · Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, fragmentos de perfil y playlists por versión | **Código:** `android/`, `scripts/package-android.ps1`
 
 Gradle lee `versionName`, `BuildConfig.OPENFY_STAGE` y `BuildConfig.OPENFY_CHANNEL` de `package.json`. El APK usa como `versionCode` el número de compilación de la etiqueta (`-PopenfyBuild`), con mínimo 1798313556 y máximo 2100000000. El empaquetador usa segundos Unix por defecto y añade el canal a ambos manifiestos. Elige un número superior al último distribuido, también para la final. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -12,11 +12,11 @@ Amigos es nativo. `social/SocialState.kt` mantiene una sola sesión mientras viv
 
 Compose dibuja el panel, la búsqueda, las relaciones y los perfiles (`FriendsPanel.kt`, `FriendsPeople.kt` y `FriendProfile.kt`). El panel se alinea al borde derecho con un máximo de 408 dp y conserva debajo la página de origen. El perfil extiende su paleta a los márgenes seguros. Los fotogramas del banner se guardan comprimidos y se decodifican de uno en uno fuera del hilo de interfaz. Los efectos generados siguen la cadencia común de 30 fotogramas por segundo y se detienen al salir de la pantalla.
 
-Los formularios (entrada, edición, privacidad, cuenta, biblioteca privada, playlists, denuncias recibidas y Conectar cerca) abren una página local temporal en `FriendsPage.kt`. No tiene sesión ni red propia, salvo las portadas del catálogo validadas en `SocialWire.cover`. Al salir del formulario se destruye y Android puede cerrar el proceso del navegador. Si se abre el panel sobre un formulario, la página se conserva para no perder el borrador.
+Los diez formularios [se dibujan con Compose](../../system/social.md#formularios-nativos) en `FriendsForms.kt` y `FriendsFormMedia.kt`. No se abre ningún navegador. Si se despliega el panel sobre un formulario, se conserva su borrador.
 
 El botón Atrás cierra primero el cuadro abierto en un formulario, después el panel lateral o la pantalla interior y, en la raíz, Amigos.
 
-`FriendsStore.kt` guarda cada registro cifrado con AES-GCM y ligado a su nombre en `noBackupFilesDir/friends`. La clave de datos queda envuelta por otra de Android Keystore. Si esa clave desaparece, el almacén se vacía y hay que volver a entrar. La primera apertura tras actualizar usa una página temporal para recuperar la sesión, la asignación de biblioteca, el desbloqueo y las invitaciones que guardaba el panel anterior. Si falla, se conserva el almacén anterior y se ofrece **Reintentar**.
+`FriendsStore.kt` guarda cada registro cifrado con AES-GCM y ligado a su nombre en `noBackupFilesDir/friends`. La clave de datos queda envuelta por otra de Android Keystore. Si esa clave desaparece, el almacén se vacía y hay que volver a entrar. La primera apertura tras actualizar usa una página que no se muestra (`FriendsPage.kt`, sin acceso a la red) para recuperar la sesión, la asignación de biblioteca, el desbloqueo y las invitaciones que guardaba el panel anterior. Si falla, se conserva el almacén anterior y se ofrece **Reintentar**.
 
 El selector de canción consulta el catálogo y permite elegir el inicio. Al pulsar reproducir, `ProfileClip` utiliza un ExoPlayer independiente con recorte de hasta 30 s, pausa la reproducción principal y conserva su cola. El contador usa la posición del recorte. Si se ajusta el bloque durante la escucha, se pausa y se reanuda con el nuevo intervalo al soltar.
 
@@ -24,7 +24,7 @@ Android convierte la posición del reproductor de milisegundos a segundos y comu
 
 `SocialWire.kt` valida las referencias de catálogo y reproducción, y `SocialBluetooth.kt` intercambia identificadores temporales al abrir Conectar cerca. La cámara y Bluetooth se solicitan al usar esas funciones. La aplicación admite invitaciones manuales y enlaces a perfiles y listas. Ni el QR social ni los enlaces de Amigos pueden iniciar el emparejamiento LAN.
 
-Gradle ejecuta `:app:buildSocial` antes de compilar y empaqueta la sesión y los formularios. `OPENFY_SOCIAL_ORIGIN` permite al distribuidor fijar el servicio HTTPS sin exponer su configuración en Amigos. `node scripts/test-android-social.mjs` prueba la sesión completa en la JVM, sin emulador, contra un servicio local en memoria. `SocialTest` y `FriendsNativeTest` comprueban el contrato, el almacén y la navegación. `SocialDeviceTest` recorre la interfaz en el emulador: con `socialPort` en depuración y `adb reverse` registra una cuenta ficticia, edita, busca, activa la sesión privada, recupera la sesión y la cierra, y comprueba que el navegador solo existe durante los formularios. Las pruebas con emuladores no validan la radio BLE.
+Gradle ejecuta `:app:buildSocial` antes de compilar y empaqueta la sesión y la página que traslada los registros anteriores. `OPENFY_SOCIAL_ORIGIN` permite al distribuidor fijar el servicio HTTPS sin exponer su configuración en Amigos. `node scripts/test-android-social.mjs` prueba la sesión completa en la JVM, sin emulador, contra un servicio local en memoria. `SocialTest` y `FriendsNativeTest` comprueban el contrato, el almacén y la navegación. `SocialDeviceTest` recorre la interfaz en el emulador: con `socialPort` en depuración y `adb reverse` registra una cuenta ficticia, edita, busca, activa la sesión privada, recupera la sesión y la cierra, y comprueba que no se abre ningún navegador. Las pruebas con emuladores no validan la radio BLE.
 
 ## Compilar y verificar
 
