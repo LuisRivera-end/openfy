@@ -386,6 +386,16 @@ final class FriendsTests: XCTestCase {
         try await capture(window, name: "Amigos-iOS")
 
         session.command("auth")
+        try await form(session, "auth", "button('Entrar en Openfy') && !button('Continuar con Google')")
+        // Simulate the provider flag without leaving the local service or opening a browser.
+        let loginPage = try XCTUnwrap(session.pages.last(where: { $0.route == "auth" }))
+        for enabled in [true, false] {
+            let config: [String: Any] = ["version": 1, "local": true, "google": enabled]
+            loginPage.send("formState", ["visit": loginPage.visit, "route": "auth", "state": ["config": config]])
+            try await form(session, "auth", enabled
+                ? "button('Continuar con Google')?.getBoundingClientRect().height >= 44"
+                : "!button('Continuar con Google')")
+        }
         try await form(session, "auth", "button('Crear cuenta de Openfy') && (button('Crear cuenta de Openfy').click(), true)")
         try await form(session, "auth", """
             document.querySelector('input[autocomplete=username]') && (() => {

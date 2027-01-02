@@ -77,6 +77,23 @@ async function visit(page: Page, seed = catalog(sample.library)) {
   await expect(page.locator('.of-social input[type=url]')).toHaveCount(0)
   await expect(page.locator('.of-social')).not.toContainText(address)
 }
+test('Google login stays visible across the compact breakpoint when enabled', async ({ page }) => {
+  await page.route(address + '/v1/config', route => route.fulfill({
+    json: { version: 1, local: true, google: true }, headers: { 'access-control-allow-origin': '*' },
+  }))
+  await page.setViewportSize({ width: 375, height: 812 })
+  await visit(page)
+  const google = button(page, 'Continuar con Google')
+  for (const width of [375, 390, 760, 761]) {
+    await page.setViewportSize({ width, height: 812 })
+    await expect(google).toBeInViewport()
+    await expect(google).toBeEnabled()
+    await google.click({ trial: true })
+  }
+  await button(page, 'Crear cuenta de Openfy').click()
+  await expect(google).toHaveCount(0)
+})
+
 async function register(page: Page, user: string, advanced = false) {
   await visit(page)
   await button(page, 'Crear cuenta de Openfy').click()

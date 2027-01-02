@@ -79,7 +79,7 @@
 .of-social .of-icon,.of-social .of-account {width:40px;height:40px;flex:none;padding:0;position:relative}
 .of-social .of-account .of-avatar {width:40px;height:40px}
 .of-social :is(.of-primary,.of-chip[aria-pressed=true],.of-icon[aria-pressed=true]) {background:var(--of-accent);color:var(--of-ink)}
-.of-social :is(.of-primary,.of-white,.of-wide){min-height:45px}
+.of-social :is(.of-primary,.of-white,.of-google){min-height:45px}
 .of-social .of-primary:active,.of-social .of-icon:active {transform:scale(.97)}
 .of-social .of-white {background:white;color:#11352f}
 .of-social .of-link {justify-content:flex-start;align-self:flex-start;min-height:35px;font-size:14px;overflow-wrap:anywhere}
