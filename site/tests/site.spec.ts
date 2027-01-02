@@ -59,7 +59,7 @@ test('the Mac card only appears when a beta with a disk image exists', async ({ 
   await mockRelease(page)
   await page.goto('/')
   await expect(page.locator('.download-card-meta-ios')).toContainText('9.8.7')
-  await expect(page.locator('.download-card-macos')).toBeHidden()
+  await expect(page.locator('.download-card-macos')).toHaveAttribute('hidden', '')
   const dmg = { name: 'Openfy-macos.dmg', size: 62914560, browser_download_url: 'https://example.test/Openfy-macos.dmg' }
   await page.route(BETA, route => route.fulfill({ json: [
     { ...release, prerelease: false, assets: [dmg] },
@@ -68,6 +68,10 @@ test('the Mac card only appears when a beta with a disk image exists', async ({ 
   ] }))
   await page.goto('/')
   const card = page.locator('.download-card-macos')
+  await expect(card).not.toHaveAttribute('hidden')
+  // The cards fade in when the section is reached.
+  await page.locator('#download').scrollIntoViewIfNeeded()
+  await card.scrollIntoViewIfNeeded()
   await expect(card).toBeVisible()
   await expect(card.locator('.download-btn-macos')).toHaveAttribute('href', 'https://example.test/Openfy-macos.dmg')
   await expect(card).toContainText('Versión 9.8.9 beta')
