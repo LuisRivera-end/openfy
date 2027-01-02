@@ -206,6 +206,18 @@ final class MacSocialTests: XCTestCase {
         try await capture(window, "1-bienvenida")
         social.close()
 
+        social.open()
+        try await rehearsal.route("friends")
+        social.command("auth")
+        try await rehearsal.node("auth", "password")
+        let secret = "Solo-para-pruebas-visible"
+        social.input("auth", "password", secret, 1)
+        social.input("auth", "email", "nadie@example.test", 1)
+        try await rehearsal.wait("No se recogió el correo") { rehearsal.find("auth", "email")?.written == "nadie@example.test" }
+        XCTAssertNil(rehearsal.find("auth", "password")?.written)
+        XCTAssertFalse(String(describing: social.forms).contains(secret), "La contraseña no puede volver en el estado publicado")
+        social.close()
+
         try await rehearsal.signUp(handle: "mac_\(Int.random(in: 1000...9_999_999))", name: "Aurora Ríos")
         XCTAssertTrue(social.signed)
         XCTAssertTrue(social.showsPage)
