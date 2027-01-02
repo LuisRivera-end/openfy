@@ -732,7 +732,7 @@
     "greeting": "Your way",
     "title": "Settings",
     "hub": {
-      "personalizationDesc": "Theme, logo, font, and language.",
+      "personalizationDesc": "Theme, font, and language.",
       "libraryDesc": "PC connection, music import, and library address.",
       "playbackDesc": "Ambient motion, animated artwork, Big Picture, interface, and downloads.",
       "desktopLibraryDesc": "PC connection, music import, browser session, and iPhone.",
@@ -870,7 +870,6 @@
       "credit": "Colorful started from an idea by Mía Rodriz",
       "tabs": {
         "theme": "Theme",
-        "logo": "Logo",
         "font": "Font",
         "language": "Language"
       },
@@ -930,31 +929,6 @@
         "previewAccent": "Accent {hex}",
         "previewBackground": "Background {hex}",
         "previewChip": "Preview"
-      },
-      "logo": {
-        "title": "Logo",
-        "subtitle": "Change Openfy's icon inside and outside the app.",
-        "auto": "Automatic",
-        "autoDesc": "Follows the style and its colour",
-        "classic": "Classic",
-        "classicDesc": "Original green",
-        "lilac": "Color",
-        "lilacDesc": "Tinted with the style colour",
-        "lilacTintedDesc": "Tinted in {color}",
-        "custom": "Custom",
-        "customDesc": "Your own image",
-        "importImage": "Import image",
-        "changeImage": "Change image",
-        "removeImage": "Remove",
-        "androidPendingHint": "The home screen icon will update when you leave Openfy and may rearrange shortcuts.",
-        "androidPinShortcut": "Add shortcut with this logo",
-        "androidPinned": "Requested to add the shortcut.",
-        "androidPinUnsupported": "Your launcher does not support pinned shortcuts.",
-        "pwaNote": "The browser tab and loading screen update right away; an installed app icon is updated by the browser.",
-        "disclaimer": "Files imported into Openfy are the user's responsibility.",
-        "invalidFile": "The image file is invalid or exceeds 5 MB.",
-        "cardAria": "Logo {name}",
-        "cardSelectedAria": "Logo {name}, selected"
       },
       "font": {
         "title": "Font",
@@ -1380,11 +1354,10 @@
       "diagnosticsExporting": "Preparing logs…",
       "diagnosticsSaved": "Logs saved successfully.",
       "diagnosticsFailed": "Could not export logs. Try again.",
-      "personalizationDesc": "Theme, logo, font, and language.",
+      "personalizationDesc": "Theme, font, and language.",
       "playbackDesc": "Ambient motion, animated artwork, Big Picture, and interface.",
       "wallpaperDesc": "Artwork and motion on lock and home screens.",
       "tabTheme": "Theme",
-      "tabLogo": "Logo",
       "tabFont": "Font",
       "tabLanguage": "Language"
     },

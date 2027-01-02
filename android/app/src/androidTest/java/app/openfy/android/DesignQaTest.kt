@@ -216,10 +216,6 @@ class DesignQaTest {
             compose.onAllNodesWithText("Sistema", useUnmergedTree = true).onFirst().performScrollTo().assertIsDisplayed()
             settle(600)
             capture("17-settings-mode")
-            compose.onNodeWithText("Logotipo", useUnmergedTree = true).performClick()
-            compose.waitUntil(5000) {
-                compose.onAllNodesWithText("Cambia el icono dentro y fuera de Openfy.", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-            }
             compose.onNodeWithText("Fuente", useUnmergedTree = true).performClick()
             compose.waitUntil(5000) {
                 compose.onAllNodesWithText("Del sistema", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()

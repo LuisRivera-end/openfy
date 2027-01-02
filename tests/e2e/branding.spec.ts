@@ -2,45 +2,33 @@ import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-// Minimal 1x1 valid PNG (opaque purple pixel)
-const SAMPLE_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  'base64',
-)
-
-test.describe('personalization branding (logo & fonts)', () => {
-  test('selecting Lila logo updates brand mark, favicon, cookie, and dynamic manifest before paint', async ({ page, request }) => {
-    await page.emulateMedia({ colorScheme: 'dark' })
+test.describe('personalization branding (automatic logo & fonts)', () => {
+  test('the logo follows the style, ignores old choices, and is restored before paint', async ({ page }) => {
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('seeded')) return
+      sessionStorage.setItem('seeded', '1')
+      localStorage.setItem('openfy-theme', 'glass')
+      localStorage.setItem('openfy-theme-mode', 'dark')
+      localStorage.setItem('openfy-logo', 'custom')
+      localStorage.setItem('openfy-logo-custom', 'data:image/png;base64,AAAA')
+      document.cookie = 'openfy-logo=lilac; Path=/'
+    })
+    const favicon = page.locator('link[rel="icon"]').first()
     await page.goto('/settings/personalization?tab=logo')
-    await expect(page.getByRole('heading', { name: 'Logotipo', exact: true })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Tema' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tab', { name: 'Logotipo' })).toHaveCount(0)
+    await expect(favicon).toHaveAttribute('href', /^data:image\/svg\+xml/)
+    expect(await page.evaluate(() => [localStorage.getItem('openfy-logo'), localStorage.getItem('openfy-logo-custom')])).toEqual([null, null])
+    expect(await page.evaluate(() => document.cookie)).not.toContain('openfy-logo')
 
-    const lilacBtn = page.getByRole('button', { name: /^Logotipo Color/ })
-    await lilacBtn.click()
-    await expect(lilacBtn).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /\/icons\/lilac\/openfy\.svg$/)
-    await expect.poll(() => page.evaluate(() => document.cookie)).toContain('openfy-logo=lilac')
+    const manifest = await (await page.request.get('/manifest.webmanifest')).json()
+    expect(manifest.icons[0].src).toBe('/icons/icon-192.png')
 
-    await page.emulateMedia({ colorScheme: 'light' })
-    await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /\/icons\/lilac-light\/openfy\.svg$/)
-    await page.emulateMedia({ colorScheme: 'dark' })
-    await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /\/icons\/lilac\/openfy\.svg$/)
-
-    // Dynamic server manifest reflects the cookie while keeping id and start_url stable
-    const manifestResp = await page.request.get('/manifest.webmanifest')
-    expect(manifestResp.status()).toBe(200)
-    expect(manifestResp.headers()['content-type']).toContain('application/manifest+json')
-    const manifest = await manifestResp.json()
-    expect(manifest.id).toBe('/')
-    expect(manifest.icons[0].src).toBe('/icons/lilac/icon-192.png')
-
-    // Anonymous request without cookie serves classic
-    const classicResp = await request.get('/manifest.webmanifest')
-    expect((await classicResp.json()).icons[0].src).toBe('/icons/icon-192.png')
-
-    // Reload with Nuxt JS blocked verifies the inline <head> script restores favicon before app runs
+    // With the app blocked, the inline <head> script alone restores the tinted favicon.
+    const href = await favicon.getAttribute('href')
     await page.route('**/_nuxt/**', route => route.abort())
-    await page.goto('/settings/personalization?tab=logo', { waitUntil: 'domcontentloaded' })
-    await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /\/icons\/lilac\/openfy\.svg$/)
+    await page.goto('/settings/personalization', { waitUntil: 'domcontentloaded' })
+    await expect(favicon).toHaveAttribute('href', href!)
   })
 
   test('importing a custom TTF font applies it immediately, persists across reloads, and can be deleted', async ({ page }) => {
@@ -66,28 +54,5 @@ test.describe('personalization branding (logo & fonts)', () => {
     await page.getByRole('button', { name: /Eliminar Inter/ }).click()
     await expect(page.getByRole('radiogroup', { name: 'Fuente' }).getByRole('radio', { name: /Openfy/ })).toHaveAttribute('aria-checked', 'true')
     await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).fontFamily)).not.toContain('openfy-user-')
-  })
-
-  test('importing a custom logo updates favicon and startup screen, and switching theme preserves auto behavior', async ({ page }) => {
-    await page.goto('/settings/personalization?tab=logo')
-    await page.getByTestId('logo-file-input').setInputFiles({
-      name: 'custom-logo.png',
-      mimeType: 'image/png',
-      buffer: SAMPLE_PNG,
-    })
-
-    const customCard = page.getByRole('button', { name: /^Logotipo Personalizado/ })
-    await expect(customCard).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /^data:image\//)
-
-    // Hold library route on reload to inspect StartupScreen with the custom logo before it disappears
-    let release!: () => void
-    const gate = new Promise<void>(resolve => { release = resolve })
-    await page.route('**/api/library', async route => { await gate; await route.continue() })
-    const nav = page.goto('/')
-    await expect(page.getByTestId('startup-screen')).toBeVisible()
-    await expect(page.locator('.startup-logo')).toHaveAttribute('src', /^data:image\//)
-    release()
-    await nav
   })
 })

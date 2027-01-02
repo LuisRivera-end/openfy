@@ -153,6 +153,7 @@ public partial class App : Application
         if (pendingSocialLink is { } link) { pendingSocialLink = null; main.OpenSocialLink(link); }
         SessionLog.Write("startup.window", "revealed", background ? "sign-in" : null);
         tray = CreateTray(main.Host);
+        if (CanTouchShellIcons()) { string stateDir = model.Store.Root; _ = Task.Run(() => Branding.RestoreShellIcons(stateDir)); }
         media = new(main.Host, model);
         model.InitializeDiscord(CheckRun);
         timer = dispatch.CreateTimer(); timer.Interval = TimeSpan.FromMilliseconds(100); timer.Tick += (_, _) => {
@@ -352,28 +353,12 @@ public partial class App : Application
         else if (command == 2) OpenPlayer("mini");
         else if (command == 3) OpenPlayer("widget");
         else if (command == 4) _ = ShutdownAsync();
-    }, ThemeStartup.Logo.IcoPath);
+    }, Branding.IcoPath);
 
     private static bool CanTouchShellIcons() =>
         !Environment.GetCommandLineArgs().Contains("--workspace")
         && !CheckRun
         && Environment.GetEnvironmentVariable("OPENFY_INSTALL_TEST_ROOT") == null;
-
-    internal void ApplyLogo()
-    {
-        if (exiting || model == null) return;
-        ThemeStartup.SelectLogo(model.Settings.Logo, model.Store.Root);
-        main?.UpdateBrandLogo();
-        hostAppWindow?.SetIcon(ThemeStartup.Logo.IcoPath);
-        mini?.UpdateLogoIcon();
-        widget?.UpdateLogoIcon();
-        fullscreen?.UpdateLogoIcon();
-        tray?.SetIcon(ThemeStartup.Logo.IcoPath);
-        var resolved = ThemeStartup.Logo;
-        string stateDir = model.Store.Root;
-        bool allowed = CanTouchShellIcons();
-        _ = Task.Run(() => Branding.ApplyShellIcons(resolved, stateDir, allowed));
-    }
 
     private async Task ShowMainAsync(bool activate = true)
     {
@@ -519,7 +504,6 @@ public partial class App : Application
         {
             var snapshot = await CaptureDissolveAsync(old);
             ThemeStartup.Select(model.Settings.Theme, model.Settings.ThemeMode, model.Settings.ThemeColors);
-            ThemeStartup.SelectLogo(model.Settings.Logo, model.Store.Root);
             ThemeResources.Apply(Resources, ThemePalette.Current);
             old.ReleaseForClose(releaseBackdrop: false);
             next = new MainWindow(host, appWindow, model, OpenPlayer, swap: true) { Title = "Openfy" };
@@ -530,16 +514,7 @@ public partial class App : Application
             StartDissolve(overlay);
             next.RestoreScroll(state, fromPersonalization);
             if (model.Updates != null) next.AttachUpdates(model.Updates);
-            hostAppWindow?.SetIcon(ThemeStartup.Logo.IcoPath);
-            tray?.SetIcon(ThemeStartup.Logo.IcoPath);
-            mini?.UpdateLogoIcon(); widget?.UpdateLogoIcon(); fullscreen?.UpdateLogoIcon();
-            if (ThemeStartup.LogoChoice == BrandingCatalog.AutoLogo)
-            {
-                var resolved = ThemeStartup.Logo;
-                string stateDir = model.Store.Root;
-                bool allowed = CanTouchShellIcons();
-                _ = Task.Run(() => Branding.ApplyShellIcons(resolved, stateDir, allowed));
-            }
+            mini?.UpdateTheme(); widget?.UpdateTheme(); fullscreen?.UpdateTheme();
             SessionLog.Write("theme.switch", ThemeStartup.Theme + "/" + ThemeStartup.Resolved);
             return true;
         }
@@ -549,7 +524,6 @@ public partial class App : Application
             ClearDissolve();
             SessionLog.Write("theme.switch", "failed", error: error);
             ThemeStartup.Select(prevTheme, prevMode, prevColors);
-            ThemeStartup.SelectLogo(model.Settings.Logo, model.Store.Root);
             ThemeResources.Apply(Resources, prevPalette);
             if (next != null) { try { next.ReleaseForClose(releaseBackdrop: false); } catch { } }
             try

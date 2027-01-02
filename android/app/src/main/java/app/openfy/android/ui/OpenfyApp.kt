@@ -138,16 +138,9 @@ import kotlin.math.abs
         if (override == null) persistedThemeColors else persistedThemeColors + override
     }
     val brandingContext = LocalContext.current
-    val logoChoice = BrandingCatalog.normalizeLogo(themePreferences[LogoPref], BrandingCatalog.logos(brandingContext))
     val fontChoice = BrandingCatalog.normalizeFont(themePreferences[FontPref], BrandingCatalog.androidFonts(brandingContext))
     val fontRevision by FontStore.revision.collectAsStateWithLifecycle()
     val fontFamily = remember(fontChoice, fontRevision) { FontStore.resolveFontFamily(brandingContext, fontChoice) }
-    val resolvedLauncherVariant = remember(logoChoice, themeId) {
-        BrandingCatalog.launcherVariant(logoChoice, themeId, BrandingCatalog.logos(brandingContext))
-    }
-    LaunchedEffect(resolvedLauncherVariant) {
-        (brandingContext.applicationContext as OpenfyApplication).desiredLauncherVariant = resolvedLauncherVariant
-    }
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val dynamicActive = themeId == ThemeMaterial && dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -993,7 +986,6 @@ import kotlin.math.abs
                 dark = dark,
                 dynamic = dynamic,
                 themeColors = themeColorsMap,
-                logo = logoChoice,
                 font = fontChoice,
                 language = languagePref,
                 dismiss = { settings = false },

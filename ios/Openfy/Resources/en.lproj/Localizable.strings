@@ -364,7 +364,6 @@
 "No se encontró ningún PC con Openfy en esta red." = "No PC running Openfy was found on this network.";
 "No se importaron canciones nuevas." = "No new songs were imported.";
 "No se pudo actualizar la lista" = "Couldn’t update the playlist";
-"No se pudo cambiar el icono" = "Couldn’t change the icon";
 "No se pudo completar" = "Couldn’t finish";
 "No se pudo completar la acción. Vuelve a intentarlo." = "Couldn’t complete the action. Try again.";
 "No se pudo crear el archivo temporal." = "Couldn’t create the temporary file.";

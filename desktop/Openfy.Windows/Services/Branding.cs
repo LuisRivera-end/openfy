@@ -6,8 +6,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Openfy.Core;
-using Windows.Graphics.Imaging;
-using Windows.Storage.Streams;
 
 namespace Openfy.Windows.Services;
 
@@ -20,8 +18,6 @@ public sealed record CustomFontEntry(
     string Format,
     long Size,
     long ImportedAt);
-
-public sealed record ResolvedWindowsLogo(string PngPath, string IcoPath, bool IsCustom, string Variant);
 
 public static partial class Branding
 {
@@ -42,15 +38,16 @@ public static partial class Branding
         }
     });
 
+    /// <summary>The original mark, used by windows, the tray and shortcuts: Windows icons cannot follow the style colour.</summary>
+    public static string IcoPath { get; } = Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico");
+    private static string PngPath { get; } = Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.png");
+
     public static string[] InstalledFamilies() => installedFamilies.Value;
 
     public static string BrandingDirectory(string stateDirectory) => Path.Combine(stateDirectory, "branding");
     public static string FontsStoreDirectory(string stateDirectory) => Path.Combine(BrandingDirectory(stateDirectory), "fonts");
     public static string FontsIndexPath(string stateDirectory) => Path.Combine(BrandingDirectory(stateDirectory), "fonts.json");
     public static string UserFontsDirectory() => Path.Combine(AppContext.BaseDirectory, "UserFonts");
-    public static string LogoDirectory(string stateDirectory) => Path.Combine(BrandingDirectory(stateDirectory), "logo");
-    public static string CustomLogoPngPath(string stateDirectory) => Path.Combine(LogoDirectory(stateDirectory), "custom.png");
-    public static string CustomLogoIcoPath(string stateDirectory) => Path.Combine(LogoDirectory(stateDirectory), "custom.ico");
     public static string ShortcutIcoPath(string stateDirectory) => Path.Combine(BrandingDirectory(stateDirectory), "shortcut.ico");
 
     public static IReadOnlyList<CustomFontEntry> LoadCustomFonts(string stateDirectory)
@@ -201,91 +198,6 @@ public static partial class Branding
         return (true, null);
     }
 
-    public static bool HasCustomLogo(string stateDirectory) =>
-        File.Exists(CustomLogoPngPath(stateDirectory)) && File.Exists(CustomLogoIcoPath(stateDirectory));
-
-    public static async Task ImportLogoAsync(string sourcePath, string stateDirectory)
-    {
-        var info = new FileInfo(sourcePath);
-        if (!info.Exists || info.Length == 0 || info.Length > BrandingCatalog.MaxCustomLogoBytes)
-            throw new InvalidDataException("La imagen supera los 5 MB o está vacía.");
-
-        byte[] sourceBytes = await File.ReadAllBytesAsync(sourcePath);
-        using var inputStream = new InMemoryRandomAccessStream();
-        await inputStream.WriteAsync(CryptographicBuffer.CreateFromByteArray(sourceBytes));
-        inputStream.Seek(0);
-
-        var decoder = await BitmapDecoder.CreateAsync(inputStream);
-        uint w = decoder.PixelWidth, h = decoder.PixelHeight;
-        uint side = Math.Min(w, h);
-        if (side == 0) throw new InvalidDataException("La imagen está vacía.");
-        uint sx = (w - side) / 2;
-        uint sy = (h - side) / 2;
-
-        async Task<byte[]> RenderPngAsync(uint targetSize)
-        {
-            using var outStream = new InMemoryRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, outStream);
-            double scale = (double)targetSize / side;
-            var transform = new BitmapTransform
-            {
-                ScaledWidth = Math.Max(1u, (uint)Math.Round(w * scale)),
-                ScaledHeight = Math.Max(1u, (uint)Math.Round(h * scale)),
-                InterpolationMode = BitmapInterpolationMode.Fant,
-                Bounds = new BitmapBounds
-                {
-                    X = (uint)Math.Round(sx * scale),
-                    Y = (uint)Math.Round(sy * scale),
-                    Width = targetSize,
-                    Height = targetSize,
-                },
-            };
-            var pixels = await decoder.GetPixelDataAsync(
-                BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform,
-                ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
-            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, targetSize, targetSize, 96, 96, pixels.DetachPixelData());
-            await encoder.FlushAsync();
-            byte[] buf = new byte[outStream.Size];
-            outStream.Seek(0);
-            using var reader = new DataReader(outStream);
-            await reader.LoadAsync((uint)buf.Length);
-            reader.ReadBytes(buf);
-            return buf;
-        }
-
-        byte[] png1024 = await RenderPngAsync(1024);
-        var icoFrames = new List<(int Size, byte[] Png)>(IcoWriter.StandardSizes.Length);
-        foreach (int sz in IcoWriter.StandardSizes)
-            icoFrames.Add((sz, await RenderPngAsync((uint)sz)));
-        byte[] icoBytes = IcoWriter.Build(icoFrames);
-
-        string dir = LogoDirectory(stateDirectory);
-        Directory.CreateDirectory(dir);
-        string pngPath = CustomLogoPngPath(stateDirectory);
-        string icoPath = CustomLogoIcoPath(stateDirectory);
-        await File.WriteAllBytesAsync(pngPath + ".tmp", png1024);
-        File.Move(pngPath + ".tmp", pngPath, overwrite: true);
-        await File.WriteAllBytesAsync(icoPath + ".tmp", icoBytes);
-        File.Move(icoPath + ".tmp", icoPath, overwrite: true);
-    }
-
-    public static void ClearCustomLogo(string stateDirectory)
-    {
-        try { File.Delete(CustomLogoPngPath(stateDirectory)); } catch { }
-        try { File.Delete(CustomLogoIcoPath(stateDirectory)); } catch { }
-    }
-
-    public static ResolvedWindowsLogo ResolveLogo(string logoChoice, string themeId, string resolvedMode, string stateDirectory)
-    {
-        bool hasCustom = HasCustomLogo(stateDirectory);
-        var (pngAsset, icoAsset, variant) = BrandingCatalog.ResolveWindowsAssets(logoChoice, themeId, resolvedMode, hasCustom);
-        if (variant == BrandingCatalog.CustomLogo)
-            return new(CustomLogoPngPath(stateDirectory), CustomLogoIcoPath(stateDirectory), true, variant);
-
-        string assets = Path.Combine(AppContext.BaseDirectory, "Assets");
-        return new(Path.Combine(assets, pngAsset), Path.Combine(assets, icoAsset), false, variant);
-    }
-
     private static void SetSvgLogoImage(Image image, string svgText)
     {
         var svg = new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource();
@@ -301,59 +213,35 @@ public static partial class Branding
         image.Source = svg;
     }
 
-    /// <summary>Loads an image bypassing XAML's URI bitmap cache so replacing custom.png reflects immediately.</summary>
-    public static void SetLogoImage(Image image, string path, string? pageTintHex = null)
+    /// <summary>Shows the in-app mark: tinted by the open page or by the style colour, green in Clásico.</summary>
+    public static void SetLogoImage(Image image, string? pageTintHex = null)
     {
-        string? normalizedTint = BrandingCatalog.ResolvePageTintLogoSeed(
-            Openfy.Windows.Views.ThemeStartup.LogoChoice,
-            Openfy.Windows.Views.ThemeStartup.Logo.IsCustom,
-            pageTintHex);
-        if (normalizedTint != null)
+        string? tint = Palette.NormalizeSeed(pageTintHex);
+        if ((tint ?? Openfy.Windows.Views.ThemeStartup.Seed) is { } seed)
         {
             try
             {
-                SetSvgLogoImage(image, ThemeColors.ColorLogoSvg(normalizedTint, light: false));
-                return;
-            }
-            catch (Exception error) { SessionLog.Write("branding", "tinted logo failed", error: error); }
-        }
-        // The colour logo (official «lilac» = «Color») follows the active style's seed inside the app; the .ico/.png
-        // files used by the shell stay static. Lila keeps the bundled PNG.
-        if (Path.GetFileName(path).StartsWith("Openfy-lilac", StringComparison.OrdinalIgnoreCase)
-            && Openfy.Windows.Views.ThemeStartup.Seed is { } seed && seed != Palette.LilacSeed)
-        {
-            try
-            {
-                SetSvgLogoImage(image, ThemeColors.ColorLogoSvg(seed, Openfy.Windows.Views.ThemeStartup.Light));
+                SetSvgLogoImage(image, ThemeColors.ColorLogoSvg(seed, light: tint == null && Openfy.Windows.Views.ThemeStartup.Light));
                 return;
             }
             catch (Exception error) { SessionLog.Write("branding", "color logo failed", error: error); }
         }
-        var bitmap = new BitmapImage { CreateOptions = BitmapCreateOptions.IgnoreImageCache };
-        bitmap.UriSource = new Uri(path);
-        image.Source = bitmap;
+        image.Source = new BitmapImage(new Uri(PngPath));
     }
 
-    public static void ApplyShellIcons(ResolvedWindowsLogo resolved, string stateDirectory, bool allowed)
+    /// <summary>
+    /// Versions with a logo picker pointed the shortcuts at a copied .ico. Points them back at Openfy.exe once and
+    /// removes that copy and the imported image.
+    /// </summary>
+    public static void RestoreShellIcons(string stateDirectory)
     {
-        if (!allowed) return;
+        string shortcutIco = ShortcutIcoPath(stateDirectory);
+        string importedLogo = Path.Combine(BrandingDirectory(stateDirectory), "logo");
+        try { if (Directory.Exists(importedLogo)) Directory.Delete(importedLogo, recursive: true); } catch { }
+        if (!File.Exists(shortcutIco)) return;
         try
         {
-            bool isClassic = !resolved.IsCustom && resolved.Variant == "classic";
-            string shortcutIco = ShortcutIcoPath(stateDirectory);
-            string iconLocation;
-            if (isClassic)
-            {
-                try { if (File.Exists(shortcutIco)) File.Delete(shortcutIco); } catch { }
-                iconLocation = Path.Combine(AppContext.BaseDirectory, "Openfy.exe");
-            }
-            else
-            {
-                Directory.CreateDirectory(BrandingDirectory(stateDirectory));
-                File.Copy(resolved.IcoPath, shortcutIco + ".tmp", overwrite: true);
-                File.Move(shortcutIco + ".tmp", shortcutIco, overwrite: true);
-                iconLocation = shortcutIco + ",0";
-            }
+            string iconLocation = Path.Combine(AppContext.BaseDirectory, "Openfy.exe");
 
             var candidates = new List<string>();
             string startMenu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "Openfy.lnk");
@@ -367,11 +255,11 @@ public static partial class Branding
             if (Directory.Exists(taskBarPinned))
                 candidates.AddRange(Directory.GetFiles(taskBarPinned, "*.lnk"));
 
-            if (candidates.Count == 0) return;
             var shellType = Type.GetTypeFromProgID("WScript.Shell");
             if (shellType == null) return;
             dynamic shell = Activator.CreateInstance(shellType)!;
             var updated = new List<string>();
+            bool failed = false;
             try
             {
                 foreach (string lnkPath in candidates)
@@ -395,7 +283,7 @@ public static partial class Branding
                         }
                         finally { Marshal.FinalReleaseComObject(link); }
                     }
-                    catch { /* Best-effort per shortcut. */ }
+                    catch { failed = true; }
                 }
             }
             finally { Marshal.FinalReleaseComObject(shell); }
@@ -404,14 +292,10 @@ public static partial class Branding
                 SHChangeNotify(0x00002000 /* SHCNE_UPDATEITEM */, 0x0005 /* SHCNF_PATHW */, path, 0);
             if (updated.Count > 0)
                 SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0x0000, 0, 0);
+            // A shortcut that could not be saved still shows the copied icon, so keep it until a later launch.
+            if (!failed) File.Delete(shortcutIco);
         }
-        catch { /* Shell integration must never crash settings. */ }
-    }
-
-    private static class CryptographicBuffer
-    {
-        public static IBuffer CreateFromByteArray(byte[] data) =>
-            global::Windows.Security.Cryptography.CryptographicBuffer.CreateFromByteArray(data);
+        catch { /* Shell integration must never block startup; the next launch retries. */ }
     }
 
     [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]

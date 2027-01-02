@@ -118,14 +118,13 @@ test.describe('Settings hub, subpages and personalization tabs', () => {
 
     const tabs = page.locator('.settings-personalization-tabs')
     const themeTab = tabs.getByRole('tab', { name: 'Tema' })
-    const logoTab = tabs.getByRole('tab', { name: 'Logotipo' })
     const fontTab = tabs.getByRole('tab', { name: 'Fuente' })
     const languageTab = tabs.getByRole('tab', { name: 'Idioma' })
 
     await expect(tabs).toHaveAttribute('role', 'tablist')
     await expect(themeTab).toHaveAttribute('aria-selected', 'true')
     await expect(themeTab).toHaveAttribute('tabindex', '0')
-    await expect(logoTab).toHaveAttribute('tabindex', '-1')
+    await expect(fontTab).toHaveAttribute('tabindex', '-1')
     await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', (await themeTab.getAttribute('id'))!)
     if (!isPhone(info)) {
       await expect(tabs.locator('> .motion-pill')).toBeAttached()
@@ -134,10 +133,10 @@ test.describe('Settings hub, subpages and personalization tabs', () => {
     // Keyboard navigation follows WAI-ARIA tablist pattern (ArrowRight/ArrowLeft/Home/End).
     await themeTab.focus()
     await page.keyboard.press('ArrowRight')
-    await expect(page).toHaveURL(/\/settings\/personalization\?tab=logo$/)
-    await expect(logoTab).toHaveAttribute('aria-selected', 'true')
-    await expect(logoTab).toHaveAttribute('tabindex', '0')
-    await expect(logoTab).toBeFocused()
+    await expect(page).toHaveURL(/\/settings\/personalization\?tab=font$/)
+    await expect(fontTab).toHaveAttribute('aria-selected', 'true')
+    await expect(fontTab).toHaveAttribute('tabindex', '0')
+    await expect(fontTab).toBeFocused()
 
     await page.keyboard.press('End')
     await expect(page).toHaveURL(/\/settings\/personalization\?tab=language$/)
@@ -156,10 +155,6 @@ test.describe('Settings hub, subpages and personalization tabs', () => {
     if (!isPhone(info)) {
       await expect(tabs.locator('> .motion-pill')).toBeAttached()
     }
-
-    await logoTab.click()
-    await expect(page).toHaveURL(/\/settings\/personalization\?tab=logo$/)
-    await expect(page.getByRole('heading', { name: 'Logotipo', exact: true })).toBeVisible()
 
     await fontTab.click()
     await expect(page).toHaveURL(/\/settings\/personalization\?tab=font$/)

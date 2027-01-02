@@ -68,7 +68,7 @@ public static class ThemeColors
         return Normalize(raw);
     }
 
-    /// <summary>The Lila logo colours (shared/branding/logos.json) recoloured to a seed, as colorLogo in shared/utils/theme-colors.ts.</summary>
+    /// <summary>The reference logo colours recoloured to a seed, as colorLogo in shared/utils/theme-colors.ts.</summary>
     public static (string Bg, string Accent, string LightBg, string LightAccent) ColorLogo(string seed)
     {
         var tokens = Palette.Transfer(new Dictionary<string, string> { ["bg"] = "#09090B", ["accent"] = "#C3B2EE", ["lightBg"] = "#E9E1F7", ["lightAccent"] = "#6E54B5" }, null, seed).Tokens;

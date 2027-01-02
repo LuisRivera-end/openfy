@@ -29,14 +29,6 @@ enum AppearancePreferences {
         return bundle.localizedString(forKey: key, value: key, table: nil)
     }
 
-    static func iconName(_ value: String, isClassicTheme: Bool) -> String? {
-        switch value {
-        case "lilac": return "OpenfyLilac"
-        case "auto": return isClassicTheme ? nil : "OpenfyLilac"
-        default: return nil
-        }
-    }
-
     #if os(macOS)
     /// The Openfy disc in the colors of the theme. macOS shows it while Openfy is running.
     @MainActor
@@ -175,7 +167,6 @@ enum AppearancePreferences {
         ctx.strokePath()
         return ctx.makeImage()
     }
-
     #endif
 
     private static let fontCache = PlatformFontCache()

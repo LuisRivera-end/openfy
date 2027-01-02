@@ -2,22 +2,13 @@ package app.openfy.android.ui
 
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
 import android.util.Log
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.Serializable
@@ -25,46 +16,19 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
-internal val LogoPref = stringPreferencesKey("logo")
 internal val FontPref = stringPreferencesKey("font")
 
-internal const val LogoAuto = "auto"
-internal const val LogoCustom = "custom"
-internal const val LogoClassic = "classic"
 internal const val FontOpenfy = "openfy"
 internal const val UserFontPrefix = "custom:"
 internal const val MaxCustomFontBytes = 20L * 1024L * 1024L
 internal const val MaxCustomFonts = 10
-internal const val MaxCustomLogoBytes = 5L * 1024L * 1024L
-private const val CustomLogoPx = 512
-private const val AdaptiveIconPx = 432
 
 private const val LogTag = "OpenfyBranding"
 
 private val brandingJson = Json { ignoreUnknownKeys = true }
-
-@Serializable
-internal data class LogoVariant(
-    val id: String,
-    val labelKey: String,
-    val themeIds: List<String> = emptyList(),
-    val bg: String,
-    val accent: String,
-    val lightBg: String? = null,
-    val lightAccent: String? = null,
-    val windowsPrefix: String = "Openfy",
-    val androidDrawable: String = "ic_openfy",
-    val androidAlias: String = ".LauncherClassic",
-)
-
-@Serializable
-internal data class LogoCatalogFile(
-    val logos: List<LogoVariant> = emptyList(),
-)
 
 @Serializable
 internal data class FontPresetCatalog(
@@ -100,31 +64,6 @@ internal enum class FontImportError {
 internal class FontImportException(val error: FontImportError, message: String) : Exception(message)
 
 internal object BrandingCatalog {
-    private val FallbackLogos = listOf(
-        LogoVariant(
-            id = "classic",
-            labelKey = "settings.personalization.logo.classic",
-            themeIds = listOf("classic"),
-            bg = "#09090b",
-            accent = "#1ed760",
-            windowsPrefix = "Openfy",
-            androidDrawable = "ic_openfy",
-            androidAlias = ".LauncherClassic",
-        ),
-        LogoVariant(
-            id = "lilac",
-            labelKey = "settings.personalization.logo.lilac",
-            themeIds = listOf(ThemeGlass, ThemeMaterial, ThemeClay, ThemeMinimal),
-            bg = "#09090b",
-            accent = "#c3b2ee",
-            lightBg = "#e9e1f7",
-            lightAccent = "#6e54b5",
-            windowsPrefix = "Openfy-lilac",
-            androidDrawable = "ic_openfy_lilac",
-            androidAlias = ".LauncherLilac",
-        ),
-    )
-
     private val FallbackFonts = listOf(
         FontPresetCatalog(id = "openfy", labelKey = "settings.personalization.font.presets.openfy", name = "Openfy", category = "sans", android = "inter"),
         FontPresetCatalog(id = "system", labelKey = "settings.personalization.font.presets.system", name = "Sistema", category = "sans", android = "sans-serif"),
@@ -137,30 +76,12 @@ internal object BrandingCatalog {
         FontPresetCatalog(id = "smallcaps", labelKey = "settings.personalization.font.presets.smallcaps", name = "Versalitas", category = "display", android = "sans-serif-smallcaps"),
     )
 
-    @Volatile private var cachedLogos: List<LogoVariant>? = null
     @Volatile private var cachedFonts: List<FontPresetCatalog>? = null
-
-    fun cachedLogosOrNull(): List<LogoVariant>? = cachedLogos
 
     fun cachedFontsOrNull(): List<FontPresetCatalog>? = cachedFonts
 
     fun warm(context: Context) {
-        logos(context)
         androidFonts(context)
-    }
-
-    fun logos(context: Context? = null): List<LogoVariant> {
-        cachedLogos?.let { return it }
-        val loaded = if (context == null) {
-            FallbackLogos
-        } else {
-            runCatching {
-                val raw = context.assets.open("branding/logos.json").bufferedReader().use { it.readText() }
-                brandingJson.decodeFromString<LogoCatalogFile>(raw).logos.takeIf { it.isNotEmpty() }
-            }.getOrNull() ?: FallbackLogos
-        }
-        cachedLogos = loaded
-        return loaded
     }
 
     fun androidFonts(context: Context? = null): List<FontPresetCatalog> {
@@ -178,26 +99,6 @@ internal object BrandingCatalog {
         return loaded
     }
 
-    fun normalizeLogo(raw: String?, logos: List<LogoVariant> = cachedLogos ?: FallbackLogos): String {
-        if (raw == LogoAuto || raw == LogoCustom) return raw
-        if (raw != null && logos.any { it.id == raw }) return raw
-        return LogoAuto
-    }
-
-    fun launcherVariant(
-        logo: String?,
-        themeId: String,
-        logos: List<LogoVariant> = cachedLogos ?: FallbackLogos,
-    ): String {
-        val normalizedTheme = normalizeTheme(themeId)
-        val choice = normalizeLogo(logo, logos)
-        if (choice == LogoCustom) return logos.firstOrNull { it.id == LogoClassic }?.id ?: logos.first().id
-        if (choice == LogoAuto) {
-            return logos.firstOrNull { it.themeIds.contains(normalizedTheme) || it.themeIds.contains(themeId) }?.id ?: logos.first().id
-        }
-        return logos.firstOrNull { it.id == choice }?.id ?: logos.first().id
-    }
-
     fun normalizeFont(
         raw: String?,
         presets: List<FontPresetCatalog> = cachedFonts ?: FallbackFonts,
@@ -210,76 +111,30 @@ internal object BrandingCatalog {
         }
         return if (presets.any { it.id == raw }) raw else FontOpenfy
     }
-
-    fun parseHexColor(hex: String, fallback: Color = Color(0xFF09090B)): Color {
-        val clean = hex.trim().removePrefix("#")
-        if (clean.length != 6 && clean.length != 8) return fallback
-        val parsed = clean.toLongOrNull(16) ?: return fallback
-        val argb = if (clean.length == 6) (0xFF000000L or parsed) else parsed
-        return Color(argb.toInt())
-    }
-
-    fun logoColors(variant: LogoVariant, dark: Boolean): Pair<Color, Color> {
-        val bgHex = if (!dark && !variant.lightBg.isNullOrBlank()) variant.lightBg else variant.bg
-        val accentHex = if (!dark && !variant.lightAccent.isNullOrBlank()) variant.lightAccent else variant.accent
-        return parseHexColor(bgHex) to parseHexColor(accentHex, Color(0xFF1ED760))
-    }
 }
 
+/**
+ * The launcher always shows the original icon. Older versions could enable a lilac alias and disable the classic
+ * one, and Android keeps that state across updates, so it is undone here. `.LauncherLilac` stays in the manifest
+ * (with the original icon) because those installs have no other launcher entry until this runs.
+ */
 internal object LauncherIcon {
     private val lock = Any()
 
-    private fun isEffectivelyEnabled(state: Int, alias: String): Boolean = when (state) {
-        PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
-        PackageManager.COMPONENT_ENABLED_STATE_DISABLED -> false
-        PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> alias == ".LauncherClassic"
-        else -> false
-    }
-
-    fun applyIfNeeded(
-        context: Context,
-        variantId: String,
-        variants: List<LogoVariant> = BrandingCatalog.logos(context),
-    ) {
-        val target = variants.firstOrNull { it.id == variantId } ?: variants.firstOrNull() ?: return
-        synchronized(lock) {
-            val pm = context.packageManager
-            val pkg = context.packageName
-            val targetCn = ComponentName(pkg, "app.openfy.android${target.androidAlias}")
-            val targetState = runCatching { pm.getComponentEnabledSetting(targetCn) }.getOrNull() ?: return
-            val targetActive = isEffectivelyEnabled(targetState, target.androidAlias)
-            val othersActive = variants.any { other ->
-                if (other.id == target.id) return@any false
-                val otherCn = ComponentName(pkg, "app.openfy.android${other.androidAlias}")
-                val otherState = runCatching { pm.getComponentEnabledSetting(otherCn) }.getOrNull() ?: return@any false
-                isEffectivelyEnabled(otherState, other.androidAlias)
+    fun restoreIfNeeded(context: Context) = synchronized(lock) {
+        val pm = context.packageManager
+        val classic = ComponentName(context.packageName, "app.openfy.android.LauncherClassic")
+        val lilac = ComponentName(context.packageName, "app.openfy.android.LauncherLilac")
+        runCatching {
+            if (pm.getComponentEnabledSetting(classic) == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                pm.setComponentEnabledSetting(classic, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
             }
-            if (targetActive && !othersActive) return
-
-            if (!targetActive) {
-                runCatching {
-                    pm.setComponentEnabledSetting(
-                        targetCn,
-                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                        PackageManager.DONT_KILL_APP,
-                    )
-                }.onFailure { Log.w(LogTag, "Failed enabling alias ${target.androidAlias}", it) }
+            if (pm.getComponentEnabledSetting(lilac) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                pm.setComponentEnabledSetting(lilac, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
             }
-            for (other in variants) {
-                if (other.id == target.id) continue
-                val otherCn = ComponentName(pkg, "app.openfy.android${other.androidAlias}")
-                val otherState = runCatching { pm.getComponentEnabledSetting(otherCn) }.getOrNull() ?: continue
-                if (isEffectivelyEnabled(otherState, other.androidAlias)) {
-                    runCatching {
-                        pm.setComponentEnabledSetting(
-                            otherCn,
-                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                            PackageManager.DONT_KILL_APP,
-                        )
-                    }.onFailure { Log.w(LogTag, "Failed disabling alias ${other.androidAlias}", it) }
-                }
-            }
-        }
+        }.onFailure { Log.w(LogTag, "Failed restoring the launcher icon", it) }
+        // Image imported by versions that had a logo picker.
+        File(File(context.filesDir, "branding"), "custom-logo.png").delete()
     }
 }
 
@@ -507,130 +362,6 @@ internal object FontStore {
         }
         return resolved
     }
-}
-
-internal object CustomLogoStore {
-    val revision = MutableStateFlow(0)
-    private val lock = Any()
-    @Volatile private var cachedPath: String? = null
-    @Volatile private var cachedLoaded: Boolean = false
-    @Volatile private var cachedBitmap: Bitmap? = null
-
-    fun file(context: Context): File = File(File(context.filesDir, "branding"), "custom-logo.png")
-
-    fun exists(context: Context): Boolean = file(context).let { it.isFile && it.length() > 0L }
-
-    fun cachedOrNull(context: Context): Pair<Boolean, Bitmap?>? {
-        val path = file(context).absolutePath
-        return if (cachedLoaded && cachedPath == path) true to cachedBitmap else null
-    }
-
-    fun loadBitmap(context: Context): Bitmap? = synchronized(lock) {
-        val target = file(context)
-        val path = target.absolutePath
-        if (cachedLoaded && cachedPath == path) return@synchronized cachedBitmap
-        val loaded = if (!target.isFile) null else runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
-        cachedPath = path
-        cachedBitmap = loaded
-        cachedLoaded = true
-        loaded
-    }
-
-    fun importFromUri(context: Context, uri: Uri): Result<Bitmap> = runCatching {
-        val bytes = readBoundedBytes(context, uri, MaxCustomLogoBytes)
-            ?: throw IllegalArgumentException("Image missing or exceeds 5 MB.")
-
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        val width = bounds.outWidth
-        val height = bounds.outHeight
-        if (width <= 0 || height <= 0) {
-            throw IllegalArgumentException("Unsupported image format.")
-        }
-
-        var sample = 1
-        while (minOf(width, height) / (sample * 2) >= CustomLogoPx * 2) {
-            sample *= 2
-        }
-        val decoded = BitmapFactory.decodeByteArray(
-            bytes,
-            0,
-            bytes.size,
-            BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            },
-        ) ?: throw IllegalArgumentException("Could not decode image.")
-
-        val out = Bitmap.createBitmap(CustomLogoPx, CustomLogoPx, Bitmap.Config.ARGB_8888)
-        try {
-            val side = minOf(decoded.width, decoded.height)
-            val left = (decoded.width - side) / 2
-            val top = (decoded.height - side) / 2
-            val canvas = Canvas(out)
-            val srcRect = android.graphics.Rect(left, top, left + side, top + side)
-            val dstRect = android.graphics.Rect(0, 0, CustomLogoPx, CustomLogoPx)
-            canvas.drawBitmap(decoded, srcRect, dstRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-        } finally {
-            if (decoded !== out) decoded.recycle()
-        }
-
-        synchronized(lock) {
-            val target = file(context)
-            target.parentFile?.mkdirs()
-            val tmp = File(target.parentFile, "custom-logo.png.tmp")
-            FileOutputStream(tmp).use { stream ->
-                if (!out.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                    throw IllegalStateException("Failed to encode PNG.")
-                }
-            }
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
-            cachedPath = target.absolutePath
-            cachedBitmap = out
-            cachedLoaded = true
-            revision.value += 1
-        }
-        out
-    }
-
-    fun clear(context: Context) {
-        synchronized(lock) {
-            val target = file(context)
-            if (target.exists()) target.delete()
-            cachedPath = target.absolutePath
-            cachedBitmap = null
-            cachedLoaded = true
-            revision.value += 1
-        }
-    }
-}
-
-internal fun pinCustomShortcut(context: Context, label: String, logoBitmap: Bitmap): Boolean {
-    if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) return false
-    val adaptive = Bitmap.createBitmap(AdaptiveIconPx, AdaptiveIconPx, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(adaptive)
-    canvas.drawColor(0xFF09090B.toInt())
-    // Place user artwork inside Android adaptive icon 72/108 safe zone so launcher masks do not clip edges.
-    val safeMargin = (AdaptiveIconPx * 0.17f).toInt()
-    val dst = android.graphics.Rect(safeMargin, safeMargin, AdaptiveIconPx - safeMargin, AdaptiveIconPx - safeMargin)
-    canvas.drawBitmap(logoBitmap, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-
-    val launchIntent = Intent(Intent.ACTION_MAIN).apply {
-        addCategory(Intent.CATEGORY_LAUNCHER)
-        component = ComponentName(context.packageName, "app.openfy.android.MainActivity")
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-    }
-    val shortcut = ShortcutInfoCompat.Builder(context, "openfy-custom-${System.currentTimeMillis()}")
-        .setShortLabel(label)
-        .setLongLabel(label)
-        .setIcon(IconCompat.createWithAdaptiveBitmap(adaptive))
-        .setIntent(launchIntent)
-        .build()
-    return ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
 }
 
 private fun readBoundedBytes(context: Context, uri: Uri, maxBytes: Long): ByteArray? {

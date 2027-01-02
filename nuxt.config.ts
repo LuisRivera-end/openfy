@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import metadata from './package.json'
-import logosData from './shared/branding/logos.json'
 import fontsData from './shared/fonts/catalog.json'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -36,10 +35,6 @@ const themeColors = Object.fromEntries(
 const webFontStacks = Object.fromEntries(
   fontsData.fonts.filter(f => typeof f.web === 'string' && f.web).map(f => [f.id, f.web!]),
 )
-const officialLogos = Object.fromEntries(
-  logosData.logos.map(l => [l.id, { hasLight: Boolean(l.lightBg && l.lightAccent), themeIds: l.themeIds }]),
-)
-
 export default defineNuxtConfig({
   compatibilityDate: '2026-11-11',
   ssr: false,
@@ -116,46 +111,21 @@ try {
   root.dataset.fontPreset = knownFont ? savedFont : (isCustomFont ? 'user' : 'openfy');
   if (knownFont) { root.style.setProperty('--font-sans', fontStacks[savedFont]) }
 
-  var officialLogos = ${JSON.stringify(officialLogos)};
-  var savedLogo = 'auto', customLogo = null;
-  try { savedLogo = localStorage.getItem('openfy-logo') || 'auto'; customLogo = localStorage.getItem('openfy-logo-custom') } catch {}
-  var isCustomLogo = savedLogo === 'custom' && customLogo && customLogo.indexOf('data:image/') === 0;
-  var officialId = 'classic';
-  if (!isCustomLogo) {
-    if (savedLogo !== 'auto' && savedLogo !== 'custom' && officialLogos[savedLogo]) { officialId = savedLogo }
-    else {
-      for (var oid in officialLogos) { if (officialLogos[oid].themeIds.indexOf(theme) !== -1) { officialId = oid; break } }
-    }
-  }
-  var useLight = !isCustomLogo && resolved === 'light' && officialLogos[officialId] && officialLogos[officialId].hasLight;
-  var faviconHref = isCustomLogo ? customLogo : (officialId === 'classic' ? '/icons/openfy.svg' : '/icons/' + (useLight ? officialId + '-light' : officialId) + '/openfy.svg');
-  if (!isCustomLogo && officialId !== 'classic') {
-    try { var colorLogo = JSON.parse(localStorage.getItem('openfy-logo-color') || 'null'); if (colorLogo && colorLogo.theme === theme && colorLogo.mode === resolved && typeof colorLogo.url === 'string' && colorLogo.url.indexOf('data:image/svg+xml') === 0) faviconHref = colorLogo.url } catch {}
-  }
+  // Clásico keeps the original mark; coloured styles use the tinted SVG cached by app/stores/appearance.ts.
+  var faviconHref = '/icons/openfy.svg';
+  try { var colorLogo = JSON.parse(localStorage.getItem('openfy-logo-color') || 'null'); if (colorLogo && colorLogo.theme === theme && colorLogo.mode === resolved && typeof colorLogo.url === 'string' && colorLogo.url.indexOf('data:image/svg+xml') === 0) faviconHref = colorLogo.url } catch {}
   window.__openfyBootLogo = faviconHref;
-  window.__openfyBootLogoCustom = !!isCustomLogo;
   var iconTag = document.querySelector('link[rel="icon"]');
   if (!iconTag) { iconTag = document.createElement('link'); iconTag.setAttribute('rel', 'icon'); document.head.appendChild(iconTag) }
-  iconTag.setAttribute('type', isCustomLogo ? 'image/png' : 'image/svg+xml');
-  if (!isCustomLogo) iconTag.setAttribute('sizes', 'any');
+  iconTag.setAttribute('type', 'image/svg+xml');
+  iconTag.setAttribute('sizes', 'any');
   iconTag.setAttribute('href', faviconHref);
-  try {
-    var sec = location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = 'openfy-logo=' + encodeURIComponent(isCustomLogo ? 'classic' : officialId) + '; Path=/; Max-Age=315360000; SameSite=Lax' + sec;
-  } catch {}
 
   // Once parsed, drop the static copies so a single meta/icon of each name remains.
   document.addEventListener('DOMContentLoaded', function () {
     ['theme-color', 'color-scheme', 'apple-mobile-web-app-status-bar-style'].forEach(function (name) { var tags = document.querySelectorAll('meta[name="' + name + '"]'); for (var i = 1; i < tags.length; i++) tags[i].remove() });
     var icons = document.querySelectorAll('link[rel="icon"]');
     for (var i = 1; i < icons.length; i++) icons[i].remove();
-    var baseApple = (isCustomLogo || officialId === 'classic') ? '/icons' : '/icons/' + officialId;
-    var appleLinks = document.querySelectorAll('link[rel="apple-touch-icon"]');
-    for (var a = 0; a < appleLinks.length; a++) {
-      if (isCustomLogo) { appleLinks[a].setAttribute('href', customLogo); continue }
-      var sz = appleLinks[a].getAttribute('sizes') || '';
-      appleLinks[a].setAttribute('href', sz && sz !== '1024x1024' ? baseApple + '/apple-touch-icon-' + sz.split('x')[0] + '.png' : baseApple + '/apple-touch-icon.png');
-    }
   });
 } catch {}` }],
       meta: [

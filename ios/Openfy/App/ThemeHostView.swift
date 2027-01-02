@@ -4,7 +4,7 @@ import UIKit
 #endif
 
 /// Resolves `OpenfyColors` from `ThemeStore` and the system `ColorScheme` and injects them into the view hierarchy.
-/// Isolates locale, font, animation transaction, and iOS alternate-icon state from palette updates so theme
+/// Isolates locale, font, and animation transaction from palette updates so theme
 /// switches only touch `openfyColors` and `.tint`.
 struct ThemeHostView<Content: View>: View {
     let themeStore: ThemeStore
@@ -23,8 +23,15 @@ struct ThemeHostView<Content: View>: View {
         .environmentObject(themeStore)
         .modifier(ThemeLocaleAndFontModifier())
         .modifier(ThemeAnimationsModifier())
+        .onAppear { restoreIcon() }
+    }
+
+    /// Versions with a logo picker could leave the removed lilac icon selected; go back to the original one.
+    private func restoreIcon() {
         #if os(iOS)
-        .modifier(ThemeAlternateIconModifier(themeStore: themeStore))
+        let app = UIApplication.shared
+        guard app.alternateIconName != nil else { return }
+        app.setAlternateIconName(nil)
         #endif
     }
 }
@@ -79,58 +86,3 @@ private struct ThemeAnimationsModifier: ViewModifier {
             }
     }
 }
-
-#if os(iOS)
-private struct ThemeAlternateIconModifier: ViewModifier {
-    @ObservedObject var themeStore: ThemeStore
-    @AppStorage("openfy.logo") private var logo = "auto"
-    @State private var iconError: String?
-    @State private var iconChangeInProgress = false
-    @State private var pendingIconUpdate = false
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear { updateIcon() }
-            .onChange(of: logo) { _, _ in updateIcon() }
-            .onChange(of: themeStore.style) { _, _ in updateIcon() }
-            .alert("No se pudo cambiar el icono", isPresented: Binding(
-                get: { iconError != nil },
-                set: { if !$0 { iconError = nil } }
-            )) {
-                Button("Aceptar", role: .cancel) { iconError = nil }
-            } message: {
-                Text(iconError ?? "")
-            }
-    }
-
-    private func updateIcon() {
-        guard !ScreenshotFixtures.active,
-              ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
-              NSClassFromString("XCTestCase") == nil else { return }
-        if iconChangeInProgress {
-            pendingIconUpdate = true
-            return
-        }
-        let app = UIApplication.shared
-        let target = AppearancePreferences.iconName(logo, isClassicTheme: themeStore.style == .classic)
-        guard app.alternateIconName != target else { return }
-        guard app.supportsAlternateIcons else {
-            iconError = "Este dispositivo no permite cambiar el icono."
-            return
-        }
-        iconChangeInProgress = true
-        app.setAlternateIconName(target) { error in
-            Task { @MainActor in
-                iconChangeInProgress = false
-                if error != nil {
-                    iconError = "Inténtalo de nuevo desde los ajustes de apariencia."
-                }
-                if pendingIconUpdate {
-                    pendingIconUpdate = false
-                    updateIcon()
-                }
-            }
-        }
-    }
-}
-#endif

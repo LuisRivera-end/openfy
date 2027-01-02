@@ -102,7 +102,7 @@ public sealed partial class MainWindow
         Host = host;
         AppWindow = appWindow;
         model = state; MotionUi.Attach(model); TrackArtwork.Service = model.Artwork; openPlayer = player; Title = "Openfy";
-        if (!swap) AppWindow.SetIcon(ThemeStartup.Logo.IcoPath);
+        if (!swap) AppWindow.SetIcon(Branding.IcoPath);
         AppWindow.TitleBar.BackgroundColor = Ui.Brush(Ui.P.Bg).Color;
         AppWindow.TitleBar.ForegroundColor = Ui.Brush(Ui.P.TextMuted).Color;
         AppWindow.TitleBar.ButtonBackgroundColor = Ui.Brush(Ui.P.Bg).Color;
@@ -944,28 +944,23 @@ public sealed partial class MainWindow
 
     private Image? brandLogoImage;
     private TextBlock? brandDotText;
-    private string? activeBrandTintHex;
-    private (string Choice, string Path, string? Tint, string? Seed, bool Light)? appliedBrandLogo;
-
-    internal void UpdateBrandLogo() => SyncBrandLogo(activeBrandTintHex, force: true);
+    private (string? Tint, string? Seed, bool Light)? appliedBrandLogo;
 
     private void SyncBrandLogo(string? pageTintHex, bool force = false)
     {
-        activeBrandTintHex = pageTintHex;
-        string? normalizedTint = BrandingCatalog.ResolvePageTintLogoSeed(ThemeStartup.LogoChoice, ThemeStartup.Logo.IsCustom, pageTintHex);
+        string? normalizedTint = Palette.NormalizeSeed(pageTintHex);
         if (brandLogoImage != null)
         {
-            var key = (ThemeStartup.LogoChoice, ThemeStartup.Logo.PngPath, normalizedTint, ThemeStartup.Seed, ThemeStartup.Light);
+            var key = (normalizedTint, ThemeStartup.Seed, ThemeStartup.Light);
             if (force || !Equals(appliedBrandLogo, key))
             {
                 appliedBrandLogo = key;
-                Branding.SetLogoImage(brandLogoImage, ThemeStartup.Logo.PngPath, normalizedTint);
+                Branding.SetLogoImage(brandLogoImage, normalizedTint);
             }
         }
         if (brandDotText != null && !Ui.IsClay && !Ui.IsMinimal)
         {
-            string? dotTint = Palette.NormalizeSeed(pageTintHex);
-            brandDotText.Foreground = Ui.Brush(dotTint != null ? ThemeColors.ColorLogo(dotTint).Accent : Ui.P.Accent);
+            brandDotText.Foreground = Ui.Brush(normalizedTint != null ? ThemeColors.ColorLogo(normalizedTint).Accent : Ui.P.Accent);
         }
     }
 

@@ -135,7 +135,7 @@ val buildBranding by tasks.registering(AndroidAssetsTask::class) {
     assetsDir.set(layout.buildDirectory.dir("generated/branding-assets"))
     workingDir(rootProject.projectDir.parentFile)
     commandLine("node", "scripts/generate-branding-assets.mjs", layout.buildDirectory.dir("generated/branding-assets/branding").get().asFile.absolutePath)
-    inputs.files(file("../../shared/branding/logos.json"), file("../../shared/fonts/catalog.json"), file("../../scripts/generate-branding-assets.mjs"))
+    inputs.files(file("../../shared/fonts/catalog.json"), file("../../scripts/generate-branding-assets.mjs"))
 }
 val syncReleaseNotes by tasks.registering(SyncSharedAssetTask::class) {
     sourceFile.set(file("../../shared/release-notes.json"))

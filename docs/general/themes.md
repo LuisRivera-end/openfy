@@ -21,14 +21,14 @@ Desde la 0.9.0 un tema es un **estilo** más un **color**. Colorful nació de un
 - **Windows:** `Themes.Colors` (de `settings.json`) hace que `Themes.Get`/`Themes.Clay` devuelvan la paleta recoloreada (caché por id, modo y semilla). Cambiar de color reconstruye la ventana como un cambio de tema. En Personalizado, la vista previa es inmediata y la ventana se recolorea tras 700 ms sin cambios o con «Aplicar».
 - **Android:** `resolveTheme` construye `OpenfyColors`, los tokens clay y los de estilo (`OpenfyStyleTokens`) con `Palette.derive`. Material genera su `ColorScheme` en tiempo de ejecución con `SchemeTonalSpot` (`com.materialkolor:material-color-utilities`). Los predicados de estilo usan `style`/`dark`, nunca la igualdad de colores.
 - **Interfaz:** bajo las tarjetas de estilo hay una fila «Color» con las 12 muestras (con el acento real de ese estilo y modo) y Personalizado. Accesibilidad: grupo de radio, ✓ y anillo como marca no cromática, y objetivos de 44 px (48 dp). El aviso «Ajustamos el tono para que todo se lea bien» solo aparece con colores personalizados.
-- **Logotipo Color:** el logo oficial `lilac` se presenta como «Color» y, dentro de la app, se tiñe con el color del estilo (`colorLogo(seed)`). El icono del lanzador de Android, los iconos de Windows y los PNG del manifiesto web siguen siendo los estáticos.
+- **Logotipo:** dentro de la app se tiñe siempre con el color del estilo (`colorLogo(seed)`); en Clásico es verde. No hay selector, y los iconos externos (launcher, accesos directos y manifiesto web) son siempre verdes. Ver [branding.md](branding.md).
 - **Novedades 0.9.0:** la presentación animada exclusiva de Colorful que precedía a la lista en la 0.9.0 se retiró en versiones posteriores; el contrato genérico `introFor` / `historyIntroFor` (`release-notes-contract.json`) sigue disponible.
 
 Las secciones siguientes describen el sistema de temas de los lotes 1 a 3; donde dicen `lilac-glass`, `lilac-clay` o `lilac-minimal`, hoy son los estilos `glass`, `clay` y `minimal` con el color Lila.
 
 ## Historia (0.7.0–0.8.6)
 
-Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Openfy (y desde la 0.7.2 se complementa con selectores propios de **Logotipo** y **Fuente** descritos en [Marca, logotipos y fuentes personalizadas](branding.md)). Cada tema combina un color con una filosofía visual; el lote lila incluye cristal, Material You, arcilla opaca (`0.7.3`) y minimalismo de líneas finas (`0.7.4`):
+Desde la 0.7.0, **Ajustes → Personalización** permite elegir el aspecto de Openfy (y desde la 0.7.2, la **Fuente**; el selector de Logotipo de esa versión se retiró en 1.0.0, ver [Marca, logotipo y fuentes personalizadas](branding.md)). Cada tema combina un color con una filosofía visual; el lote lila incluye cristal, Material You, arcilla opaca (`0.7.3`) y minimalismo de líneas finas (`0.7.4`):
 
 | Tema | Filosofía | Modos | Plataformas |
 |---|---|---|---|

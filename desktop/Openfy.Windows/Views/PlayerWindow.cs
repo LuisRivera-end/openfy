@@ -77,9 +77,8 @@ public sealed partial class PlayerWindow : Window
 
     internal void VerifyDisabledClayPebble() => MainWindow.VerifyDisabledClayPebble(play, tinted: true, fixedDark: true);
 
-    internal void UpdateLogoIcon()
+    internal void UpdateTheme()
     {
-        AppWindow.SetIcon(ThemeStartup.Logo.IcoPath);
         ApplyPlayTheme();
         UpdateTitleFont();
     }
@@ -120,7 +119,7 @@ public sealed partial class PlayerWindow : Window
     {
         model = state; MotionUi.Attach(model); kind = role; notifyClosed = closed; Title = role == "fullscreen" ? "Openfy · Pantalla completa" : role == "mini" ? "Openfy · Mini" : "Openfy · Widget";
         bool full = role == "fullscreen", mini = role == "mini";
-        AppWindow.SetIcon(ThemeStartup.Logo.IcoPath);
+        AppWindow.SetIcon(Branding.IcoPath);
         var root = rootElement = new Grid { RequestedTheme = ElementTheme.Dark, Background = Ui.Brush("#101314") }; ThemeResources.Override(root.Resources, Fixed);
         var background = new SwapChainPanel(); root.Children.Add(background);
         var presenter = (OverlappedPresenter)AppWindow.Presenter; presenter.SetBorderAndTitleBar(false, false); presenter.IsAlwaysOnTop = mini;

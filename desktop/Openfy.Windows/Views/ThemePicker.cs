@@ -15,11 +15,11 @@ public sealed partial class MainWindow
 
     private static string NormalizePersonalizationTab(string? tab) => tab switch
     {
-        "logo" or "font" or "language" => tab,
+        "font" or "language" => tab,
         _ => "theme",
     };
 
-    /// <summary>Ajustes → Personalización: tabbed theme/mode, logo, font, and language settings, applied immediately.</summary>
+    /// <summary>Ajustes → Personalización: tabbed theme/mode, font, and language settings, applied immediately.</summary>
     private void PersonalizationSettings()
     {
         personalizationTab = NormalizePersonalizationTab(personalizationTab);
@@ -45,9 +45,6 @@ public sealed partial class MainWindow
 
         switch (personalizationTab)
         {
-            case "logo":
-                LogoSettingsSection(section);
-                break;
             case "font":
                 FontSettingsSection(section, restart);
                 section.Children.Add(restart);
@@ -72,7 +69,6 @@ public sealed partial class MainWindow
         var tabDefs = new[]
         {
             ("theme", I18n.T("settings.personalization.tabs.theme")),
-            ("logo", I18n.T("settings.personalization.tabs.logo")),
             ("font", I18n.T("settings.personalization.tabs.font")),
             ("language", I18n.T("settings.personalization.tabs.language")),
         };
@@ -520,191 +516,6 @@ public sealed partial class MainWindow
         AddSettingRow(section, SettingRow(I18n.T("settings.personalization.modeTitle"), I18n.T("desktop.personalization.modeDescription"), modeBlock));
         section.Children.Add(restart);
         Refresh();
-    }
-
-    private void LogoSettingsSection(StackPanel section)
-    {
-        var block = new StackPanel { Spacing = 12, Margin = new(0), Padding = new(0, 4, 0, 16) };
-        var head = new Grid { ColumnSpacing = 16 };
-        head.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-        head.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var titleCopy = new StackPanel { Spacing = 4 };
-        titleCopy.Children.Add(Ui.Text(I18n.T("settings.personalization.logo.title"), 15, true));
-        titleCopy.Children.Add(Ui.Muted(I18n.T("settings.personalization.logo.subtitle"), 12));
-        head.Children.Add(titleCopy);
-
-        var errorText = Ui.Muted("", 12);
-        errorText.Foreground = Ui.Brush(Ui.P.Danger);
-        errorText.Visibility = Visibility.Collapsed;
-
-        Grid logoCards = Ui.IsClay ? new ClayVisuals.ClayChoiceGroup() : new Grid();
-        logoCards.ColumnSpacing = logoCards.RowSpacing = 14;
-        if (Ui.IsClay) AutomationProperties.SetName(logoCards, I18n.T("settings.personalization.logo.title"));
-        var actionButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(actionButtons, 1);
-        head.Children.Add(actionButtons);
-
-        Button? importBtn = null;
-        Button? removeBtn = null;
-        void RefreshLogos()
-        {
-            bool hasCustom = Branding.HasCustomLogo(model.Store.Root);
-            if (importBtn != null) importBtn.Content = I18n.T(hasCustom ? "settings.personalization.logo.changeImage" : "settings.personalization.logo.importImage");
-            if (removeBtn != null) removeBtn.Visibility = hasCustom ? Visibility.Visible : Visibility.Collapsed;
-
-            if (Ui.IsClay)
-                foreach (var child in logoCards.Children) Ui.ReleaseTree(child);
-            logoCards.Children.Clear();
-            var entries = new List<(string Id, string Title, string Desc, string? PngPath, bool IsCustom)>();
-            var autoResolved = Branding.ResolveLogo(BrandingCatalog.AutoLogo, ThemeStartup.Theme, ThemeStartup.Resolved, model.Store.Root);
-            entries.Add((BrandingCatalog.AutoLogo, I18n.T("settings.personalization.logo.auto"), I18n.T("settings.personalization.logo.autoDesc"), autoResolved.PngPath, false));
-            foreach (var official in BrandingCatalog.Logos)
-            {
-                var res = Branding.ResolveLogo(official.Id, ThemeStartup.Theme, ThemeStartup.Resolved, model.Store.Root);
-                string desc = official.Id == "classic" ? I18n.T("settings.personalization.logo.classicDesc")
-                    : official.Id == "lilac" ? I18n.T("settings.personalization.logo.lilacDesc")
-                    : I18n.T(official.LabelKey);
-                entries.Add((official.Id, I18n.T(official.LabelKey), desc, res.PngPath, false));
-            }
-            entries.Add((BrandingCatalog.CustomLogo, I18n.T("settings.personalization.logo.custom"), I18n.T("settings.personalization.logo.customDesc"),
-                hasCustom ? Branding.CustomLogoPngPath(model.Store.Root) : null, true));
-
-            foreach (var item in entries)
-            {
-                bool selected = model.Settings.Logo == item.Id;
-                var box = new Border { Height = 72, CornerRadius = new(Ui.IsClay ? ClayVisuals.ArtRadius : 10), Background = Ui.Brush(Ui.P.Raised), BorderBrush = Ui.Brush(Ui.IsClay ? Ui.P.GlassBorder : ThemePalette.WithAlpha(Ui.P.Overlay, 0x10)), BorderThickness = new(1), Tag = ClayVisuals.KeepGeometryTag };
-                if (item.PngPath != null)
-                {
-                    var img = Ui.Image(44);
-                    Branding.SetLogoImage(img, item.PngPath);
-                    box.Child = new Border { Width = 44, Height = 44, CornerRadius = new(item.IsCustom ? 22 : 10), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = img, Tag = "home-artwork" };
-                }
-                else
-                {
-                    var icon = Ui.Icon("plus", 22);
-                    ((FrameworkElement)icon).HorizontalAlignment = HorizontalAlignment.Center;
-                    ((FrameworkElement)icon).VerticalAlignment = VerticalAlignment.Center;
-                    box.Child = icon;
-                }
-
-                var check = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Ui.IsClay ? null : Ui.Brush(Ui.P.Accent), Child = Ui.Icon("check", 14), Visibility = selected ? Visibility.Visible : Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right, Tag = ClayVisuals.KeepGeometryTag };
-                Ui.Tint((FrameworkElement)check.Child, Ui.Brush(Ui.IsClay ? Ui.P.Accent : Ui.P.OnAccent));
-                var label = Ui.Text(item.Title, 14, !Ui.IsClay || selected);
-                var heading = new Grid(); heading.Children.Add(label); heading.Children.Add(check);
-                var text = new StackPanel { Spacing = 4 }; text.Children.Add(heading); text.Children.Add(Ui.Muted(item.Desc, 12));
-                var content = new StackPanel { Spacing = 10 }; content.Children.Add(box); content.Children.Add(text);
-                Button card = Ui.IsClay ? new ClayVisuals.ClayChoice() : new Button();
-                card.Content = content;
-                card.Padding = new(Ui.IsClay ? 12 : 10);
-                card.CornerRadius = new(Ui.IsClay ? ClayVisuals.ContainerRadius : 14);
-                card.HorizontalAlignment = HorizontalAlignment.Stretch;
-                card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                card.Background = Ui.Brush(Ui.P.Surface);
-                card.BorderBrush = Ui.Brush(selected ? Ui.P.Accent : ThemePalette.WithAlpha(Ui.P.Overlay, 0x12));
-                card.BorderThickness = new(2);
-                if (card is ClayVisuals.ClayChoice choice)
-                {
-                    AutomationProperties.SetAutomationId(card, "clay-logo-" + item.Id);
-                    AutomationProperties.SetItemStatus(card, selected ? "Seleccionado" : "");
-                    choice.SetSelected(selected);
-                    ClayVisuals.StyleButton(card, selected: selected, radius: ClayVisuals.ContainerRadius);
-                    label.Foreground = card.Foreground;
-                }
-                if (Ui.IsMinimal) MinimalPickerCard(card, selected, check);
-                string aria = selected
-                    ? I18n.T("settings.personalization.logo.cardSelectedAria", ("name", item.Title))
-                    : I18n.T("settings.personalization.logo.cardAria", ("name", item.Title));
-                AutomationProperties.SetName(card, aria);
-                RoutedEventHandler clicked = (_, _) => {
-                    errorText.Visibility = Visibility.Collapsed;
-                    if (item.Id == BrandingCatalog.CustomLogo && !Branding.HasCustomLogo(model.Store.Root))
-                    {
-                        importBtn?.Focus(FocusState.Programmatic);
-                        _ = PickLogoAsync();
-                        return;
-                    }
-                    model.Settings.Logo = item.Id;
-                    ((App)Application.Current).ApplyLogo();
-                    RefreshLogos();
-                    _ = model.RunAsync(model.PersistAsync);
-                };
-                card.Click += clicked;
-                Ui.OnRelease(card, () => card.Click -= clicked);
-                if (Ui.IsClay)
-                {
-                    var wrapped = ClayVisuals.WrapCardWithShadow(card, (float)ClayVisuals.ContainerRadius, isChrome: true, blurRadius: 18f, offsetY: 6f);
-                    if (selected) ClayVisuals.StyleButton(card, selected: true, radius: ClayVisuals.ContainerRadius);
-                    logoCards.Children.Add(wrapped);
-                }
-                else
-                {
-                    logoCards.Children.Add(card);
-                }
-            }
-            LayoutLogos(logoCards.ActualWidth > 0 ? logoCards.ActualWidth : 900);
-        }
-
-        void LayoutLogos(double width)
-        {
-            int count = logoCards.Children.Count;
-            if (count == 0) return;
-            int columns = width < 560 ? 2 : 4;
-            logoCards.ColumnDefinitions.Clear(); logoCards.RowDefinitions.Clear();
-            for (int c = 0; c < columns; c++) logoCards.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-            for (int r = 0; r < (count + columns - 1) / columns; r++) logoCards.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            for (int i = 0; i < count; i++)
-            {
-                var child = (FrameworkElement)logoCards.Children[i];
-                Grid.SetColumn(child, i % columns);
-                Grid.SetRow(child, i / columns);
-            }
-        }
-
-        async Task PickLogoAsync()
-        {
-            errorText.Visibility = Visibility.Collapsed;
-            var picker = new FileOpenPicker();
-            foreach (string ext in new[] { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif" }) picker.FileTypeFilter.Add(ext);
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, WindowsIntegration.Handle(this));
-            var file = await picker.PickSingleFileAsync();
-            if (file == null) return;
-            try
-            {
-                await Branding.ImportLogoAsync(file.Path, model.Store.Root);
-                model.Settings.Logo = BrandingCatalog.CustomLogo;
-                ((App)Application.Current).ApplyLogo();
-                RefreshLogos();
-                await model.PersistAsync();
-            }
-            catch
-            {
-                errorText.Text = I18n.T("settings.personalization.logo.invalidFile");
-                errorText.Visibility = Visibility.Visible;
-            }
-        }
-
-        importBtn = Ui.Button(I18n.T("settings.personalization.logo.importImage"), () => _ = model.RunAsync(PickLogoAsync));
-        removeBtn = Ui.Button(I18n.T("settings.personalization.logo.removeImage"), () => {
-            errorText.Visibility = Visibility.Collapsed;
-            Branding.ClearCustomLogo(model.Store.Root);
-            if (model.Settings.Logo == BrandingCatalog.CustomLogo) model.Settings.Logo = BrandingCatalog.AutoLogo;
-            ((App)Application.Current).ApplyLogo();
-            RefreshLogos();
-            _ = model.RunAsync(model.PersistAsync);
-        });
-        actionButtons.Children.Add(importBtn);
-        actionButtons.Children.Add(removeBtn);
-
-        SizeChangedEventHandler logoResized = (_, args) => LayoutLogos(args.NewSize.Width);
-        logoCards.SizeChanged += logoResized;
-        Ui.OnRelease(logoCards, () => logoCards.SizeChanged -= logoResized);
-
-        block.Children.Add(head);
-        block.Children.Add(logoCards);
-        block.Children.Add(errorText);
-        block.Children.Add(Ui.Muted(I18n.T("settings.personalization.logo.disclaimer"), 11));
-        section.Children.Add(block);
-        RefreshLogos();
     }
 
     private void FontSettingsSection(StackPanel section, InfoBar restart)

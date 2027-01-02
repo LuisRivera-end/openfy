@@ -1,17 +1,3 @@
-export interface OfficialLogoDefinition {
-  id: string
-  labelKey: string
-  themeIds: readonly string[]
-  bg: string
-  accent: string
-  lightBg?: string
-  lightAccent?: string
-  windowsPrefix: string
-  androidDrawable: string
-  androidAlias: string
-}
-
-export type LogoChoice = 'auto' | 'custom' | (string & {})
 export type FontChoice = string
 export type FontCategory = 'sans' | 'serif' | 'mono' | 'display'
 

@@ -3439,7 +3439,7 @@
 
 /* ==========================================================================
    11. Settings -> Personalizacion (molded theme cards, selected well + check,
-       carved Modo well with chosen segment molded up, logo & font pickers)
+       carved Modo well with chosen segment molded up, font picker)
    ========================================================================== */
 
 :root[data-theme="clay"][data-mode] .theme-card,
@@ -3454,12 +3454,11 @@
   transition: transform var(--lc-dur-fast) var(--lc-ease), box-shadow var(--lc-dur-fast) var(--lc-ease), background-color var(--lc-dur-fast) var(--lc-ease);
 }
 
-:root[data-theme="clay"][data-mode] .theme-card .theme-preview,
-:root[data-theme="clay"][data-mode] .logo-card-preview {
+:root[data-theme="clay"][data-mode] .theme-card .theme-preview {
   border-radius: var(--clay-radius-art);
 }
 
-/* Selected theme/logo card: carved WELL + 2 px accent rim + accent title + clean accent checkmark. */
+/* Selected theme card: carved WELL + 2 px accent rim + accent title + clean accent checkmark. */
 :root[data-theme="clay"][data-mode] .theme-card[aria-pressed="true"] {
   background-color: var(--clay-well);
   background-image: none;
@@ -3513,7 +3512,7 @@
   border-radius: var(--clay-radius-control);
 }
 
-/* Non-filled persistent check mark on selected theme/logo/font items (only play button is a saturated circle). */
+/* Non-filled persistent check mark on selected theme/font items (only play button is a saturated circle). */
 :root[data-theme="clay"][data-mode] .theme-check,
 :root[data-theme="clay"][data-mode] .font-check {
   background-color: transparent;
@@ -3713,12 +3712,6 @@
 
 :root[data-theme="clay"][data-mode] .font-option {
   border-radius: var(--clay-radius-art);
-}
-
-:root[data-theme="clay"][data-mode] .logo-card-preview {
-  background-color: var(--surface-alt);
-  border: 0;
-  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 /* ==========================================================================

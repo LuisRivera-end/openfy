@@ -64,10 +64,10 @@ export const sameColorChoice = (a: ColorChoice | undefined, b: ColorChoice | und
   !!a && !!b && ('preset' in a ? 'preset' in b && a.preset === b.preset : 'custom' in b && a.custom.toUpperCase() === b.custom.toUpperCase())
 
 /**
- * The colour logo (official logo `lilac`, shown as «Color»): the Lila logo colours of shared/branding/logos.json
+ * The colour logo shown inside Openfy in every coloured style: reference colours for the Lila seed,
  * recoloured to the active seed by the palette engine. Dark variant: bg + accent; light variant: lightBg + lightAccent.
  */
-export const LILAC_LOGO = { bg: '#09090B', accent: '#C3B2EE', lightBg: '#E9E1F7', lightAccent: '#6E54B5' } as const
+const LILAC_LOGO = { bg: '#09090B', accent: '#C3B2EE', lightBg: '#E9E1F7', lightAccent: '#6E54B5' } as const
 export function colorLogo(seed: string): { bg: string; accent: string; lightBg: string; lightAccent: string } {
   const out = transferPalette({ tokens: { ...LILAC_LOGO } as unknown as ThemeTokens }, seed).tokens as unknown as Record<string, string>
   return { bg: out.bg!, accent: out.accent!, lightBg: out.lightBg!, lightAccent: out.lightAccent! }

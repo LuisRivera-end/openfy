@@ -140,7 +140,6 @@ internal enum class SettingsPage {
 
 internal enum class PersonalizationTab {
     Theme,
-    Logo,
     Font,
     Language,
 }
@@ -178,7 +177,6 @@ internal fun SettingsScreen(
     dark: Boolean = true,
     dynamic: Boolean = false,
     themeColors: ThemeColors = emptyMap(),
-    logo: String = LogoAuto,
     font: String = FontOpenfy,
     language: String = LocaleSystem,
     dismiss: () -> Unit,
@@ -291,7 +289,6 @@ internal fun SettingsScreen(
                             dark = dark,
                             dynamic = dynamic,
                             themeColors = themeColors,
-                            logo = logo,
                             font = font,
                             language = language,
                             onPreviewColor = onPreviewColor,
@@ -849,7 +846,6 @@ private fun PersonalizationSettingsPage(
     dark: Boolean,
     dynamic: Boolean,
     themeColors: ThemeColors,
-    logo: String,
     font: String,
     language: String,
     onPreviewColor: (styleId: String, choice: ColorChoice) -> Unit,
@@ -864,7 +860,6 @@ private fun PersonalizationSettingsPage(
     val tabs = remember(strings) {
         listOf(
             PersonalizationTab.Theme to strings.t("android.settings.tabTheme"),
-            PersonalizationTab.Logo to strings.t("android.settings.tabLogo"),
             PersonalizationTab.Font to strings.t("android.settings.tabFont"),
             PersonalizationTab.Language to strings.t("android.settings.tabLanguage"),
         )
@@ -936,17 +931,6 @@ private fun PersonalizationSettingsPage(
                         )
                     }
                     if (clay) SettingsSectionCard(colors) { renderThemePicker() } else renderThemePicker()
-                }
-            }
-            PersonalizationTab.Logo -> {
-                item(key = "pers:logo") {
-                    BrandLogoPicker(
-                        logoChoice = logo,
-                        themeId = theme,
-                        dark = dark,
-                        themeColors = themeColors,
-                        onSelectLogo = { chosen -> vm.run { vm.app.themePreferences.edit { prefs -> prefs[LogoPref] = chosen } } },
-                    )
                 }
             }
             PersonalizationTab.Font -> {

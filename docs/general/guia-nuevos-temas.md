@@ -21,7 +21,7 @@ Este documento recoge cómo se construyeron **Colorful Openfy 0.7.0** (Lote 1: L
   - `npm run themes` genera `app/assets/themes.css` (con `--clay-*` cuando hay bloque `clay`) y `android/.../ui/ThemesGenerated.kt` (`OpenfyClayTokens` y esquemas Material deduplicando prefijos repetidos). `--check` falla si están desactualizados.
   - `Openfy.Core` incrusta todos los JSON de esa carpeta (`Openfy.Core.csproj`, `EmbeddedResource`) y expone `Themes.Surface`, `Themes.Style`, `Themes.IsLiquid`, `Themes.IsClay` y `Themes.Clay`.
 - **Marca e idiomas compartidos (`0.7.2`).**
-  - `shared/branding/logos.json` y `npm run icons` gestionan las variantes oficiales de logotipo y su asociación con `themeIds` (ver [Marca, logotipos y fuentes personalizadas](branding.md)).
+  - El logotipo se tiñe solo con el color del estilo; un tema nuevo no necesita iconos propios (ver [Marca, logotipo y fuentes personalizadas](branding.md)).
   - `shared/locales/{es-MX,en-US}.json` y `node scripts/generate-locales.mjs` mantienen sincronizados los textos entre Web, Windows y `android/app/src/main/assets/locales/`.
 - **Las tres plataformas leen los tokens.**
   - Web: variables CSS y capa dedicada bajo `:root[data-theme="<id>"]`.
@@ -46,17 +46,14 @@ Sustituye `<id>` por el identificador (por ejemplo `gray-minimal`).
 | Común | `shared/themes/<id>.json` | Tokens `dark` y `light` (copia la forma de `lilac-glass.json` o `lilac-clay.json`). `modes`, `surface` (`'liquid' \| 'material' \| 'brutalist' \| 'clay' \| 'minimal'`), `style` opcional, `seed` opcional y bloque opcional `clay` (`drop`, `highlight`, `radius`, `pressed`, `fill`). |
 | Común | `shared/types/theme.ts`, `shared/utils/themes.ts` | Añadir el id al tipo `ThemeId` y el import a `THEMES`. `isLiquidTheme()` lee `surface === 'liquid'`. |
 | Común | `shared/locales/es-MX.json`, `shared/locales/en-US.json`, `scripts/generate-locales.mjs` | Añadir `settings.personalization.themes.<id>.{name,philosophy}` en ambos idiomas y ejecutar `node scripts/generate-locales.mjs` para sincronizar `android/app/src/main/assets/locales/`. |
-| Común | `shared/branding/logos.json`, `npm run icons` | Añadir `<id>` a `themeIds` de una variante oficial existente (`classic`, `lilac`…) o definir una variante nueva, ejecutar `npm run icons` (`--check` verifica paridad) y añadir su `<activity-alias>` en `AndroidManifest.xml` si es variante nueva. |
 | Común | `npm run themes` | Regenera `app/assets/themes.css` y `android/.../ui/ThemesGenerated.kt`. Nunca se editan a mano. |
 | Web | `nuxt.config.ts` | El script de pre-pintado ya lee dinámicamente `shared/themes/*.json` en compilación (`themeRegistry`, `liquidThemes` con `surface === 'liquid'` y `themeColors`, dejando intacto `data-motion-ui`). Normalmente basta con añadir `'~/assets/themes/<id>.css'` al arreglo `css` después de `main.css`. |
 | Web | `app/spa-loading-template.html` | Fondo y colores del cargador `html[data-theme="<id>"]` para cada modo del tema. |
 | Web | `app/assets/themes/<id>.css` (nuevo) | La capa visual, con todo estrictamente bajo `:root[data-theme="<id>"]`. Clásico y temas existentes no pueden cambiar. |
 | Web | `app/components/ThemePicker.vue` | Si el estilo nuevo necesita vista previa específica (como `.theme-preview.is-clay`), añadirla en `ThemePicker.vue` y ajustar `placeholders` (pasó de 2 a `1` en Lote 2; será `0` al llegar a 4 temas en web). |
-| Windows | `Branding` / `.csproj` | Si reutiliza un logotipo de `shared/branding/logos.json`, `BrandingCatalog.ResolveWindowsAssets` lo selecciona automáticamente; si introduce un color oficial nuevo, `npm run icons` genera los `.ico`/`.png` y `Openfy.Windows.csproj` los incluye por patrón (`Openfy*.ico`, `Openfy*.png`). |
 | Windows | `Views/ThemePicker.cs` | Ajustar `ComingSoonCard()` (`1` tras Lote 2; `0` al completar 4 tarjetas en escritorio), adaptar `ThemeCard` a la miniatura del estilo y comprobar `MaxColumns` del selector `Modo` en anchos estrechos. El tema se aplica en vivo reconstruyendo la ventana principal («Reiniciar ahora» queda como respaldo). |
 | Windows | Vistas con `Ui.Themed`, `Ui.IsLiquid`, `Ui.IsGlass`, `Ui.IsClay` | `Ui.Themed` significa «no es Clásico» (atmósfera/acento). Separa cada filosofía con su propio predicado (`Ui.IsLiquid` para cristal líquido y `Ui.IsClay`/`Ui.IsGlass` para estilos concretos), y actualiza `MainWindow.VisualCheck.cs` y `App.AppearanceTest.cs`. |
 | Android | `ui/Theme.kt` | Constante del id, `normalizeTheme`, valor en `OpenfyThemeStyle` (`Plain`, `Glass`, `Clay`, `Material`), la rama de `resolveTheme` (`liquid = false` si no es cristal líquido) y `LocalOpenfyStyle` / tokens de estilo. |
-| Android | `ui/Branding.kt` | Añadir `<id>` a `FallbackLogos` para que `BrandingCatalog` coincida con `logos.json` en tests sin `Context`. |
 | Android | `ui/ThemePicker.kt` | Entrada en `themeOptions` y su miniatura (desde Lote 2 ya es cuadrícula `2×2` con 4 temas y `0` tarjetas «Próximamente»). |
 | Android | Predicados y `MotionModifiers.kt` | Cada filosofía nueva usa su propio archivo/predicado (`OpenfyTheme.style == OpenfyThemeStyle.<Estilo>`) y nunca reutiliza `!= ClassicColors` ni `isLilacGlass`. En `MotionModifiers.kt`, `applySquircle` permanece ligado exclusivamente a `LocalOpenfyMaterial`. |
 | Tests | `tests/unit/{themes,branding}.test.ts`, `desktop/Openfy.Tests/{ThemesTests,BrandingTests}.cs`, `android/.../{ThemesTest,BrandingTest}.kt` | Paridad, contraste AA (4,5:1 texto, 3:1 iconos, bordes `glassBorder` y rellenos), normalización del id nuevo, resolución de logotipo y resultado de `isLiquidTheme` / `Themes.IsLiquid` / `OpenfyTheme.isLiquid` / `style`. |
@@ -203,7 +200,7 @@ Los scripts escriben sus capturas en `toolkit/captures/<nombre>/`. Si se van a m
 - Capturas automáticas de álbum, artista y reproductor ampliado en Android (`08`/`09`/`13` en `DesignQaTest.kt`).
 - Deuda técnica:
   - ~~Generar `glassBorder`, `accentPressed`, `artworkFallback`, `glassShadow`, `tile` y `accentSoft` en lugar de las constantes compañeras de `LilacGlass.kt`.~~ **Resuelto en 0.9.0**: Android los toma de `Palette.derive` (`OpenfyStyleTokens`). Lila Clay ya no tiene constantes de color propias (v2) y su bloque de páginas teñidas usa `--clay-dark-*`.
-  - ~~Un recurso de marca lila para la web, en lugar del filtro `hue-rotate`.~~ **Resuelto en 0.7.2** con `shared/branding/logos.json` y `npm run icons` (ver [branding.md](branding.md)): al añadir un nuevo color oficial en el futuro, regístralo en `shared/branding/logos.json`, ejecuta `npm run icons` y añade su `<activity-alias>` en `AndroidManifest.xml`; no coloques variantes oficiales dentro de «Personalizado».
+  - ~~Un recurso de marca lila para la web, en lugar del filtro `hue-rotate`.~~ **Resuelto:** el logotipo se tiñe con `colorLogo(seed)` y el icono lila estático se retiró en 1.0.0 (ver [branding.md](branding.md)).
 
 - Unificar en Windows el nombre y la filosofía de las tarjetas de tema con las claves i18n (web y Android ya las usan).
 - Marco teñido en álbum para Lila Glass y Lila Clay en la web (regla del dueño).
