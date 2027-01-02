@@ -46,7 +46,7 @@ useArtistShellTheme(() => {
 })
 useProvidePageChrome(() => {
   const p = profile.value
-  return p && { background: p['--of-top'], surface: p['--of-lift'], muted: p['--of-muted'], edge: p['--of-bg'] }
+  return p && { profile: true, background: p['--of-top'], surface: p['--of-lift'], muted: p['--of-muted'], edge: p['--of-bg'] }
 })
 const source = computed(() => route.path === '/friends' && typeof route.query.share === 'string' ? route.query.share : undefined)
 const target = computed(() => {
@@ -73,15 +73,20 @@ onMounted(() => void ensure())
 .social-page:not(.social-expanded) {height:0}
 :root .topbar .open-friends[aria-expanded=true] {background:var(--raised);color:var(--accent)}
 
+:root.transparency-off[data-theme="glass"] .of-social.of-drawer,
+:root.transparency-off[data-theme="glass"] .of-social.of-drawer .of-head {
+  background:var(--of-drawer-end,var(--of-surface));-webkit-backdrop-filter:none;backdrop-filter:none
+}
+
 /* Profile pages reuse the sticky artist header and its glass controls. */
 :root.page-chrome .app-shell.artist-chrome:has(.of-profile) {
-  --profile-ink:#fafafa;--profile-line:#ffffff20;--profile-bar:80px;
+  --profile-ink:#fff;--profile-line:#ffffff20;--profile-bar:80px;
   --text:var(--profile-ink);--text-strong:var(--profile-ink);
   --text-muted:var(--chrome-muted);--muted:var(--chrome-muted);--line:var(--profile-line);
   background:linear-gradient(160deg,var(--chrome-background),var(--chrome-edge) 78%);
   color:var(--profile-ink)
 }
-:root.page-chrome .app-shell.artist-chrome:has(.of-profile.of-bright) {--profile-ink:#14161a;--profile-line:#0002}
+:root.page-chrome .app-shell.artist-chrome:has(.of-profile.of-bright) {--profile-ink:#000;--profile-line:#0002}
 :root.page-chrome .artist-chrome:has(.of-profile) :is(.main-column,#main,.social-page,.of-social.of-profile) {background:transparent}
 :root.page-chrome .artist-chrome:has(.of-profile) #main {max-width:none;padding:0}
 :root.page-chrome .artist-chrome:has(.of-profile) .topbar {
@@ -115,16 +120,33 @@ onMounted(() => void ensure())
 :root[data-theme][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) > .sidebar :is(.brand,.sidebar-empty p,.track-copy strong,.icon-button,.download-cover,.sidebar-empty button),
 :root[data-theme][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) > .player-bar :is(.play-button,.now-playing-open strong) {color:var(--profile-ink)}
 :root[data-theme][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) .topbar :is(.avatar,.topbar-back,.search-field,.import-top) {
-  color:#14161a;background:rgb(255 255 255 / 88%);border-color:#0002
+  color:var(--profile-ink);background:rgb(255 255 255 / 88%);border-color:#0002
 }
 :root[data-theme][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) .topbar .search-field :is(input,svg,.icon-button),
 :root[data-theme][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) .topbar .search-field input::placeholder {color:#353a41}
+:root[data-theme="clay"][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) .topbar :is(.avatar,.topbar-back,.import-top) {
+  background-color:var(--clay-tint-raised);color:var(--clay-tint-text)
+}
+:root[data-theme="clay"][data-mode].page-chrome .app-shell.artist-chrome:has(.of-bright) .topbar .search-field {
+  background:var(--clay-tint-well);border-color:var(--clay-tint-boundary)
+}
 :root.page-chrome .artist-chrome:has(.of-profile) .topbar .open-friends {display:none}
 @media(max-width:760px),(pointer:coarse) and (max-height:500px) {
   :root.page-chrome .app-shell.artist-chrome:has(.of-profile) {--profile-bar:calc(60px + var(--safe-top,0px));--sidebar-w:0px}
   :root.page-chrome .artist-chrome:has(.of-profile) .topbar {grid-template-rows:auto;padding-block:var(--safe-top,0px) 0}
   :root.page-chrome .artist-chrome:has(.of-profile) .topbar .global-search {display:none}
   :root.page-chrome .artist-chrome:has(.of-profile) .topbar-left {min-width:0;gap:8px}
+}
+/* A full-width panel covers the mobile navigation too. Some WebKit compositors
+   report backdrop-filter support but still show the sharp controls underneath. */
+@media (max-width:408px) {
+  :root[data-theme="glass"]:not(.transparency-off) .of-social.of-drawer:not(.of-native) {
+    background:linear-gradient(160deg,color-mix(in srgb,var(--of-top,var(--of-surface)) 96%,transparent),
+      var(--of-drawer-end,var(--of-surface)) 62%);
+  }
+  :root[data-theme="glass"] .of-social.of-drawer:not(.of-native) .of-head {
+    margin-inline:-14px;padding-inline:14px
+  }
 }
 /* The PWA has a second header and a floating navigation bar outside Amigos. */
 @media (max-width: 580px) {

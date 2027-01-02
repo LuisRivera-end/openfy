@@ -25,7 +25,7 @@ const c = props.client, s = c.state
 const me = computed(() => s.me!)
 const draft = reactive<SelfProfile>(JSON.parse(JSON.stringify(me.value)))
 const page = ref<'edit'|'privacy'|'account'|'backup'|'review'|'delete'>(props.start)
-const titles = { edit: 'Editar perfil', privacy: 'Privacidad', account: 'Cuenta y dispositivos', backup: 'Biblioteca privada', review: 'Antes de abrir tu cuenta', delete: 'Eliminar cuenta' }
+const titles = { edit: 'Editar perfil', privacy: 'Privacidad', account: 'Cuenta y sesiones', backup: 'Biblioteca privada', review: 'Antes de abrir tu cuenta', delete: 'Eliminar cuenta' }
 const devices = ref<DeviceItem[]>([])
 const requests = ref<VisibleProfile[]>([])
 const rules = ref<Record<string, { version: number, rule: ListPolicy, name: string }>>({})
@@ -429,10 +429,14 @@ function back() {
       </div>
     </template>
     <template v-else-if="page === 'account'">
-      <h3>Compartir actividad desde</h3>
-      <div v-for="d in devices" :key="d.id" class="of-line">
-        <label class="of-toggle"><input type="checkbox" :checked="d.enabled" :disabled="s.busy" @change="manage(d.id, false)">{{ d.name }} {{ d.id === me.device ? '· Este equipo' : '' }}</label>
-        <button v-if="d.id !== me.device" class="of-link" :disabled="s.busy" @click="manage(d.id, true)">Desvincular</button>
+      <h3>Sesiones abiertas</h3>
+      <p class="of-hint">Cerrar una sesión de Openfy conserva la sincronización local por Wi-Fi con el PC.</p>
+      <div v-for="d in devices" :key="d.id" class="of-stack" role="group" :aria-label="d.name">
+        <div><strong>{{ d.name }} {{ d.id === me.device ? '· Este equipo' : '' }}</strong>
+          <p class="of-hint">Inicio de sesión · {{ new Date(d.created).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) }}</p>
+        </div>
+        <label class="of-toggle"><input type="checkbox" :checked="d.enabled" :disabled="s.busy" @change="manage(d.id, false)">Compartir actividad</label>
+        <button v-if="d.id !== me.device" class="of-link" :disabled="s.busy" @click="manage(d.id, true)">Cerrar sesión en este dispositivo</button>
       </div>
       <div v-if="s.config?.google && me.googleLinked" class="of-line">Google vinculado <Check class="of-success" :size="19"/></div>
       <button v-else-if="s.config?.google && me.googleLinked === false" class="of-line" :disabled="s.busy || requiresAuth" @click="confirmAccess(true, true)">Vincular Google <ChevronRight :size="18"/></button>

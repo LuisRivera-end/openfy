@@ -58,6 +58,7 @@ async function lookup(page: Page, query: string) {
   await field(page, 'Buscar por nombre, @usuario o referencia').fill('@' + query)
   await button(page, 'Buscar').click()
   await page.locator('.of-person').filter({ hasText: query }).click()
+  await expect(page.locator('.of-drawer')).toHaveCount(0)
 }
 async function visit(page: Page, seed = catalog(sample.library)) {
   // Each participant has an independent local library, even in a shared Playwright worker.
@@ -96,6 +97,57 @@ async function register(page: Page, user: string, advanced = false) {
   await button(page, 'Crear perfil').click()
   await expect(button(page, 'Mi perfil')).toBeVisible()
 }
+for (const style of sample.friendsPanel.styles.filter(name => name !== 'classic')) {
+  test('the friends drawer uses the active style over a profile · ' + style, async ({ page }, info) => {
+    await page.addInitScript(value => {
+      localStorage.setItem('openfy-theme', value)
+      if (value === 'glass') localStorage.setItem('openfy-transparency', 'on')
+    }, style)
+    await register(page, username())
+    await button(page, 'Mi perfil').click()
+    await expect(page.locator('.of-profile .of-hero')).toBeVisible()
+    await button(page, 'Amigos').click()
+    const panel = page.locator('.of-drawer')
+    await expect(panel.locator('.of-tabs')).toBeVisible()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', style)
+    // Check the resting bounds after the drawer has slid into place.
+    await expect.poll(() => panel.evaluate(el => el.getBoundingClientRect().right <= innerWidth + 1)).toBe(true)
+    const material = await panel.evaluate(el => {
+      const p = getComputedStyle(el)
+      const action = getComputedStyle(el.querySelector('.of-chip')!)
+      return {
+        blur: p.getPropertyValue('backdrop-filter') || p.getPropertyValue('-webkit-backdrop-filter'),
+        shadow: p.boxShadow, curve: p.borderTopLeftRadius, button: action.boxShadow,
+        palette: p.getPropertyValue('--of-drawer-end') === getComputedStyle(document.querySelector('.of-profile')!).getPropertyValue('--of-bg'),
+        fits: el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1
+      }
+    })
+    expect(material.palette).toBe(true)
+    expect(material.fits).toBe(true)
+    if (style === 'glass') expect(material.blur).toContain('blur(')
+    if (style === 'clay') expect(material.button).toContain('inset')
+    if (style === 'minimal') expect([material.shadow, material.curve]).toEqual(['none', '0px'])
+    await page.screenshot({ path: info.outputPath('friends-' + style + '.png'), animations: 'disabled' })
+    if (style === 'glass') {
+      await page.locator('html').evaluate(el => el.classList.add('transparency-off'))
+      await expect.poll(() => panel.evaluate(el => {
+        const p = getComputedStyle(el)
+        return p.getPropertyValue('backdrop-filter') || p.getPropertyValue('-webkit-backdrop-filter')
+      })).toBe('none')
+    }
+    await button(page, 'Cerrar Amigos').click()
+    await expect(page.locator('.of-profile .of-hero')).toBeVisible()
+    await button(page, 'Cuenta').click()
+    await button(page, 'Cerrar sesión').click()
+    const dialog = page.getByRole('dialog', { name: '¿Cerrar sesión?' })
+    await expect(dialog).toBeVisible()
+    const cancel = dialog.getByRole('button', { name: 'Cancelar' })
+    const leave = dialog.getByRole('button', { name: 'Cerrar sesión' })
+    await expect(leave).not.toHaveCSS('background-color', await cancel.evaluate(el => getComputedStyle(el).backgroundColor))
+    await cancel.click()
+    await expect(dialog).toBeHidden()
+  })
+}
 test('the friends drawer preserves the open page and sharing stays over the profile', async ({ page }) => {
   await register(page, username())
   await page.goto('/favorites')
@@ -124,6 +176,33 @@ test('the friends drawer preserves the open page and sharing stays over the prof
   await button(page, 'Mi perfil').click()
   const profile = page.locator('.of-profile .of-hero')
   await expect(profile).toBeVisible()
+  const hero = await profile.elementHandle()
+  await button(page, 'Amigos').click()
+  await expect(drawer).toBeVisible()
+  expect(await hero!.evaluate(el => el.isConnected)).toBe(contract.keepsPage)
+  await expect.poll(() => drawer.evaluate(el => {
+    const panel = getComputedStyle(el)
+    const profile = getComputedStyle(document.querySelector('.of-profile')!)
+    return panel.backgroundImage.includes('gradient') &&
+      panel.getPropertyValue('--of-drawer-end') === profile.getPropertyValue('--of-bg') &&
+      panel.getPropertyValue('--of-surface') === profile.getPropertyValue('--of-top') &&
+      panel.getPropertyValue('--of-accent') === profile.getPropertyValue('--text')
+  })).toBe(contract.profilePalette)
+  await drawer.locator('.of-head').getByRole('button', { name: 'Buscar personas' }).click()
+  await expect(drawer.locator('input[type=search]')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(drawer.locator('.of-tabs')).toBeVisible()
+  await button(page, 'Cerrar Amigos').click()
+  await expect(drawer).toHaveCount(0)
+  expect(await hero!.evaluate(el => el.isConnected)).toBe(true)
+  await button(page, 'Editar perfil').click()
+  const bio = page.locator('textarea[maxlength]').first()
+  await bio.fill('Un borrador sin guardar')
+  await toggle.click()
+  await expect(drawer).toBeVisible()
+  await button(page, 'Cerrar Amigos').last().click()
+  await expect(bio).toHaveValue('Un borrador sin guardar')
+  await button(page, 'Volver').click()
   const share = button(page, 'Compartir playlist')
   await share.click()
   const popup = page.getByRole('dialog', { name: 'Compartir playlist' })
@@ -392,11 +471,11 @@ test('the profile song is opt-in, searchable, removable and never starts on a vi
   await button(page, 'Guardar perfil').click()
   await expect(page.locator('.of-bright')).toBeVisible()
   expect(await tint()).toBe(true)
-  await expect(page.locator('.of-id h2')).toHaveCSS('color', 'rgb(20, 22, 26)')
+  await expect(page.locator('.of-id h2')).toHaveCSS('color', 'rgb(0, 0, 0)')
   await page.evaluate(async () => { await Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations === 1).map(a => a.finished.catch(() => {}))) })
   if (await page.locator('.sidebar').isVisible()) {
-    await expect(page.locator('.sidebar .brand')).toHaveCSS('color', 'rgb(20, 22, 26)')
-    await expect(page.locator('.player-bar .now-playing-open strong')).toHaveCSS('color', 'rgb(20, 22, 26)')
+    await expect(page.locator('.sidebar .brand')).toHaveCSS('color', 'rgb(0, 0, 0)')
+    await expect(page.locator('.player-bar .now-playing-open strong')).toHaveCSS('color', 'rgb(0, 0, 0)')
   }
   await inspect(page, 'perfil-claro')
   await button(page, 'Editar perfil').click()
@@ -408,6 +487,30 @@ test('the profile song is opt-in, searchable, removable and never starts on a vi
   await expect(root).not.toHaveClass(/page-chrome/)
   await expect(page.locator('.topbar-artist-mini')).toHaveCount(0)
 })
+test('Clay keeps a bright profile frame and switches its ink even in dark mode', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('openfy-theme', 'clay')
+    localStorage.setItem('openfy-theme-mode', 'dark')
+  })
+  const person = await account(page, 'moderador')
+  const image = await sharp({ create: { width: 960, height: 320, channels: 3, background: '#F8ECB6' } }).jpeg().toBuffer()
+  await service(page, 'media/upload', { kind: 'banner', parts: [image.toString('base64')], fps: 1 }, person.session)
+  await visit(page)
+  await page.goto('/friends?profile=' + person.owner)
+  await expect(page.locator('.of-profile.of-bright')).toBeVisible()
+  const ink = sample.friendsPanel.contrast.lightInk
+  await expect.poll(() => page.locator('.of-profile').evaluate(el => {
+    const css = getComputedStyle(el)
+    const value = (key: string) => css.getPropertyValue(key).trim().toUpperCase()
+    return [value('--of-top') === value('--clay-tint-slab'), value('--clay-tint-text'), value('--text')]
+  })).toEqual([true, ink, ink])
+  await expect(page.locator('.of-profile .of-head .of-chip')).toHaveCSS('color', 'rgb(0, 0, 0)')
+  await page.screenshot({ path: info.outputPath('bright-clay.png'), animations: 'disabled' })
+  await page.locator('.topbar-back').click()
+  await expect(page.locator('html')).not.toHaveClass(/page-chrome/)
+  expect(await page.locator('html').evaluate(el => el.style.getPropertyValue('--clay-tint-slab'))).toBe('')
+})
+
 test('an approved banner colors the full frame and tapping a changed song rechecks the profile before playback', async ({ page }) => {
   const person = await account(page, 'moderador')
   const art = async (name: string, width: number, height: number) =>
@@ -494,18 +597,29 @@ test('publishes filtered catalog entries, keeps visibility decisions and locks t
   await button(page, 'Cerrar selector de playlists').click()
   await button(page, 'Amigos').click()
   await button(page, 'Sesión privada').click()
+  await expect(page.getByRole('button', { name: /^Privada · \d+ min$/ })).toBeVisible()
   await expect(page.getByText(/Tu actividad está oculta/)).toBeVisible()
+  // Discord belongs to the Windows client, so phones do not mention it.
+  await expect(page.getByText('y en Discord', { exact: true })).toBeVisible({ visible: page.viewportSize()!.width > 760 })
   const second = await page.context().newPage()
   await second.goto('/friends')
-  await expect(second.getByText(/Tu actividad está oculta/)).toBeVisible()
-  await second.close()
+  await expect(second.getByRole('button', { name: /^Privada · \d+ min$/ })).toBeVisible()
+  // Keep a tab open so a reload belongs to the same browser run.
   await page.bringToFront()
   await page.reload()
   await expect(button(page, 'Mi perfil')).toBeVisible()
-  await expect(button(page, 'Sesión privada')).toBeVisible()
+  await expect(page.locator('.of-drawer').getByRole('button', { name: /^Privada · \d+ min$/ })).toHaveAttribute('aria-pressed', 'true')
+  await second.close()
+  // Release the last shared lock before starting a new browser run.
+  await page.goto('/api/status')
+  await page.goto('/friends')
+  await expect(button(page, 'Sesión privada')).toHaveAttribute('aria-pressed', 'false')
   await button(page, 'Mi perfil').click()
   await expect(page.getByText('Música para el camino')).toBeVisible()
   await button(page, 'Cuenta').click()
+  await expect(page.getByRole('heading', { name: 'Sesiones abiertas' })).toBeVisible()
+  await expect(page.getByText(/Inicio de sesión ·/).first()).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Compartir actividad' }).first()).toBeVisible()
   const signedIn = await page.context().newPage()
   await signedIn.goto('/friends')
   await expect(button(signedIn, 'Mi perfil')).toBeVisible()
@@ -845,7 +959,7 @@ test('a private profile requires approval, mutual follows and copy permission ar
   const me = username()
   await register(page, me)
   await lookup(page, accountName)
-  await expect(page.locator('.of-social')).toContainText('Esta cuenta es privada')
+  await expect(page.locator('.of-profile')).toContainText('Esta cuenta es privada')
   await expect(page.locator('.of-social')).not.toContainText('Ruta de tarde')
   await button(page, 'Solicitar seguimiento').click()
   await expect(button(page, 'Cancelar solicitud')).toBeVisible()
@@ -940,7 +1054,7 @@ test('the private catalog remains available after an offline relaunch and a pend
   await button(page, 'Amigos').click()
   await page.unroute(address + '/**')
   await button(page, 'Reintentar').click()
-  await expect(page.locator('.of-social')).toContainText('Tu actividad está oculta')
+  await expect(page.getByRole('button', { name: /^Privada · \d+ min$/ })).toBeVisible()
   await expect.poll(async () => (await service(page, 'status', {}, observer.session)).mayShowDiscord).toBe(false)
 })
 

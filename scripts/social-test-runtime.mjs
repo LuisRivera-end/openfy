@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium, webkit, devices } from '@playwright/test'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const server = join(root, '.output/server/index.mjs')
+const server = resolve(root, process.env.OPENFY_TEST_SERVER || '.output/server/index.mjs')
 const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
 const parent = resolve(tmpdir()), prefix = 'openfy-social-preview-'
 const address = port => 'http://127.0.0.1:' + port

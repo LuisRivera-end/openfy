@@ -1,5 +1,6 @@
 /** Colours the window frame (sidebar, top bar, player, tab bar) takes while a coloured page is on screen. */
 export interface PageChromeColors {
+  profile?: boolean
   background: string
   surface: string
   muted: string

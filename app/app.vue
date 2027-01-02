@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reconnectDelay } from '../shared/utils/startup'
 import { resolveChromeWebLogo } from '../shared/utils/branding'
-import { clayTint } from '../shared/utils/clay-tint'
+import { clayTint, profileClayTint } from '../shared/utils/clay-tint'
 import { colorLogo } from '../shared/utils/theme-colors'
 import type { PageChromeColors } from './composables/usePageChrome'
 import './assets/artist-chrome.css'
@@ -89,7 +89,8 @@ watch([pageChrome, () => appearance.theme], ([colors, theme]) => {
   }
   if (colors) root.style.setProperty('--chrome-accent', colorLogo(colors.background).accent)
   else root.style.removeProperty('--chrome-accent')
-  const tinted = theme === 'clay' && colors ? clayTint(colors.background) : undefined
+  const tinted = theme === 'clay' && colors
+    ? (colors.profile ? profileClayTint : clayTint)(colors.background) : undefined
   for (const [key, cssVar] of Object.entries(CLAY_TINT_VARS) as [keyof typeof CLAY_TINT_VARS, string][]) {
     if (tinted) root.style.setProperty(cssVar, tinted[key])
     else root.style.removeProperty(cssVar)

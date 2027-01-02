@@ -2,7 +2,7 @@
 import { useProfilePreview } from './profile-preview'
 import { clipLength, startOf } from '../shared/anthem'
 import { Square } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ChevronRight, UsersRound, Radio, Search, UserRoundPlus, CircleUserRound, ListMusic, LockKeyhole, Play,
   Ellipsis, Check, X, Flag, ShieldBan, Pencil, Settings2, ShieldCheck, Cloud, RefreshCw, Headphones, UserCheck, RadioTower, Shield, AudioLines, LogOut } from '@lucide/vue'
 import type { SocialController } from './controller'
@@ -30,15 +30,36 @@ const c = props.client, s = c.state
 type View = 'friends'|'search'|'mine'|'profile'|'collection'|'playlist'|'edit'|'privacy'|'account'|'backup'|'near'|'auth'|'moderation'
 type Group = 'friends'|'incoming'|'followers'|'following'
 const view = ref<View>('friends')
+// A drawer changes the foreground controls, not the page that owns the scroll and the profile theme.
+const isDrawer = (name: View) => ['friends', 'search', 'near', 'auth'].includes(name)
+const underneath = ref<View>()
+const page = computed(() => underneath.value ?? view.value)
+const controls = ref<HTMLElement>()
+let returnFocus: HTMLElement | null = null
+function closeDrawer() {
+  if (!underneath.value) return false
+  serial++
+  view.value = underneath.value
+  underneath.value = undefined
+  people.value = []
+  s.error = s.notice = ''
+  const trigger = returnFocus
+  returnFocus = null
+  void nextTick(() => {
+    const button = trigger?.isConnected ? trigger : controls.value?.querySelector<HTMLElement>('.of-title, .of-actions button')
+    button?.focus({ preventScroll: true })
+  })
+  return true
+}
 const groups: Record<Group, string> = { friends: 'Amigos', incoming: 'Solicitudes', followers: 'Seguidores', following: 'Siguiendo' }
 const group = ref<Group>('friends')
 const query = ref(''), people = ref<VisibleProfile[]>([]), searched = ref(false)
 const detail = ref<VisibleProfile>()
 const profile = computed(() => {
-  const row = view.value === 'mine' ? s.me : detail.value
+  const row = page.value === 'mine' ? s.me : detail.value
   return row && liveProfile(row, s.now)
 })
-const profileOpen = computed(() => (view.value === 'mine' || view.value === 'profile') && !!profile.value)
+const profileOpen = computed(() => (page.value === 'mine' || page.value === 'profile') && !!profile.value)
 const poster = ref<ReturnType<typeof sampleBanner>>()
 watch(() => profileOpen.value && [profile.value?.id, profile.value?.banner?.id].join(':'), () => { poster.value = undefined })
 const emit = defineEmits<{ close: [], drawer: [active: boolean], palette: [value: ProfilePalette | undefined], heading: [value: { name: string, canPlay: boolean, scrolled: boolean } | undefined] }>()
@@ -61,14 +82,19 @@ watch([profileOpen, () => profile.value?.name, () => !!profile.value?.anthem, co
   emit('heading', profileOpen.value && p ? { name: p.name, scrolled: compact.value,
     canPlay: !!p.anthem && p.rel.approved && !s.busy && !s.lost } : undefined)
 })
-function back() { if (profileOpen.value) go(previous.value === 'search' ? 'search' : 'friends') }
+function back() { if (!closeDrawer() && profileOpen.value) go(previous.value === 'search' ? 'search' : 'friends', true, false) }
 function playProfile() {
   if (profileOpen.value && profile.value && !s.lost && !s.busy) playAnthem(profile.value)
 }
-defineExpose({ back, playProfile, friends: () => go('friends') })
+defineExpose({ back, playProfile, friends: () => { if (!closeDrawer()) go('friends') } })
 const bannerColor = computed(() => profile.value?.mood?.color || '#30343b')
 const palette = computed(() => profileOpen.value
   ? poster.value ?? fallbackTheme(bannerColor.value) : undefined)
+// Teleport leaves the profile DOM. Carry its colours explicitly into the floating drawer.
+const drawerPalette = computed(() => {
+  const p = palette.value
+  return p && { ...p, '--of-surface': p['--of-top'], '--of-drawer-end': p['--of-bg'], '--of-accent': p['--text'], '--of-ink': p['--of-bg'] }
+})
 watch(palette, value => emit('palette', value), { immediate: true })
 const preview = useProfilePreview(c)
 watch(() => [profileOpen.value, profile.value?.id, profile.value?.rel.approved, profile.value?.anthem?.videoId, profile.value?.anthem?.start].join(':'), preview.stop)
@@ -89,15 +115,17 @@ function playAnthem(p: VisibleProfile) {
 const list = ref(''), source = ref('')
 const collectionKey = ref(0)
 const sharing = ref(false)
-const drawer = computed(() => ['friends', 'search', 'near', 'auth'].includes(view.value))
-watch(drawer, active => emit('drawer', active), { immediate: true })
+const drawer = computed(() => isDrawer(view.value))
+const fullPage = computed(() => !isDrawer(page.value))
+watch(fullPage, full => emit('drawer', !full), { immediate: true })
 function dismiss() {
   if (sharing.value) { sharing.value = false; return }
+  if (closeDrawer()) return
   if (c.host.close) c.host.close()
   else emit('close')
 }
 function escape(e: KeyboardEvent) {
-  if (e.defaultPrevented || e.key !== 'Escape' || focused.value?.querySelector('dialog[open],.of-shade')) return
+  if (e.defaultPrevented || e.key !== 'Escape' || document.querySelector('dialog[open],.of-shade')) return
   if (!drawer.value) return
   e.preventDefault()
   if (view.value === 'friends') dismiss()
@@ -122,20 +150,32 @@ const locked = computed(() => s.pending || s.privateUntil > s.now)
 const timeLeft = computed(() => Math.max(0, Math.ceil((s.privateUntil - s.now) / 60000)))
 let serial = 0
 let lastProfile = ''
-function go(next: View, refresh = true) {
+function go(next: View, refresh = true, overlay = true) {
   serial++
-  if (view.value !== next) previous.value = view.value
+  if (overlay && isDrawer(next) && !drawer.value) {
+    underneath.value = view.value
+    returnFocus = document.activeElement as HTMLElement | null
+  } else if (!isDrawer(next)) {
+    if (next === underneath.value && next === 'mine') { closeDrawer(); return }
+    if (view.value !== next) previous.value = view.value
+    underneath.value = undefined
+    returnFocus = null
+  }
   view.value = next
   sharing.value = menu.value = leaving.value = false
   block.value = report.value = undefined
   s.error = s.notice = ''
-  if (drawer.value) focused.value?.scrollTo(0, 0)
+  if (drawer.value) void nextTick(() => {
+    const panel = underneath.value ? controls.value : focused.value
+    panel?.scrollTo(0, 0)
+    panel?.querySelector<HTMLElement>(next === 'search' ? 'input[type=search]' : '.of-dismiss')?.focus({ preventScroll: true })
+  })
   else {
     focused.value?.closest('main')?.scrollTo(0, 0)
     document.scrollingElement?.scrollTo(0, 0)
   }
   if (next === 'collection') { list.value = ''; source.value = ''; collectionKey.value++ }
-  if (next === 'search') { people.value = []; searched.value = false }
+  if (next === 'search') { people.value = []; searched.value = false; if (!overlay && query.value) void c.run(searchPeople) }
   if (next === 'friends') { group.value = 'friends'; people.value = []; if (me.value) void c.showFriends().catch(e => { s.error = errorMessage(e) }) }
   if (next === 'mine' && refresh) void c.showSelf().catch(e => { s.error = errorMessage(e) })
 }
@@ -151,7 +191,7 @@ async function openProfile(id: string) {
     go('profile')
   } catch (e) { detail.value = undefined; s.error = errorMessage(e) }
 }
-function openList(id: string) { list.value = id; source.value = ''; go('playlist') }
+function openList(id: string) { collectionKey.value++; list.value = id; source.value = ''; go('playlist') }
 async function openTarget(target: SocialTarget) {
   if (!s.config) {
     try { await c.connect() }
@@ -187,7 +227,7 @@ function change(p: VisibleProfile, action: string) {
   void c.run(async () => {
     const { person } = await c.mutate('relationship', { change: action, id: p.id, version: me.value?.version }, randomId())
     await c.showFriends()
-    if (action === 'block') { detail.value = undefined; go('friends'); s.notice = 'Cuenta bloqueada. Se retiraron las relaciones en ambos sentidos.' }
+    if (action === 'block') { underneath.value = undefined; view.value = 'friends'; detail.value = undefined; go('friends'); s.notice = 'Cuenta bloqueada. Se retiraron las relaciones en ambos sentidos.' }
     else if (view.value === 'profile') {
       if (person) { lastProfile = person.id; detail.value = person }
       else await openProfile(p.id)
@@ -245,21 +285,22 @@ function privateAction() {
 }
 async function reload() {
   if (!s.foreground) return
-  if (view.value === 'profile' && lastProfile) {
+  if (page.value === 'profile' && lastProfile) {
     const key = serial
     try {
       const p = await c.profile(lastProfile)
       if (key === serial && !s.lost) detail.value = p
-    } catch { if (key === serial) { detail.value = undefined; go('friends'); s.error = 'Este perfil ya no está disponible.' } }
-  } else if (view.value === 'friends' && me.value && group.value !== 'friends') await loadGroup(group.value).catch(() => { people.value = [] })
+    } catch { if (key === serial) { detail.value = undefined; underneath.value = undefined; view.value = 'friends'; go('friends'); s.error = 'Este perfil ya no está disponible.' } }
+  }
+  if (view.value === 'friends' && me.value && group.value !== 'friends') await loadGroup(group.value).catch(() => { people.value = [] })
   else if (view.value === 'search' && searched.value && query.value) await searchPeople().catch(() => { people.value = [] })
 }
-watch(() => s.generation, () => { detail.value = undefined; people.value = []; query.value = ''; go('friends') })
+watch(() => s.generation, () => { underneath.value = undefined; view.value = 'friends'; returnFocus = null; detail.value = undefined; people.value = []; query.value = ''; go('friends') })
 watch([view, detail, people, group], () => {
   s.showFriends = view.value === 'friends' && group.value === 'friends'
-  s.watched = view.value === 'profile' && detail.value ? [detail.value] :
-    view.value === 'search' || view.value === 'friends' && group.value !== 'friends' ? people.value : []
-  s.opened = view.value === 'profile' && detail.value ? detail.value.id : ''
+  const visible = view.value === 'search' || view.value === 'friends' && group.value !== 'friends' ? people.value : []
+  s.watched = page.value === 'profile' && detail.value ? [detail.value, ...visible] : visible
+  s.opened = page.value === 'profile' && detail.value ? detail.value.id : ''
 })
 function hideProtected() {
   serial++
@@ -276,7 +317,7 @@ watch(() => s.frame, frame => {
   if (s.watched.some(p => frame.reset?.includes(p.id)) || frame.self && view.value === 'friends' && group.value !== 'friends') {
     hideProtected()
     void reload()
-  } else if (view.value === 'profile' && detail.value && frame.stale?.includes(detail.value.id)) {
+  } else if (page.value === 'profile' && detail.value && frame.stale?.includes(detail.value.id)) {
     // Only the published lists changed. The person is still authorized.
     void reload()
   } else if (frame.patches) {
@@ -302,19 +343,22 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('h
 </script>
 
 <template>
-  <div ref="focused" class="of-social" :role="drawer ? 'complementary' : undefined" :aria-label="drawer ? 'Amigos' : undefined" :class="{ 'of-drawer': drawer, 'of-native': c.host.platform !== 'Web', 'of-windows': c.host.platform === 'Windows',
-    'of-profile': profileOpen, 'of-integrated': profileOpen && embeddedBar, 'of-compact': compact, 'of-bright': palette?.colorScheme === 'light', 'of-publication': view === 'playlist' }" :style="palette">
+  <div ref="focused" class="of-social" :role="!fullPage ? 'complementary' : undefined" :aria-label="!fullPage ? 'Amigos' : undefined" :class="{ 'of-drawer': !fullPage, 'of-native': c.host.platform !== 'Web', 'of-windows': c.host.platform === 'Windows',
+    'of-profile': profileOpen, 'of-integrated': profileOpen && embeddedBar, 'of-compact': compact, 'of-bright': palette?.colorScheme === 'light', 'of-publication': page === 'playlist' }" :style="palette">
+    <Teleport to="body" :disabled="!underneath">
+    <div ref="controls" :class="underneath ? ['of-social', 'of-drawer', { 'of-native': c.host.platform !== 'Web' }] : undefined"
+      :style="underneath ? drawerPalette : { display: 'contents' }" :role="underneath ? 'complementary' : undefined" :aria-label="underneath ? 'Amigos' : undefined">
     <header class="of-head">
-      <button v-if="profileOpen && !embeddedBar" class="of-icon" aria-label="Volver" @click="back"><ArrowLeft :size="21"/></button>
+      <button v-if="profileOpen && !drawer && !embeddedBar" class="of-icon" aria-label="Volver" @click="back"><ArrowLeft :size="21"/></button>
       <button v-else-if="drawer && view === 'search'" class="of-icon" aria-label="Volver a Amigos" @click="go('friends')"><ArrowLeft :size="19"/></button>
       <button v-else-if="!profileOpen && !drawer" class="of-icon" aria-label="Cerrar Amigos" @click="dismiss"><X :size="19"/></button>
-      <button v-if="!profileOpen" class="of-title" :disabled="s.busy && view === 'auth'" @click="go('friends')">Amigos</button>
+      <button v-if="drawer || !profileOpen" class="of-title" :disabled="s.busy && view === 'auth'" @click="go('friends')">Amigos</button>
       <template v-else-if="compact && !embeddedBar && profile">
         <button v-if="profile.anthem" class="of-icon" aria-label="Reproducir canción" :disabled="s.busy || s.lost" @click="playProfile"><Square v-if="preview.active.value" :size="14" fill="currentColor"/><Play v-else :size="16" fill="currentColor"/></button>
         <strong class="of-mini-name">{{ profile.name }}</strong>
       </template>
       <div v-if="view !== 'auth' || !s.busy" class="of-actions">
-        <button v-if="profileOpen && embeddedBar" class="of-icon" aria-label="Amigos" title="Amigos" @click="go('friends')"><UsersRound :size="20"/></button>
+        <button v-if="profileOpen && !drawer && embeddedBar" class="of-icon" aria-label="Amigos" title="Amigos" @click="go('friends')"><UsersRound :size="20"/></button>
         <button class="of-icon" :aria-pressed="view === 'search'" aria-label="Buscar personas" title="Buscar personas" @click="go('search')"><Search :size="21"/></button>
         <button v-if="me || s.returning" class="of-icon" :aria-pressed="view === 'near'" aria-label="Conectar cerca" title="Conectar cerca" @click="go('near')"><Radio :size="22"/></button>
         <button v-if="me" class="of-account" aria-label="Mi perfil" @click="go('mine')"><Portrait :client="c" :owner="me.id" :name="me.name" :media="me.avatar" :mood="me.mood"/></button>
@@ -385,7 +429,7 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('h
           <div><h2>Lo que escuchan</h2><p class="of-hint">Últimas 24 horas</p></div>
           <button class="of-chip" :aria-pressed="locked" @click="privateAction"><LockKeyhole :size="16"/> {{ s.pending ? 'Aplicar en todos' : locked ? 'Privada · ' + timeLeft + ' min' : 'Sesión privada' }}</button>
         </div>
-        <p v-if="locked" class="of-note">{{ s.pending ? 'Oculta en este equipo. Pendiente de conexión para aplicarla a toda la cuenta.' : 'Tu actividad está oculta en todos los equipos y en Discord. El historial personal sigue activo.' }}</p>
+        <p v-if="locked" class="of-note"><template v-if="s.pending">Oculta en este equipo. Pendiente de conexión para aplicarla a toda la cuenta.</template><template v-else>Tu actividad está oculta en todos los equipos<span class="of-wide"> y en Discord</span>. El historial personal sigue activo.</template></p>
         <button v-if="s.locked || s.sync" class="of-line" @click="go('backup')"><span>{{ s.locked ? 'Desbloquear biblioteca privada' : 'Revisar sincronización pendiente' }}</span><ChevronRight :size="17"/></button>
         <div class="of-tabs">
           <button v-for="(label, k) in groups" :key="k" :aria-pressed="group === k" @click="c.run(() => loadGroup(k))">{{ label }}<b v-if="k === 'incoming' && me.incoming.length">{{ me.incoming.length }}</b></button>
@@ -416,7 +460,10 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('h
         </div>
       </template>
     </template>
-    <template v-else-if="(view === 'mine' || view === 'profile') && profile">
+    <NearPanel v-else-if="view === 'near' && (me || s.returning)" :client="c" @open="openProfile" @back="go('friends')"/>
+    </div>
+    </Teleport>
+    <template v-if="profileOpen && profile">
       <div class="of-hero">
         <Portrait :client="c" :owner="profile.id" :name="profile.name" :key="profile.banner?.id || profile.id" :media="profile.banner" :mood="profile.mood" banner @poster="poster = sampleBanner($event)"/>
         <div class="of-id">
@@ -425,7 +472,7 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('h
           <div class="of-actions">
             <button v-if="profile.rel.self" class="of-chip" @click="go('edit')"><Pencil :size="16"/> Editar perfil</button>
             <button v-else :class="profile.rel.follower || profile.rel.requested ? 'of-chip' : 'of-primary'" @click="followAction(profile)">{{ followLabel(profile) }}</button>
-            <button v-if="view === 'profile'" class="of-icon" aria-label="Actualizar perfil" @click="reload"><RefreshCw :size="17"/></button>
+            <button v-if="page === 'profile'" class="of-icon" aria-label="Actualizar perfil" @click="reload"><RefreshCw :size="17"/></button>
             <ShareLink :client="c" kind="profile" :item="profile" />
             <button v-if="!profile.rel.self" class="of-icon" aria-label="Opciones de perfil" @click="menu = !menu"><Ellipsis :size="20"/></button>
           </div>
@@ -469,12 +516,11 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('h
         </div>
       </template>
     </template>
-    <SettingsPanel v-else-if="me && (view === 'edit' || view === 'privacy' || view === 'account' || view === 'backup')"
-      :key="view" :client="c" :start="view" @back="go('mine')" @signout="go('friends')" @saved="go('mine', false)"/>
-    <CollectionPanel v-else-if="view === 'playlist' || view === 'collection'" :key="list + view + collectionKey" :client="c" :list="list" :source="source"
+    <SettingsPanel v-else-if="me && (page === 'edit' || page === 'privacy' || page === 'account' || page === 'backup')"
+      :key="page" :client="c" :start="page" @back="go('mine')" @signout="go('friends')" @saved="go('mine', false)"/>
+    <CollectionPanel v-else-if="page === 'playlist' || page === 'collection'" :key="list + page + collectionKey" :client="c" :list="list" :source="source"
       @back="go(previous === 'profile' && detail ? 'profile' : me ? 'mine' : 'friends')" @open="openList" @report="playlistReport" @auth="go('auth')"/>
-    <NearPanel v-else-if="view === 'near' && (me || s.returning)" :client="c" @open="openProfile" @back="go('friends')"/>
-    <ModerationPanel v-else-if="view === 'moderation' && me?.moderator" :client="c" @back="go('mine')"/>
+    <ModerationPanel v-else-if="page === 'moderation' && me?.moderator" :client="c" @back="go('mine')"/>
     <SocialDialog v-if="sharing && me && profileOpen" title="Compartir playlist" size="collection" @close="sharing = false">
       <div class="of-collection-scroll">
         <div v-if="s.error" role="alert" class="of-message of-error">{{ s.error }}</div>

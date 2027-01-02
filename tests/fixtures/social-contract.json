@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "friendsPanel": {"width":408,"side":"right","profilePlaylistDialog":true,"musicShortcut":false},
+  "friendsPanel": {"width":408,"side":"right","keepsPage":true,"profilePalette":true,"contrast":{"text":4.5,"boundary":3,"lightInk":"#000000","darkInk":"#FFFFFF"},"styles":["classic","glass","clay","minimal"],"profilePlaylistDialog":true,"musicShortcut":false},
   "profileSong": {"autoplay":false,"clipSeconds":30,"resumeOnRelease":true,"progressMs":125,"start":42,"maxCue":86370,"replaceQueue":false,"videoId":"cat11111111","cover":"https://i.ytimg.com/vi/cat11111111/hqdefault.jpg","blocked":"https://i.ytimg.com.example.org/photo.jpg"},
   "sharing": {
     "origin": "https://openfy-social.openfy.workers.dev",

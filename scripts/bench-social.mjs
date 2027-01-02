@@ -79,18 +79,24 @@ await withSocialPreview({ headless: true }, async ({ openLibrary, localService }
   await click('Revisar antes de abrir')
   await click('Confirmar cuenta pública')
   await click('Compartir playlist')
-  const row = page.locator('.of-row').filter({ hasText: 'Entrenamiento' }).first()
+  const row = page.locator(legacy ? '.of-row' : '.of-sheet-collection .of-row').filter({ hasText: 'Entrenamiento' }).first()
   await row.click()
   if (legacy) await field(page, 'Quién puede abrirla').selectOption('everyone')
   else await page.locator('[data-audience="everyone"]').click()
-  await click('Compartir playlist')
+  if (legacy) await click('Compartir playlist')
+  else await page.locator('.of-sheet-collection').getByRole('button', { name: 'Compartir playlist', exact: true }).click()
   await expect(page.locator('.of-social').getByText('80 canciones · Actualización automática')).toBeVisible()
-  await click('Tu música')
+  if (legacy) await click('Tu música')
+  else {
+    await click('Cerrar selector de playlists')
+    await click('Compartir playlist')
+  }
   await row.click()
   await button(page, legacy ? 'Guardar permisos' : 'Permisos').waitFor()
   // The open channel keeps the account current, so this view no longer reads it again.
   const profileRead = legacy && page.waitForResponse(r => r.url() === api + '/v1/me' && r.request().method() === 'POST')
-  await click('Mi perfil')
+  if (legacy) await click('Mi perfil')
+  else await click('Cerrar selector de playlists')
   await profileRead
   await expect(page.locator('.of-banner img, .of-art img').first()).toBeVisible()
   const counts = {}

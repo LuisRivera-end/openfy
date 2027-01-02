@@ -13,7 +13,7 @@ test('white, dark and chromatic banners select a contrasting local profile surfa
   expect(fallbackTheme('#ffffff')?.colorScheme).toBe('light')
   expect(fallbackTheme('#000000')?.colorScheme).toBe('dark')
   expect(fallbackTheme('#dd1122')?.['--of-top']).not.toBe(fallbackTheme('#11aa99')?.['--of-top'])
-  expect(profileTheme(new Uint8ClampedArray(1024).fill(255))['--text']).toBe('#14161a')
+  expect(profileTheme(new Uint8ClampedArray(1024).fill(255))['--text']).toBe(fixture.friendsPanel.contrast.lightInk)
 })
 test('profile and playlist URLs carry a reference without a credential or a lookup', () => {
   const contract = fixture.sharing
