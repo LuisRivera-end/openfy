@@ -1,10 +1,15 @@
 import { effectScope, watch, type Ref } from 'vue'
+import type { Frames } from '../../client/media'
 
 // A form owns its rules and describes what to show. WinUI, Compose and SwiftUI draw each node with
 // their own controls, so the four apps share behaviour without sharing a page.
-export type Icon = 'back'|'next'|'retry'|'lock'|'globe'|'mail'|'check'|'close'|'search'|'share'|'copy'|'play'|'stop'|'trash'|'camera'|'image'|'eye'|'heart'|'music'|'plus'|'reset'
+export type Icon = 'back'|'next'|'retry'|'lock'|'globe'|'mail'|'check'|'close'|'search'|'share'|'copy'|'play'|'stop'|'trash'|'camera'|'image'|'eye'|'heart'|'music'|'plus'|'reset'|'up'|'down'|'qr'|'flag'|'bookmark'|'shuffle'|'edit'|'download'|'logout'
 export type Tone = 'primary'|'outline'|'link'|'danger'
 type Handler = (value: unknown) => unknown
+/** A small button inside a row or in a group of them. */
+export interface Action { key: string, label: string, icon?: Icon, tone?: 'primary'|'danger', disabled?: boolean, run?: Handler }
+/** A face that the app asks for with `media`, like the ones in the lists of people. */
+export interface Face { owner: string, name: string, avatar?: string, color?: string }
 interface Base { key: string, run?: Handler, disabled?: boolean }
 export type Node =
   | Base & { kind: 'text', text: string, style: 'body'|'hint'|'note'|'heading'|'error', live?: boolean }
@@ -19,7 +24,13 @@ export type Node =
   | Base & { kind: 'portrait', owner: string, name: string, avatar?: string, banner?: string, color?: string, only?: 'avatar'|'banner' }
   // The app holds the chosen file, its gestures and the encoder. The label belongs to the button that encodes.
   | Base & { kind: 'crop', label: string, media: 'avatar'|'banner' }
-  | Base & { kind: 'row', label: string, detail?: string, art?: string[], icon?: Icon, end?: Icon, fixed?: boolean }
+  | Base & { kind: 'row', label: string, detail?: string, art?: string[], icon?: Icon, end?: Icon, fixed?: boolean, face?: Face, actions?: Action[] }
+  | Base & { kind: 'actions', items: Action[] }
+  // Text to copy by hand: a recovery code, an invitation or a link.
+  | Base & { kind: 'code', label: string, text: string }
+  // `bits` has size * size characters, one per module, without the quiet zone.
+  | Base & { kind: 'qr', label: string, size: number, bits: string }
+  | Base & { kind: 'cover', text: string, detail: string, art: string[] }
   | Base & { kind: 'slider', label: string, value: number, min: number, max: number, step: number }
   | Base & { kind: 'color', label: string, value: string }
   // A window of `length` seconds over `duration`. Dragging answers { start, held }.
@@ -29,7 +40,9 @@ export interface Option { value: string, label: string, icon?: Icon }
 export interface Sheet { key: string, title: string, locked?: boolean, nodes: Node[] }
 export interface View { title: string, back: string, busy: boolean, nodes: Node[], sheet?: Sheet }
 /** `event` takes what the app reports without a control: a chosen file, an encoded picture. `back` also dismisses the sheet. */
-export interface Form { view(): View, back(): void, event?(name: string, value: unknown): unknown, dispose?(): void }
+export interface Form { view(): View, back(): void, event?(name: string, value: unknown): unknown,
+  /** Pictures that do not belong to the visible profile or list. */
+  media?(owner: string, id: string, kind: 'avatar'|'banner'): Promise<Frames | undefined>, dispose?(): void }
 export interface FormPacket { key: string, seq?: number, value?: unknown }
 
 type Extra<K extends Node['kind']> = Partial<Omit<Extract<Node, { kind: K }>, 'kind'|'key'|'run'>>
@@ -46,6 +59,7 @@ export const slider = (key: string, label: string, model: Ref<number>, min: numb
   ({ kind: 'slider', key, label, value: model.value, min, max, step, ...extra,
     run: v => { if (typeof v === 'number' && Number.isFinite(v)) model.value = Math.min(max, Math.max(min, min + Math.round((v - min) / step) * step)) } })
 export const row = (key: string, label: string, run: () => unknown, extra: Extra<'row'> = {}): Node => ({ kind: 'row', key, label, run, ...extra })
+export const actions = (key: string, items: (Action | false | undefined)[]): Node => ({ kind: 'actions', key, items: items.filter(item => !!item) })
 export const select = <T extends string>(key: string, label: string, model: Ref<T>, options: (Option & { value: T })[], extra: Extra<'select'> = {}): Node =>
   ({ kind: 'select', key, label, value: model.value, options, ...extra,
     run: v => { if (options.some(o => o.value === v)) model.value = v as T } })
@@ -54,14 +68,19 @@ export const select = <T extends string>(key: string, label: string, model: Ref<
 export function openForm(create: () => Form, publish: (view: object) => void, failed: (error: unknown) => void) {
   const scope = effectScope()
   let form!: Form, closed = false
-  let handlers = new Map<string, Node>()
+  let handlers = new Map<string, Pick<Node, 'run'|'disabled'> & { kind?: string }>()
   const seen = new Map<string, number>()
   function describe() {
     const view = form.view()
-    const next = new Map<string, Node>()
+    const next: typeof handlers = new Map()
+    const claim = (item: Node | Action) => {
+      if (next.has(item.key)) throw Error('Repeated form key: ' + item.key)
+      next.set(item.key, item)
+    }
     const show = (node: Node) => {
-      if (next.has(node.key)) throw Error('Repeated form key: ' + node.key)
-      next.set(node.key, node)
+      claim(node)
+      if (node.kind === 'actions') node.items.forEach(claim)
+      if (node.kind === 'row') node.actions?.forEach(claim)
       const { run, ...shown } = node
       // The echo tells the native field whether this value already includes its last keystroke.
       if (shown.kind === 'row' && !run) return { ...shown, fixed: true }
@@ -95,6 +114,8 @@ export function openForm(create: () => Form, publish: (view: object) => void, fa
   return {
     receive({ key, seq, value }: FormPacket) {
       if (closed) return
+      // The close button of a dialog only reaches forms that have no events of their own as a step back.
+      if (key === '@dismiss' && !form.event) { if (form.view().sheet) call(() => form.back()); send(); return }
       if (key.startsWith('@')) { call(() => form.event?.(key.slice(1), value)); send(); return }
       // Describe first: two taps can arrive before the scheduler has published the disabled button.
       describe()
@@ -104,6 +125,7 @@ export function openForm(create: () => Form, publish: (view: object) => void, fa
       call(() => node.run!(value))
       send()
     },
+    media: (owner: string, id: string, kind: 'avatar'|'banner') => closed ? undefined : form.media?.(owner, id, kind),
     back() { if (!closed) { call(() => form.back()); send() } },
     close() {
       if (closed) return

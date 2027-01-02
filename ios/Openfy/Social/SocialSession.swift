@@ -12,6 +12,7 @@ final class SocialSession: FormHost {
     static let flag = "openfy-social-signed"
     private static let process = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
     nonisolated private static let libraryError = "No se pudo leer o guardar la biblioteca en este iPhone."
+    nonisolated private static let askError = "No se pudo completar la operación."
     nonisolated private static let storageError = "No se puede abrir el almacenamiento protegido de este dispositivo."
 
     /// Home summary of up to four rows.
@@ -34,8 +35,8 @@ final class SocialSession: FormHost {
     private(set) var banner: FriendsArt<FriendsImage>?
     private(set) var palette: FriendsArt<[String: String]>?
     private(set) var forms: [String: FriendsFormView] = [:]
-    /// Forms that SwiftUI draws.
-    nonisolated static let nativeForms = ["auth", "edit"]
+    /// SwiftUI draws every form.
+    nonisolated static let nativeForms = ["auth", "edit", "privacy", "account", "backup", "moderation", "near", "playlist", "collection", "share"]
     private(set) var formPictures: [String: FormPicture] = [:]
     private(set) var picked: FriendsMedia?
     /// What the open form wants from the photo library: `avatar` or `banner`.
@@ -61,13 +62,12 @@ final class SocialSession: FormHost {
     @ObservationIgnored private var opening = false
     @ObservationIgnored private var migration: FriendsPage?
     @ObservationIgnored private var deadline: Task<Void, Never>?
-    @ObservationIgnored private(set) var pages: [FriendsPage] = []
     @ObservationIgnored private var wanted = Set<String>()
     @ObservationIgnored private var active = false
     @ObservationIgnored private var reduced = false
     @ObservationIgnored private var lastManual: UInt64
     @ObservationIgnored private var lastPlay = ""
-    @ObservationIgnored private var export: (page: FriendsPage, id: String)?
+    @ObservationIgnored private var export: String?
 
     /// `origin` only takes the local test service, and only in the builds that run its tests.
     init(library: LibraryRepository, playback: PlaybackController, defaults: UserDefaults = .standard, store: FriendsStore = FriendsStore(),
@@ -149,8 +149,7 @@ final class SocialSession: FormHost {
 
     /// The gesture and the escape action of VoiceOver. A form first closes its own dialog.
     func back() {
-        if let view, view.form, !view.native, let page = pages.last(where: { $0.route == view.route && $0.ready }) { page.send("back") }
-        else if view.map({ $0.base.isEmpty && $0.route == "friends" }) ?? true { close() }
+        if view.map({ $0.base.isEmpty && $0.route == "friends" }) ?? true { close() }
         else { command("back") }
     }
 
@@ -163,6 +162,7 @@ final class SocialSession: FormHost {
         stopClip()
         clipFailed = false
         nearby.stop()
+        if export != nil { export = nil; document = nil; exporting = false }
         view = nil
         under = ""
         faces = [:]
@@ -487,11 +487,15 @@ final class SocialSession: FormHost {
             let rows = signed ? (message["summary"] as? [String] ?? []).prefix(4).map { String($0.prefix(520)) } : []
             if summary != rows { summary = rows }
             if !signed { nearby.stop() }
-        case "answer", "formState":
-            guard isCurrent(message) else { return }
-            for page in pages where page.visit == visit {
-                if action == "answer" || page.route == message.text("route") && page.list == message.text("list") { page.send(action, message) }
+        // A form that closes stops the radio after its visit has ended.
+        case "near":
+            guard isCurrent(message), foreground, SocialWire.token(message.text("token")) != nil else { nearby.stop(); return }
+            nearby.receive = { [weak self] value in
+                if let self, self.foreground { self.found("near", value) }
             }
+            nearby.start(message.text("token"))
+        case "scan": if isCurrent(message), foreground { scanning = true }
+        case "copy", "share", "export": ask(action, message)
         case "palette":
             guard isCurrent(message), let theme = message["theme"] as? [String: String], let profile = view?.profile,
                   profile.id == message.text("owner"), profile.banner == message.text("id") else { return }
@@ -535,6 +539,30 @@ final class SocialSession: FormHost {
         }
     }
 
+    /// What the radio or the camera found for the form that asked.
+    private func found(_ action: String, _ value: String) { post(action, ["value": value, "visit": visit]) }
+
+    /// What a form asks of the phone and waits for.
+    private func ask(_ action: String, _ message: Fields) {
+        let id = message.text("id"), text = message.text("text")
+        guard isCurrent(message), foreground else { return answer(id, error: Self.askError) }
+        switch action {
+        case "copy": UIPasteboard.general.string = text; answer(id)
+        case "share": PlatformActions.share([text]); answer(id)
+        default:
+            guard export == nil, let data = try? backup(message) else { return answer(id, error: Self.askError) }
+            document = LibraryDocument(data: data)
+            export = id
+            exporting = true
+        }
+    }
+
+    private func answer(_ id: String, error: String? = nil) {
+        var fields: Fields = ["id": id]
+        fields["error"] = error
+        post("reply", fields)
+    }
+
     private func exchange(_ action: String, _ message: Fields) throws -> Fields? {
         if action == "catalog" { return try SocialWire.catalog(library.exportLibrary()) }
         try library.importLibrary(backup(message))
@@ -557,70 +585,9 @@ final class SocialSession: FormHost {
         playback.play(songs.map { Track(song: $0) }, startAt: index)
     }
 
-    // MARK: - Temporary forms
-
-    /// Opens the page of one form. The view that shows it must call `closePage`.
-    func openPage(_ route: String) -> FriendsPage {
-        let page = FriendsPage(route: route, list: view?.route == route ? view?.list ?? "" : "", visit: visit,
-                               receive: { [weak self] in self?.receiveForm($0, $1) }, fail: { [weak self] in self?.fail() })
-        pages.append(page)
-        return page
-    }
-
-    func closePage(_ page: FriendsPage) {
-        pages.removeAll { $0 === page }
-        if export?.page === page { export = nil; document = nil; exporting = false }
-        if pages.isEmpty { stopClip(); nearby.stop() }
-        page.close()
-    }
-
-    /// Brings a form that waited under the side panel up to date.
-    func refreshPage(_ page: FriendsPage) { post("formReady", ["target": page.route, "visit": visit]) }
-
-    private func receiveForm(_ page: FriendsPage, _ message: Fields) {
-        let action = message.text("action"), id = message.text("id")
-        guard action != "ready", isCurrent(message), message.text("target") == view?.route, page.route == view?.route else { return }
-        switch action {
-        case "call", "formReady", "watch": post(action, message)
-        case "navigate": command(message.text("command"), message.text("value"))
-        case "close": dismiss()
-        case "near":
-            guard foreground else { nearby.stop(); return }
-            nearby.receive = { [weak self] value in
-                guard let self, self.foreground else { return }
-                for page in self.pages { page.send("near", ["value": value]) }
-            }
-            nearby.start(message.text("token"))
-        case "scan": if foreground { scanning = true }
-        case "external": if let url = URL(string: message.text("url")), SocialWire.oauthURL(url) { UIApplication.shared.open(url) }
-        case "scrubPreview": if foreground { clip.scrub(message.text("token"), message["start"] as? Int) }
-        case "stopPreview": clip.stop(message.text("token"))
-        case "play": do { try play(message) } catch {}
-        case "catalog", "save", "export", "searchSongs", "preview":
-            guard SocialWire.token(id) != nil else { return }
-            do { try answer(action, page, id, message) } catch { page.reply(id, error: Self.libraryError) }
-        default: break
-        }
-    }
-
-    private func answer(_ action: String, _ page: FriendsPage, _ id: String, _ message: Fields) throws {
-        switch action {
-        case "export":
-            guard export == nil else { throw CocoaError(.fileWriteUnknown) }
-            document = LibraryDocument(data: try backup(message))
-            export = (page, id)
-            exporting = true
-        case "searchSongs", "preview":
-            try listen(action, id, message, reply: { [weak page] data, error in page?.reply(id, data, error: error) }) { [weak page] in
-                page?.send("previewProgress", $0)
-            }
-        default: page.reply(id, try exchange(action, message))
-        }
-    }
-
     private typealias Reply = @MainActor (_ data: Any?, _ error: String?) -> Void
 
-    /// Songs and fragments, for the forms of SwiftUI and for the temporary pages.
+    /// Songs and fragments, for the forms.
     private func listen(_ action: String, _ id: String, _ message: Fields, reply: @escaping Reply,
                         progress: @escaping @MainActor (Fields) -> Void) throws {
         if action == "searchSongs" {
@@ -645,24 +612,24 @@ final class SocialSession: FormHost {
 
     /// The system sheet does not report a cancellation.
     private func exportClosed() {
-        guard let id = export?.id else { return }
+        guard let id = export else { return }
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
-            if let self, self.export?.id == id { self.finishExport(.failure(CancellationError())) }
+            if let self, self.export == id { self.finishExport(.failure(CancellationError())) }
         }
     }
 
     func finishExport(_ result: Result<URL, Error>) {
-        guard let (page, id) = export else { return }
+        guard let id = export else { return }
         export = nil
         document = nil
-        if case .success = result { page.reply(id) } else { page.reply(id, error: "No se guardó la copia. Tu cuenta se conserva.") }
+        if case .success = result { answer(id) } else { answer(id, error: "No se guardó la copia. Tu cuenta se conserva.") }
     }
 
     func scanResult(_ value: String) {
         guard showing, scanning, SocialWire.invitation(value) else { return }
         scanning = false
-        for page in pages { page.send("scan", ["value": value]) }
+        found("scan", value)
     }
 }
 

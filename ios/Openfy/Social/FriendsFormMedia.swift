@@ -143,31 +143,74 @@ private struct FormFrames: View {
     }
 }
 
-struct FormRow: View {
-    let node: FormNode, ink: FormInk
-    let action: () -> Void
+/// Artwork of a song, an album or a list. Tries the next address when one fails.
+private struct FormArt: View {
+    let art: [String], symbol: String?, ink: FormInk, size: CGFloat, radius: CGFloat
     @State private var attempt = 0
-    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        if node.fixed { line.accessibilityElement(children: .combine) }
-        else { Button(action: action) { line.contentShape(Rectangle()) }.buttonStyle(.plain) }
+        ZStack {
+            ink.lift
+            if let symbol { Image(systemName: symbol).font(.system(size: size * 0.36)).foregroundStyle(ink.muted) }
+            if art.indices.contains(attempt), let url = URL(string: art[attempt]), url.scheme == "https" {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() }
+                    else if phase.error != nil { Color.clear.onAppear { attempt += 1 } }
+                }
+                .id(attempt)
+            }
+        }
+        .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: ink.radius(radius), style: .continuous)).accessibilityHidden(true)
+        .onChange(of: art) { _, _ in attempt = 0 }
+    }
+}
+
+private struct FormFace: View {
+    let person: FormPerson, host: any FormHost, size: CGFloat
+
+    var body: some View {
+        let found = person.avatar.flatMap { host.formPictures[FormPicture.key("avatar", person.owner, $0)] }
+        ZStack {
+            Color(openfyHex: person.color ?? "#29976e")
+            Text(verbatim: person.name.trimmingCharacters(in: .whitespaces).first.map { String($0).uppercased() } ?? "♪")
+                .font(.system(size: size * 0.4, weight: .bold)).foregroundStyle(.white)
+            if let found { FormFrames(picture: found) }
+        }
+        .frame(width: size, height: size).clipShape(Circle()).accessibilityHidden(true)
+        .task(id: person.owner + "/" + (person.avatar ?? "") + String(found == nil)) {
+            if found == nil, let id = person.avatar { host.wantFormPicture("avatar", person.owner, id) }
+        }
+    }
+}
+
+struct FormRow: View {
+    let node: FormNode, ink: FormInk, host: any FormHost
+    let input: FormInput
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if node.fixed { line.accessibilityElement(children: .combine) }
+            else { Button { input(node.key, nil, nil) } label: { line.contentShape(Rectangle()) }.buttonStyle(.plain).disabled(node.disabled) }
+            ForEach(node.actions) { item in
+                Button { input(item.key, nil, nil) } label: {
+                    Image(systemName: item.icon.flatMap(FormNode.symbol) ?? "ellipsis")
+                        .foregroundStyle(item.tone == "danger" ? ink.danger : ink.text).opacity(item.disabled ? 0.4 : 1)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(item.disabled)
+                .accessibilityLabel(Text(verbatim: item.label)).accessibilityIdentifier("friends.form." + item.key)
+                #if os(macOS)
+                .help(Text(verbatim: item.label))
+                #endif
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private var line: some View {
         HStack(spacing: 12) {
-            ZStack {
-                ink.lift
-                if let symbol = node.symbol { Image(systemName: symbol).foregroundStyle(ink.muted) }
-                if node.art.indices.contains(attempt), let url = URL(string: node.art[attempt]), url.scheme == "https" {
-                    AsyncImage(url: url) { phase in
-                        if let image = phase.image { image.resizable().scaledToFill() }
-                        else if phase.error != nil { Color.clear.onAppear { attempt += 1 } }
-                    }
-                    .id(attempt)
-                }
-            }
-            .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: ink.radius(8), style: .continuous)).accessibilityHidden(true)
+            if let face = node.face { FormFace(person: face, host: host, size: 44) }
+            else { FormArt(art: node.art, symbol: node.symbol, ink: ink, size: 44, radius: 8) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: node.label).formFont(15, bold: true).foregroundStyle(ink.text).lineLimit(2).multilineTextAlignment(.leading)
                 if let detail = node.detail, !detail.isEmpty { Text(verbatim: detail).formFont(13).foregroundStyle(ink.muted).lineLimit(1) }
@@ -177,8 +220,115 @@ struct FormRow: View {
                 Image(systemName: end).foregroundStyle(ink.muted).accessibilityHidden(true)
             }
         }
-        .frame(minHeight: 52).opacity(enabled ? 1 : 0.45)
-        .onChange(of: node.art) { _, _ in attempt = 0 }
+        .frame(minHeight: 52).opacity(node.disabled ? 0.45 : 1)
+    }
+}
+
+/// Small buttons one after another, on as many lines as they need.
+struct FormActions: View {
+    let node: FormNode, ink: FormInk
+    let input: FormInput
+
+    var body: some View {
+        FormFlow(spacing: 8) {
+            ForEach(node.items) { item in
+                let primary = item.tone == "primary"
+                let shape = RoundedRectangle(cornerRadius: ink.radius(22), style: .continuous)
+                Button { input(item.key, nil, nil) } label: {
+                    HStack(spacing: 7) {
+                        if let symbol = item.icon.flatMap(FormNode.symbol) { Image(systemName: symbol).accessibilityHidden(true) }
+                        Text(verbatim: item.label).lineLimit(1)
+                    }
+                    .formFont(14, bold: true).foregroundStyle(item.tone == "danger" ? ink.danger : primary ? ink.onAccent : ink.text)
+                    .padding(.horizontal, 16).frame(minHeight: 44)
+                    .background(primary ? ink.accent : ink.lift, in: shape)
+                    .overlay(shape.strokeBorder(primary ? .clear : ink.hair, lineWidth: 1))
+                    .contentShape(shape).opacity(item.disabled ? 0.52 : 1)
+                }
+                .buttonStyle(.plain).disabled(item.disabled)
+                .accessibilityIdentifier("friends.form." + item.key)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct FormFlow: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (points, size) = place(subviews, proposal.width ?? .infinity)
+        return points.isEmpty ? .zero : size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, point) in zip(subviews, place(subviews, bounds.width).0) {
+            view.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
+    }
+
+    private func place(_ subviews: Subviews, _ width: CGFloat) -> ([CGPoint], CGSize) {
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, wide: CGFloat = 0
+        let points = subviews.map { view -> CGPoint in
+            let size = view.sizeThatFits(ProposedViewSize(width: width.isFinite ? width : nil, height: nil))
+            if x > 0, x + size.width > width { x = 0; y += line + spacing; line = 0 }
+            defer { x += size.width + spacing; line = max(line, size.height); wide = max(wide, x - spacing) }
+            return CGPoint(x: x, y: y)
+        }
+        return (points, CGSize(width: min(wide, width), height: y + line))
+    }
+}
+
+/// A code to keep or copy by hand.
+struct FormCode: View {
+    let node: FormNode, ink: FormInk
+
+    var body: some View {
+        Text(verbatim: node.text).font(.system(.callout, design: .monospaced)).foregroundStyle(ink.text).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(14)
+            .background(ink.lift, in: RoundedRectangle(cornerRadius: ink.radius(12), style: .continuous))
+            .accessibilityLabel(Text(verbatim: node.label)).accessibilityValue(Text(verbatim: node.text))
+    }
+}
+
+/// Always dark on white, with its quiet zone, so any camera reads it in any theme.
+struct FormQr: View {
+    let node: FormNode
+
+    var body: some View {
+        let bits = Array(node.bits.utf8), size = node.size
+        if (21...177).contains(size), bits.count == size * size {
+            Canvas(opaque: true) { context, area in
+                context.fill(Path(CGRect(origin: .zero, size: area)), with: .color(.white))
+                let cell = area.width / CGFloat(size + 8)
+                var dark = Path()
+                for y in 0..<size {
+                    for x in 0..<size where bits[y * size + x] == 49 {
+                        dark.addRect(CGRect(x: CGFloat(x + 4) * cell, y: CGFloat(y + 4) * cell, width: cell + 0.3, height: cell + 0.3))
+                    }
+                }
+                context.fill(dark, with: .color(.black))
+            }
+            .frame(width: 232, height: 232).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .frame(maxWidth: .infinity)
+            .accessibilityElement().accessibilityLabel(Text(verbatim: node.label)).accessibilityAddTraits(.isImage)
+        }
+    }
+}
+
+struct FormCover: View {
+    let node: FormNode, ink: FormInk
+
+    var body: some View {
+        HStack(spacing: 16) {
+            FormArt(art: node.art, symbol: "music.note", ink: ink, size: 104, radius: 14)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: node.text).formFont(13, bold: true).foregroundStyle(ink.accent)
+                if let detail = node.detail { Text(verbatim: detail).formFont(14).foregroundStyle(ink.muted).fixedSize(horizontal: false, vertical: true) }
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

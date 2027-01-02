@@ -2,9 +2,8 @@
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
-import WebKit
 
-/// Native Friends. Only the temporary forms open a browser, and it ends with them. Twin of FriendsPanel.kt.
+/// Native Friends, forms included. Twin of FriendsPanel.kt.
 struct SocialPanel: View {
     @Bindable var session: SocialSession
     @Environment(\.openfyColors) private var colors
@@ -39,20 +38,19 @@ struct SocialPanel: View {
                         if view.profilePage { FriendProfile(social: session, view: view, colors: lower) }
                         else {
                             app.bg.ignoresSafeArea()
-                            if view.nativeForm(view.page) { FriendsNativeForm(session: session, view: view, route: view.page, colors: app) }
-                            else { FriendsForm(session, route: view.page, view: view, colors: app) }
+                            FriendsNativeForm(session: session, view: view, route: view.page, colors: app)
                         }
                     }
                     .id(view.page + "/" + session.under)
                     .allowsHitTesting(!covered).accessibilityHidden(covered)
                 }
-                if view.route == "share" { FriendsForm(session, route: "share", view: view, colors: lower, profile: theme) }
+                if view.route == "share" { FriendsShare(session: session, view: view, colors: lower) }
                 if view.drawer {
                     if layered {
                         Color.clear.contentShape(Rectangle()).onTapGesture { session.dismiss() }.accessibilityHidden(true)
                     }
                     FriendsDrawer(session: session, view: view, colors: layered && view.profilePage ? lower.drawer : app,
-                                  app: app, theme: layered && view.profilePage ? theme : nil)
+                                  theme: layered && view.profilePage ? theme : nil)
                 }
             }
         } else {
@@ -71,7 +69,7 @@ struct SocialPanel: View {
 }
 
 private struct FriendsDrawer: View {
-    let session: SocialSession, view: FriendsView, colors: FriendsColors, app: FriendsColors, theme: [String: String]?
+    let session: SocialSession, view: FriendsView, colors: FriendsColors, theme: [String: String]?
     @Environment(\.openfyColors) private var style
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
@@ -81,9 +79,6 @@ private struct FriendsDrawer: View {
             if view.native {
                 FriendsHeader(social: session, view: view, colors: colors)
                 FriendsNativeForm(session: session, view: view, route: view.route, colors: colors).id(view.route)
-            } else if view.form {
-                FriendsForm(session, route: view.route, view: view, colors: app, profile: theme.map { FriendsColors.css($0, drawer: true) })
-                    .id(view.route)
             } else {
                 FriendsHeader(social: session, view: view, colors: colors)
                 FriendsPeople(social: session, view: view, colors: colors)
@@ -104,6 +99,25 @@ private struct FriendsDrawer: View {
         else {
             LinearGradient(stops: [.init(color: colors.top, location: 0), .init(color: colors.bg, location: 0.76)], startPoint: .top, endPoint: .bottom)
         }
+    }
+}
+
+/// The library over the profile, to choose what to share.
+private struct FriendsShare: View {
+    let session: SocialSession, view: FriendsView, colors: FriendsColors
+
+    var body: some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24, style: .continuous)
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.6).ignoresSafeArea().onTapGesture { session.back() }.accessibilityHidden(true)
+            FriendsNativeForm(session: session, view: view, route: "share", colors: colors)
+                .frame(maxWidth: 640, maxHeight: .infinity).clipShape(shape)
+                .background { shape.fill(colors.surface).ignoresSafeArea(edges: .bottom) }
+                .padding(.top, 28)
+                .accessibilityAddTraits(.isModal)
+                .accessibilityIdentifier("friends.share")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -186,88 +200,6 @@ private struct PickedFile: Transferable {
             .appendingPathExtension(file.file.pathExtension)
         try FileManager.default.copyItem(at: file.file, to: url)
         return PickedFile(url: url)
-    }
-}
-
-/// One form inside its own page. Leaving the screen destroys it.
-private struct FriendsForm: View {
-    let session: SocialSession, route: String, view: FriendsView, colors: FriendsColors, profile: [String: String]?
-    @Environment(\.openfyColors) private var app
-    @State private var holder: Holder
-    @State private var waited = false
-
-    /// Creates the page with the first body, once per identity of the view.
-    final class Holder {
-        private var page: FriendsPage?
-        @MainActor func page(_ session: SocialSession, _ route: String) -> FriendsPage {
-            if let page { return page }
-            let next = session.openPage(route)
-            page = next
-            return next
-        }
-    }
-
-    private struct Look: Equatable { let palette: [String: String], style: String, light: Bool, profile: [String: String]?, height: Double, ready: Bool }
-    private struct Turn: Equatable { let top: Bool, ready: Bool }
-
-    init(_ session: SocialSession, route: String, view: FriendsView, colors: FriendsColors, profile: [String: String]? = nil) {
-        self.session = session
-        self.route = route
-        self.view = view
-        self.colors = colors
-        self.profile = profile
-        _holder = State(initialValue: Holder())
-    }
-
-    var body: some View {
-        let page = holder.page(session, route)
-        GeometryReader { area in
-            FriendsWeb(page: page) { session.closePage(page) }
-                .onChange(of: look(page, area.size.height), initial: true) { _, look in show(page, look) }
-        }
-        .overlay { if !page.ready { ProgressView().tint(colors.accent) } }
-        .onChange(of: Turn(top: view.route == route, ready: page.ready), initial: true) { _, turn in
-            // The page kept its draft under the side panel. Ask for what changed meanwhile.
-            if !turn.top { waited = true }
-            else if waited, turn.ready { waited = false; session.refreshPage(page) }
-        }
-        .accessibilityIdentifier("friends.form")
-    }
-
-    private func look(_ page: FriendsPage, _ height: CGFloat) -> Look {
-        let tokens = ["bg": app.bg, "surface": app.surface, "raised": app.raised, "text": app.text, "text-muted": app.textMuted,
-                      "accent": app.accent, "on-accent": app.onAccent]
-        return Look(palette: tokens.compactMapValues(\.friendsHex), style: app.style.rawValue,
-                    light: profile.map { $0["colorScheme"] == "light" } ?? colors.light, profile: profile, height: Double(height), ready: page.ready)
-    }
-
-    private func show(_ page: FriendsPage, _ look: Look) {
-        guard look.ready else { return }
-        var fields: Fields = ["target": route, "visit": page.visit, "height": look.height, "light": look.light,
-                              "theme": look.style, "palette": look.palette]
-        fields["profile"] = look.profile
-        page.send("visibility", fields)
-    }
-}
-
-private struct FriendsWeb: UIViewRepresentable {
-    let page: FriendsPage
-    let close: @MainActor () -> Void
-
-    @MainActor final class Coordinator {
-        let close: @MainActor () -> Void
-        init(_ close: @escaping @MainActor () -> Void) { self.close = close }
-    }
-    func makeCoordinator() -> Coordinator { Coordinator(close) }
-    func makeUIView(context: Context) -> UIView {
-        if let web = page.web { return web }
-        return UIView()
-    }
-    func updateUIView(_ view: UIView, context: Context) {}
-    static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
-        // Closing changes the session, which must not happen while SwiftUI updates its views.
-        let close = coordinator.close
-        DispatchQueue.main.async { MainActor.assumeIsolated { close() } }
     }
 }
 #endif
