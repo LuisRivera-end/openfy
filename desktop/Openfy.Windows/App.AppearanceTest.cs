@@ -69,14 +69,8 @@ public partial class App
         await File.WriteAllTextAsync(sessionPath, JsonSerializer.Serialize(PlaybackSnapshot.Empty, Contracts.Json));
         await model.ImportSessionAsync(sessionPath);
 
-        // Branding smoke: logo variant + custom TTF font import/apply/delete.
-        string prevLogo = model.Settings.Logo, prevFont = model.Settings.Font;
-        model.Settings.Logo = "lilac";
-        ApplyLogo();
-        Require(ThemeStartup.Logo.IcoPath.EndsWith("Openfy-lilac.ico", StringComparison.OrdinalIgnoreCase), "ApplyLogo no seleccionó Openfy-lilac.ico.");
-        model.Settings.Logo = prevLogo;
-        ApplyLogo();
-
+        // Branding smoke: custom TTF font import/apply/delete.
+        string prevFont = model.Settings.Font;
         string? sampleFont = new[] {
             Path.Combine(AppContext.BaseDirectory, "fonts", "inter_regular.ttf"),
             Path.Combine(Environment.CurrentDirectory, "android", "app", "src", "main", "res", "font", "inter_regular.ttf"),
@@ -96,7 +90,6 @@ public partial class App
             Require(await ApplyFontAsync(true), "No se pudo restaurar la fuente original.");
             steps["brandingFontSwitch"] = true;
         }
-        steps["brandingLogoSwitch"] = true;
     }
 
     private async Task ThemeSwitchSmokeAsync(Dictionary<string, object> steps)
@@ -121,12 +114,6 @@ public partial class App
             bool liquid = theme is not ("clay" or "minimal");
             Require(Ui.IsLiquid == liquid, $"Ui.IsLiquid esperaba {liquid} y obtuvo {Ui.IsLiquid}.");
             Require(Ui.IsGlass == (theme == "glass"), $"Ui.IsGlass esperaba {theme == "glass"} y obtuvo {Ui.IsGlass}.");
-            if (model.Settings.Logo == BrandingCatalog.AutoLogo && theme is "glass" or "clay" or "minimal")
-            {
-                string expectedPng = ThemeStartup.Light ? "Openfy-lilac-light.png" : "Openfy-lilac.png";
-                Require(ThemeStartup.Logo.IcoPath.EndsWith("Openfy-lilac.ico", StringComparison.OrdinalIgnoreCase), $"El tema {theme} no seleccionó Openfy-lilac.ico.");
-                Require(ThemeStartup.Logo.PngPath.EndsWith(expectedPng, StringComparison.OrdinalIgnoreCase), $"El tema {theme}/{ThemeStartup.Resolved} no seleccionó {expectedPng}.");
-            }
             var expectedColor = Ui.Brush(expectedHex).Color;
             var actualBg = ((SolidColorBrush)Resources["OpenfyBackground"]).Color;
             Require(actualBg == expectedColor, $"OpenfyBackground esperaba {expectedHex} y obtuvo {actualBg}.");

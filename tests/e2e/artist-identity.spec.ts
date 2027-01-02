@@ -214,7 +214,6 @@ test.describe('Artist visual identity and header motion', () => {
     await page.addInitScript(() => {
       localStorage.setItem('openfy-theme', 'glass')
       localStorage.setItem('openfy-theme-mode', 'dark')
-      localStorage.setItem('openfy-logo', 'auto')
     })
 
     await boot(page, `/music/artist/${artist.id}`)
@@ -238,11 +237,12 @@ test.describe('Artist visual identity and header motion', () => {
     await expect(page.locator('.sidebar .brand-dot')).toHaveCSS('color', hexToRgb(chromeAccent))
 
     // Global favicon stays on the user's theme logo while the in-app sidebar logo follows the artist.
-    await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /\/icons\/lilac\/openfy\.svg$/)
+    const favicon = (await page.locator('link[rel="icon"]').first().getAttribute('href'))!
+    expect(decodeURIComponent(favicon).toLowerCase()).toContain('#c3b2ee')
 
     await page.locator('.sidebar .brand').click()
     await expect(page.locator('.app-shell')).not.toHaveClass(/\bartist-chrome\b/)
-    await expect(brandImg).toHaveAttribute('src', /\/icons\/lilac\/openfy\.svg$/)
+    await expect(brandImg).toHaveAttribute('src', favicon)
   })
 
   test('on a phone the header art reaches the status bar and the search row gives way to it', async ({ page }, info) => {

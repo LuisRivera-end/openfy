@@ -6,7 +6,8 @@
       "summary": "Personaliza el fondo de Big Picture mientras escuchas música.",
       "items": [
         { "type": "new", "text": "En la web, Windows, Android y iPhone puedes elegir entre nueve escenas y ver cada una en 2D o en 3D." },
-        { "type": "improved", "text": "Prueba los colores y estilos de cada escena con una vista previa desde Ajustes o desde el reproductor." }
+        { "type": "improved", "text": "Prueba los colores y estilos de cada escena con una vista previa desde Ajustes o desde el reproductor." },
+        { "type": "improved", "text": "El logotipo sigue siempre el estilo y el color que elijas dentro de Openfy. Se retiran el icono lila, la imagen propia y el selector de logotipo." }
       ]
     },
     {

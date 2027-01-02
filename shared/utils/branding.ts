@@ -1,8 +1,8 @@
-import logosData from '../branding/logos.json'
 import fontsData from '../fonts/catalog.json'
-import type { FontCatalogEntry, FontChoice, LogoChoice, OfficialLogoDefinition } from '../types/branding'
+import type { FontCatalogEntry, FontChoice } from '../types/branding'
 import type { ResolvedMode, ThemeId } from '../types/theme'
-import { LILAC_SEED, normalizeSeed } from './palette'
+import { normalizeSeed } from './palette'
+import { isColorTheme } from './themes'
 import { colorLogo } from './theme-colors'
 
 const BASE_LOGO_SVG = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
@@ -13,7 +13,7 @@ const BASE_LOGO_SVG = `<svg width="512" height="512" viewBox="0 0 512 512" xmlns
   <path d="M304 161v111" stroke="#1ed760" stroke-width="33" stroke-linecap="round"/>
 </svg>`
 
-/** Builds the colour-tinted official Openfy SVG, matching scripts/create-icons.mjs for the Lila seed. */
+/** Builds the Openfy SVG tinted with a style colour. */
 export function colorLogoSvg(seed: string, resolvedMode: ResolvedMode): string {
   const colors = colorLogo(seed)
   const bg = (resolvedMode === 'light' ? colors.lightBg : colors.bg).toLowerCase()
@@ -23,107 +23,31 @@ export function colorLogoSvg(seed: string, resolvedMode: ResolvedMode): string {
     .replace(/#1ed760/gi, accent)
 }
 
-/** Encodes the colour-tinted official SVG as a data URL for in-app marks, favicons, and boot screens. */
+/** Encodes the colour-tinted SVG as a data URL for in-app marks, favicons, and boot screens. */
 export function colorLogoDataUrl(seed: string, resolvedMode: ResolvedMode): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(colorLogoSvg(seed, resolvedMode))}`
 }
 
-export const OFFICIAL_LOGOS = logosData.logos as readonly OfficialLogoDefinition[]
 export const FONT_CATALOG = fontsData.fonts as readonly FontCatalogEntry[]
 export const WEB_FONT_PRESETS = FONT_CATALOG.filter((entry): entry is FontCatalogEntry & { web: string } => typeof entry.web === 'string' && entry.web.length > 0)
 
-export const DEFAULT_LOGO: LogoChoice = 'auto'
 export const DEFAULT_FONT: FontChoice = 'openfy'
 export const USER_FONT_PREFIX = 'custom:'
 export const MAX_CUSTOM_FONT_BYTES = 20 * 1024 * 1024
 export const MAX_CUSTOM_FONTS = 10
-export const MAX_CUSTOM_LOGO_BYTES = 5 * 1024 * 1024
 
-export const isOfficialLogoId = (value: unknown): value is string =>
-  typeof value === 'string' && OFFICIAL_LOGOS.some(logo => logo.id === value)
+export const CLASSIC_LOGO_URL = '/icons/openfy.svg'
 
-export const isLogoChoice = (value: unknown): value is LogoChoice =>
-  value === 'auto' || value === 'custom' || isOfficialLogoId(value)
-
-export const normalizeLogoChoice = (value: unknown): LogoChoice =>
-  isLogoChoice(value) ? value : DEFAULT_LOGO
-
-export const officialLogoForTheme = (theme: ThemeId): OfficialLogoDefinition =>
-  OFFICIAL_LOGOS.find(logo => logo.themeIds.includes(theme)) ?? OFFICIAL_LOGOS[0]!
-
-export const officialLogoById = (id: string): OfficialLogoDefinition =>
-  OFFICIAL_LOGOS.find(logo => logo.id === id) ?? OFFICIAL_LOGOS[0]!
-
-export interface ResolvedLogoWeb {
-  variant: string
-  officialId: string
-  isCustom: boolean
-  logoUrl: string
-  faviconUrl: string
-  manifestLogo: string
+/** The mark shown inside Openfy: green in Clásico, tinted with the style colour everywhere else. */
+export function resolveWebLogo(theme: ThemeId, resolvedMode: ResolvedMode, seed?: string | null): string {
+  const normalized = isColorTheme(theme) && seed ? normalizeSeed(seed) : undefined
+  return normalized ? colorLogoDataUrl(normalized, resolvedMode) : CLASSIC_LOGO_URL
 }
 
-export function resolveWebLogo(
-  choice: LogoChoice,
-  theme: ThemeId,
-  resolvedMode: ResolvedMode,
-  customDataUrl?: string | null,
-  seed?: string | null,
-): ResolvedLogoWeb {
-  if (choice === 'custom' && customDataUrl) {
-    return {
-      variant: 'custom',
-      officialId: 'classic',
-      isCustom: true,
-      logoUrl: customDataUrl,
-      faviconUrl: customDataUrl,
-      manifestLogo: 'classic',
-    }
-  }
-  const official = choice === 'auto' || choice === 'custom'
-    ? officialLogoForTheme(theme)
-    : officialLogoById(choice)
-  const useLight = resolvedMode === 'light' && Boolean(official.lightBg && official.lightAccent)
-  const isClassic = official.id === 'classic'
-  const normalizedSeed = seed ? normalizeSeed(seed) : undefined
-  const svgUrl = isClassic
-    ? '/icons/openfy.svg'
-    : official.id === 'lilac' && normalizedSeed && normalizedSeed !== LILAC_SEED
-      ? colorLogoDataUrl(normalizedSeed, resolvedMode)
-      : useLight
-        ? `/icons/${official.id}-light/openfy.svg`
-        : `/icons/${official.id}/openfy.svg`
-  return {
-    variant: useLight ? `${official.id}-light` : official.id,
-    officialId: official.id,
-    isCustom: false,
-    logoUrl: svgUrl,
-    faviconUrl: svgUrl,
-    manifestLogo: official.id,
-  }
-}
-
-/**
- * Resolves the in-app sidebar logo while a tinted page (artist or album) overrides the chrome palette.
- * Explicit `classic` and imported `custom` logos stay untouched; `auto` and `lilac` follow the page tint
- * in dark mode because tinted page chrome is always dark.
- */
-export function resolveChromeWebLogo(
-  base: ResolvedLogoWeb,
-  choice: LogoChoice,
-  pageTintHex?: string | null,
-): ResolvedLogoWeb {
-  const normalizedTint = pageTintHex ? normalizeSeed(pageTintHex) : undefined
-  if (!normalizedTint || base.isCustom || choice === 'classic') return base
-  const svgUrl = colorLogoDataUrl(normalizedTint, 'dark')
-  return {
-    variant: 'tinted',
-    officialId: 'lilac',
-    isCustom: false,
-    logoUrl: svgUrl,
-    faviconUrl: svgUrl,
-    manifestLogo: base.manifestLogo,
-  }
+/** The sidebar mark while an artist or album page tints the chrome, which is always dark. */
+export function resolveChromeWebLogo(base: string, pageTintHex?: string | null): string {
+  const tint = pageTintHex ? normalizeSeed(pageTintHex) : undefined
+  return tint ? colorLogoDataUrl(tint, 'dark') : base
 }
 
 export const isCustomFontChoice = (value: unknown): value is string =>
@@ -150,9 +74,8 @@ export function webFontStack(choice: FontChoice): string {
   return WEB_FONT_PRESETS.find(entry => entry.id === choice)?.web ?? OPENFY_FALLBACK_STACK
 }
 
-export function buildWebManifest(cookieLogo?: string | null) {
-  const official = isOfficialLogoId(cookieLogo) ? officialLogoById(cookieLogo) : officialLogoById('classic')
-  const base = official.id === 'classic' ? '/icons' : `/icons/${official.id}`
+/** Icons outside Openfy cannot follow the style colour, so they always use the original mark. */
+export function buildWebManifest() {
   return {
     id: '/',
     name: 'Openfy',
@@ -165,10 +88,10 @@ export function buildWebManifest(cookieLogo?: string | null) {
     start_url: '/',
     scope: '/',
     icons: [
-      { src: `${base}/icon-192.png`, sizes: '192x192', type: 'image/png' },
-      { src: `${base}/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any' },
-      { src: `${base}/icon-1024.png`, sizes: '1024x1024', type: 'image/png', purpose: 'any' },
-      { src: `${base}/maskable-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/icons/icon-1024.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' },
+      { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
   }
 }

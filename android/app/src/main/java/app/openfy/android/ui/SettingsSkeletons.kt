@@ -52,69 +52,6 @@ internal fun SettingsSkeletonBar(
 }
 
 @Composable
-internal fun LogoPickerSkeleton() {
-    val colors = OpenfyTheme.colors
-    val isMinimal = OpenfyTheme.isMinimal
-    val isClay = OpenfyTheme.style == OpenfyThemeStyle.Clay
-    val fontScale = LocalDensity.current.fontScale
-    val availableWidth = (LocalConfiguration.current.screenWidthDp.dp - Gutter * 2 - if (isMinimal) 0.dp else 32.dp)
-        .coerceAtLeast(240.dp)
-    val singleColumn = if (isMinimal) minimalSingleColumn(availableWidth, fontScale, spacing = 10.dp) else fontScale >= 1.5f
-    val columns = if (singleColumn) 1 else 2
-    val cardShape = when {
-        isMinimal -> MinimalPanelShape
-        isClay -> clayCardShape(OpenfyTheme.clay)
-        else -> RoundedCornerShape(Radii.feature)
-    }
-    val motion = LocalMotionUiConfig.current
-    val shimmer = Modifier.motionShimmer(
-        active = motion.active,
-        baseColor = colors.raised,
-        highlightColor = colors.overlay.copy(alpha = 0.08f),
-    )
-
-    SettingsSectionCard(colors) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SettingsSkeletonBar(Modifier.fillMaxWidth(0.32f), height = 16.dp)
-                SettingsSkeletonBar(Modifier.fillMaxWidth(0.68f), height = 12.dp)
-            }
-            val rows = 4 / columns
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                repeat(rows) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        repeat(columns) {
-                            Row(
-                                Modifier
-                                    .weight(1f)
-                                    .clip(cardShape)
-                                    .background(colors.raised.copy(alpha = 0.45f), cardShape)
-                                    .then(if (isMinimal) Modifier.border(1.dp, colors.line, cardShape) else Modifier)
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(38.dp)
-                                        .clip(if (isMinimal) MinimalControlShape else RoundedCornerShape(10.dp))
-                                        .background(colors.raised)
-                                        .then(shimmer),
-                                )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    SettingsSkeletonBar(Modifier.fillMaxWidth(0.7f), height = 13.dp)
-                                    SettingsSkeletonBar(Modifier.fillMaxWidth(0.9f), height = 10.dp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun FontPickerSkeleton() {
     val colors = OpenfyTheme.colors
     val isMinimal = OpenfyTheme.isMinimal

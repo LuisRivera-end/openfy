@@ -5,20 +5,10 @@ import { join } from 'node:path'
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 const webIcons = join(root, 'public', 'icons')
 const windowsIcons = join(root, 'desktop', 'Openfy.Windows', 'Assets')
-const androidDrawables = join(root, 'android', 'app', 'src', 'main', 'res', 'drawable')
-const manifestPath = join(root, 'android', 'app', 'src', 'main', 'AndroidManifest.xml')
 
 const checkMode = process.argv.includes('--check')
 
-const catalog = JSON.parse(await readFile(join(root, 'shared', 'branding', 'logos.json'), 'utf8'))
-const baseSvg = (await readFile(join(webIcons, 'openfy.svg'), 'utf8')).replace(/\r\n/g, '\n')
-const baseAndroidXml = (await readFile(join(androidDrawables, 'ic_openfy.xml'), 'utf8')).replace(/\r\n/g, '\n')
-
-function recolorSvg(svg, bg, accent) {
-  return svg
-    .replace(/#09090b/gi, bg.toLowerCase())
-    .replace(/#1ed760/gi, accent.toLowerCase())
-}
+const svg = (await readFile(join(webIcons, 'openfy.svg'), 'utf8')).replace(/\r\n/g, '\n')
 
 function pngFromSvg(svg, size, square = false) {
   const source = square ? svg.replace(' rx="112"', '') : svg
@@ -67,47 +57,18 @@ async function syncFile(filePath, content) {
   await writeFile(filePath, expected)
 }
 
-for (const logo of catalog.logos) {
-  const isClassic = logo.id === 'classic'
-  const svg = isClassic ? baseSvg : recolorSvg(baseSvg, logo.bg, logo.accent)
-  const webDir = isClassic ? webIcons : join(webIcons, logo.id)
-
-  if (!isClassic) {
-    await syncFile(join(webDir, 'openfy.svg'), svg)
-    const androidXml = recolorSvg(baseAndroidXml, logo.bg, logo.accent)
-    await syncFile(join(androidDrawables, `${logo.androidDrawable}.xml`), androidXml)
-  }
-
-  for (const size of [192, 512, 1024]) {
-    await syncFile(join(webDir, `icon-${size}.png`), await pngFromSvg(svg, size))
-  }
-  await syncFile(join(webDir, 'maskable-512.png'), await pngFromSvg(svg, 512, true))
-  await syncFile(join(webDir, 'apple-touch-icon.png'), await pngFromSvg(svg, 1024, true))
-  for (const size of [120, 152, 167, 180]) {
-    await syncFile(join(webDir, `apple-touch-icon-${size}.png`), await pngFromSvg(svg, size, true))
-  }
-
-  await syncFile(join(windowsIcons, `${logo.windowsPrefix}.png`), await pngFromSvg(svg, 1024))
-  await syncFile(join(windowsIcons, `${logo.windowsPrefix}.ico`), await icoFromSvg(svg))
-
-  if (logo.lightBg && logo.lightAccent) {
-    const lightSvg = recolorSvg(baseSvg, logo.lightBg, logo.lightAccent)
-    if (!isClassic) {
-      await syncFile(join(webIcons, `${logo.id}-light`, 'openfy.svg'), lightSvg)
-    }
-    await syncFile(join(windowsIcons, `${logo.windowsPrefix}-light.png`), await pngFromSvg(lightSvg, 1024))
-  }
+for (const size of [192, 512, 1024]) {
+  await syncFile(join(webIcons, `icon-${size}.png`), await pngFromSvg(svg, size))
 }
+await syncFile(join(webIcons, 'maskable-512.png'), await pngFromSvg(svg, 512, true))
+await syncFile(join(webIcons, 'apple-touch-icon.png'), await pngFromSvg(svg, 1024, true))
+for (const size of [120, 152, 167, 180]) {
+  await syncFile(join(webIcons, `apple-touch-icon-${size}.png`), await pngFromSvg(svg, size, true))
+}
+await syncFile(join(windowsIcons, 'Openfy.png'), await pngFromSvg(svg, 1024))
+await syncFile(join(windowsIcons, 'Openfy.ico'), await icoFromSvg(svg))
 
-if (checkMode) {
-  const manifest = await readFile(manifestPath, 'utf8')
-  for (const logo of catalog.logos) {
-    if (!manifest.includes(`android:name="${logo.androidAlias}"`)) {
-      stale.push(`${manifestPath} (missing <activity-alias> ${logo.androidAlias})`)
-    }
-  }
-  if (stale.length) {
-    console.error(`Out of date icons/aliases:\n${stale.join('\n')}\nRun npm run icons.`)
-    process.exit(1)
-  }
+if (stale.length) {
+  console.error(`Out of date icons:\n${stale.join('\n')}\nRun npm run icons.`)
+  process.exit(1)
 }

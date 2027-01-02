@@ -67,7 +67,6 @@ public class LocaleTests
             "desktop.personalization.restartNow",
             "desktop.personalization.restartFailed",
             "settings.personalization.tabs.theme",
-            "settings.personalization.tabs.logo",
             "settings.personalization.tabs.font",
             "settings.personalization.tabs.language",
             "settings.personalization.selectedState",

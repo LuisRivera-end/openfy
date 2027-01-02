@@ -12,11 +12,9 @@ import androidx.activity.viewModels
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.OneShotPreDrawListener
 import androidx.datastore.preferences.core.emptyPreferences
-import app.openfy.android.ui.BrandingCatalog
 import app.openfy.android.ui.FontPref
 import app.openfy.android.ui.FontStore
 import app.openfy.android.ui.LauncherIcon
-import app.openfy.android.ui.LogoPref
 import app.openfy.android.ui.OpenfyApp
 import app.openfy.android.ui.OpenfyViewModel
 import app.openfy.android.ui.SocialWire
@@ -25,7 +23,6 @@ import app.openfy.android.ui.ThemeDynamicPref
 import app.openfy.android.ui.ThemeModePref
 import app.openfy.android.ui.ThemePref
 import app.openfy.android.ui.applyEdgeToEdgeBars
-import app.openfy.android.ui.normalizeTheme
 import app.openfy.android.ui.normalizeThemeColors
 import app.openfy.android.ui.resolveTheme
 import app.openfy.android.ui.systemColorScheme
@@ -53,9 +50,6 @@ class MainActivity : ComponentActivity() {
             Build.VERSION.SDK_INT,
             themeColors,
         ) { systemColorScheme(this, it) }
-        val resolvedThemeId = normalizeTheme(initial[ThemePref])
-        (application as OpenfyApplication).desiredLauncherVariant =
-            BrandingCatalog.launcherVariant(initial[LogoPref], resolvedThemeId, BrandingCatalog.logos(this))
         FontStore.resolveFontFamily(this, initial[FontPref])
         window.decorView.setBackgroundColor(theme.colors.bg.toArgb())
         applyEdgeToEdgeBars(theme.dark)
@@ -105,7 +99,7 @@ class MainActivity : ComponentActivity() {
         window.decorView.removeCallbacks(refresh)
         super.onStop()
         val app = application as OpenfyApplication
-        val variant = app.desiredLauncherVariant ?: return
-        app.scope.launch { LauncherIcon.applyIfNeeded(app, variant) }
+        // Changing aliases may refresh the launcher, so it waits until the app leaves the foreground.
+        app.scope.launch { LauncherIcon.restoreIfNeeded(app) }
     }
 }

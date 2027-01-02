@@ -317,7 +317,6 @@
 "Líneas finas, superficies planas y espacio" = "Hairlines, flat surfaces and space";
 "Lista" = "Playlist";
 "Listo" = "Done";
-"Logotipo" = "Logo";
 "Mantén tus favoritos y listas al día entre tu iPhone y Openfy en Windows por Wi-Fi, sin cuentas ni nube." = "Keep your favorites and playlists in sync between your iPhone and Openfy for Windows over Wi-Fi, without accounts or cloud storage.";
 "Mantener" = "Keep";
 "Mantener descargada" = "Keep downloaded";
@@ -366,7 +365,6 @@
 "No se encontró ningún PC con Openfy en esta red." = "No PC running Openfy was found on this network.";
 "No se importaron canciones nuevas." = "No new songs were imported.";
 "No se pudo actualizar la lista" = "Couldn’t update the playlist";
-"No se pudo cambiar el icono" = "Couldn’t change the icon";
 "No se pudo completar" = "Couldn’t finish";
 "No se pudo completar la acción. Vuelve a intentarlo." = "Couldn’t complete the action. Try again.";
 "No se pudo crear el archivo temporal." = "Couldn’t create the temporary file.";

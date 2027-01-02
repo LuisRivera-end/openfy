@@ -1,32 +1,26 @@
-# Marca, logotipos y fuentes personalizadas
+# Marca, logotipo y fuentes personalizadas
 
-> **Categoría:** General · Marca y personalización | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.7.2) | **Código:** `shared/branding/logos.json`, `shared/fonts/catalog.json`, `shared/utils/branding.ts`, `shared/utils/font-name.ts`, `app/lib/branding-db.ts`, `desktop/Openfy.Core/BrandingCatalog.cs`, `desktop/Openfy.Windows/Services/Branding.cs`, `android/.../ui/Branding.kt`
+> **Categoría:** General · Marca y personalización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (1.0.0 pre-release) | **Código:** `shared/fonts/catalog.json`, `shared/utils/branding.ts`, `shared/utils/font-name.ts`, `app/lib/branding-db.ts`, `desktop/Openfy.Core/BrandingCatalog.cs`, `desktop/Openfy.Windows/Services/Branding.cs`, `android/.../ui/Branding.kt`, `ios/Openfy/App/ThemeHostView.swift`
 
-Desde la **0.7.2**, **Ajustes → Personalización** amplía la configuración por dispositivo con dos controles independientes del tema visual: **Logotipo** (para elegir una variante oficial, seguir al tema o importar una imagen propia) y **Fuente** (para elegir una tipografía del sistema o importar archivos `.ttf` / `.otf`, además de `.woff` / `.woff2` en la web). Al igual que el tema y el modo, estas preferencias son **locales a cada dispositivo** y no se sincronizan.
+El logotipo es automático y no se puede elegir. **Ajustes → Personalización** tiene tres apartados: Tema, **Fuente** e Idioma. La fuente es una preferencia **local a cada dispositivo** y no se sincroniza.
 
 ---
 
-## 1. Logotipo de Openfy (`shared/branding/logos.json`)
+## 1. Logotipo de Openfy
 
-El catálogo de variantes oficiales está definido en [`shared/branding/logos.json`](../../shared/branding/logos.json) (`classic`, `lilac`, extensible en futuros lotes de color como gris o amarillo). Las variantes oficiales forman parte del catálogo del sistema y **nunca** se mezclan con la opción **Personalizado** (`custom`), reservada exclusivamente para la imagen importada por cada usuario.
+- **Dentro de Openfy** el logotipo sigue el estilo y su color. Es verde en Clásico y se tiñe con `colorLogo(seed)` en Glass, Clay y Minimal. En una página de artista o álbum con color propio, la barra lateral usa el tono de esa página.
+- **Fuera de Openfy** se usa siempre el icono verde original, porque el sistema no permite teñirlo con el color elegido.
 
-| Valor | Significado | Dónde aplica dentro y fuera de la app |
-|---|---|---|
-| `auto` (predeterminado) | Sigue al tema activo (`themeIds` en `logos.json`) | Barra lateral / carga, pestaña, ventana y launcher según el tema |
-| `classic`, `lilac`, … | Fuerza la variante oficial indicada | Misma superficie por plataforma con icono verde clásico o lila |
-| `custom` | Imagen importada por el usuario (máx. 5 MB) | Según las capacidades reales de cada sistema operativo (ver abajo) |
+Entre la 0.7.2 y la 1.0.0 existió un selector con las opciones Automático, Clásico, Color y Personalizado. Se retiró junto con el icono lila estático y la imagen importada. Las preferencias `logo` guardadas por esas versiones se ignoran.
 
-### Superficies por plataforma
+| Plataforma | Dentro | Fuera | Migración desde versiones anteriores |
+|---|---|---|---|
+| Web/PWA | Barra lateral, pantalla de carga y pestaña: `resolveWebLogo` y `resolveChromeWebLogo`. El SVG teñido se guarda en `openfy-logo-color` para que el script de arranque lo muestre antes del primer pintado. | `/manifest.webmanifest` y `apple-touch-icon` | Se borran `openfy-logo`, `openfy-logo-custom`, la cookie `openfy-logo` y la tabla `logos` de `openfy-branding` (versión 2). Una PWA instalada renueva su icono cuando lo decide el navegador. |
+| Windows | Barra lateral y ventana de inicio: `Branding.SetLogoImage` | Ventanas, bandeja y accesos directos: `Branding.IcoPath` | `Branding.RestoreShellIcons` devuelve los accesos directos al icono de `Openfy.exe` al arrancar, y borra `branding/shortcut.ico` y `branding/logo/`. No se ejecuta con `--workspace` ni en las comprobaciones. |
+| Android | No muestra el logotipo; la vista previa de color personalizado usa `OpenfyGlyphMark`. | Launcher, pantalla de arranque y fondo animado: `ic_openfy` | `LauncherIcon.restoreIfNeeded` reactiva `.LauncherClassic` al salir de la app. |
+| iOS | No muestra el logotipo. | `AppIcon` | `ThemeHostView` vuelve al icono principal si quedó seleccionado el alternativo. |
 
-- **Web / PWA**
-  - **UI, carga y pestaña:** [app/stores/appearance.ts](../../app/stores/appearance.ts), [app/spa-loading-template.html](../../app/spa-loading-template.html) y el script previo al pintado en [nuxt.config.ts](../../nuxt.config.ts) aplican la variante o la imagen personalizada (`custom` en IndexedDB `openfy-branding` + caché ligera de 192 px en `localStorage['openfy-logo-custom']`) antes de montar la aplicación y actualizan favicon e `apple-touch-icon`.
-  - **Manifiesto dinámico:** `pwa.manifest: false` en [nuxt.config.ts](../../nuxt.config.ts) desactiva la generación estática de `manifest.webmanifest` para que [server/routes/manifest.webmanifest.get.ts](../../server/routes/manifest.webmanifest.get.ts) responda según la cookie `openfy-logo` con los iconos oficiales correspondientes (`classic` si está seleccionado `custom`). Las PWA ya instaladas dependen del navegador para refrescar su icono externo.
-- **Windows (WinUI 3 + Setup)**
-  - **Ventanas y bandeja:** `ThemeStartup.Logo` y [Branding.cs](../../desktop/Openfy.Windows/Services/Branding.cs) actualizan en vivo la cabecera lateral, `StartupWindow`, `AppWindow.SetIcon` en principal, mini, widget y pantalla completa, y [TrayIcon.cs](../../desktop/Openfy.Windows/Services/TrayIcon.cs). Para `custom`, se recorta a cuadrado y se genera `custom.png` (256 px) y un `.ico` multi-resolución con [IcoWriter.cs](../../desktop/Openfy.Core/IcoWriter.cs).
-  - **Accesos directos del escritorio/menú Inicio/barra de tareas:** fuera de modos de desarrollo (`--workspace`), pruebas y `OPENFY_INSTALL_TEST_ROOT`, copia el `.ico` activo a `<StateRoot>/branding/shortcut.ico`, actualiza los `.lnk` existentes del menú Inicio, Escritorio y `User Pinned\TaskBar`, y notifica a Explorer con `SHChangeNotify`. [Openfy.Setup/Program.cs](../../desktop/Openfy.Setup/Program.cs) conserva `shortcut.ico` al actualizar o reparar la instalación.
-- **Android (Compose)**
-  - **Icono del launcher y splash de Android 12+:** [AndroidManifest.xml](../../android/app/src/main/AndroidManifest.xml) declara `<activity-alias>` separados (`.LauncherClassic`, `.LauncherLilac`). `LauncherIcon.applyIfNeeded` cambia el alias en `MainActivity.onStop()` con `DONT_KILL_APP` para no reiniciar la tarea mientras se usa Ajustes. Al cerrar y reabrir desde el launcher, el sistema muestra automáticamente el icono del alias en el escritorio y en el splash inicial.
-  - **Logo personalizado:** Android no permite generar recursos de launcher dinámicos en un APK ya firmado; al seleccionar `custom`, la app guarda la imagen (512 px), actualiza la vista previa y ofrece **Añadir acceso directo con este logo** mediante `ShortcutManagerCompat.requestPinShortcut` con icono adaptativo en zona segura (72/108 dp).
+El alias `.LauncherLilac` de Android sigue en el manifiesto, ya con el icono verde. **No lo elimines:** quien tenía activo el icono lila conserva `.LauncherClassic` desactivado tras actualizar, y sin ese alias Openfy desaparecería del launcher.
 
 ---
 
@@ -51,12 +45,12 @@ La aplicación mantiene un único ajuste global de tipografía por dispositivo (
 
 ## 3. Responsabilidad del usuario
 
-Al importar imágenes o archivos de tipografía propios en Ajustes → Personalización de Web/PWA, Windows y Android, se muestra explícitamente el aviso: **«Los archivos importados en Openfy son responsabilidad del usuario.»** (`settings.personalization.logo.disclaimer` y `settings.personalization.font.disclaimer`).
+Al importar archivos de tipografía propios en Ajustes → Personalización de Web/PWA, Windows y Android, se muestra explícitamente el aviso: **«Los archivos importados en Openfy son responsabilidad del usuario.»** (`settings.personalization.font.disclaimer`).
 
 ---
 
 ## 4. Activos generados y validación
 
-- `npm run icons` (`scripts/create-icons.mjs`) genera los SVG/PNG/ICO/vectores Android de todas las variantes definidas en `shared/branding/logos.json`; `--check` falla si falta alguno o si `AndroidManifest.xml` no declara todos los `<activity-alias>`.
-- En Android, la tarea Gradle `buildBranding` ([generate-branding-assets.mjs](../../scripts/generate-branding-assets.mjs)) empaqueta `logos.json` y `catalog.json` en `assets/branding/`.
-- En Windows, [Openfy.Windows.csproj](../../desktop/Openfy.Windows/Openfy.Windows.csproj) incrusta `Assets/Openfy*.ico|png` mediante comodines para que nuevas variantes oficiales pasen automáticamente al empaquetado.
+- `npm run icons` (`scripts/create-icons.mjs`) genera los PNG de la web y los PNG/ICO de Windows desde `public/icons/openfy.svg`; `--check` falla si alguno falta o está desactualizado.
+- En Android, la tarea Gradle `buildBranding` ([generate-branding-assets.mjs](../../scripts/generate-branding-assets.mjs)) empaqueta el catálogo de fuentes en `assets/branding/`.
+- Cobertura: `tests/unit/branding.test.ts`, `tests/e2e/branding.spec.ts`, `BrandingTests.cs` y `BrandingTest.kt`.

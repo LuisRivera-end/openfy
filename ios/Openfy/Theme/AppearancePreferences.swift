@@ -26,14 +26,6 @@ enum AppearancePreferences {
         return bundle.localizedString(forKey: key, value: key, table: nil)
     }
 
-    static func iconName(_ value: String, isClassicTheme: Bool) -> String? {
-        switch value {
-        case "lilac": return "OpenfyLilac"
-        case "auto": return isClassicTheme ? nil : "OpenfyLilac"
-        default: return nil
-        }
-    }
-
     /// The caller owns scaling, so UIKit, SwiftUI and the kinetic lyrics measurer
     /// can all use the same face without scaling twice.
     static func uiFont(_ choice: FontChoice, size: CGFloat, weight: OpenfyFontWeight) -> PlatformFont {

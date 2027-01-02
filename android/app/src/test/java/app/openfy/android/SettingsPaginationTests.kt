@@ -58,7 +58,7 @@ class SettingsPaginationTests {
                 assertEquals(SettingsPage.Hub, nextBackSettingsPage(page))
             }
         }
-        assertEquals(4, PersonalizationTab.entries.size)
+        assertEquals(3, PersonalizationTab.entries.size)
     }
 
     @Test
@@ -152,7 +152,6 @@ class SettingsPaginationTests {
             "android.settings.wallpaperDesc",
             "android.settings.storageCategoryTitle",
             "android.settings.tabTheme",
-            "android.settings.tabLogo",
             "android.settings.tabFont",
             "android.settings.tabLanguage",
             "settings.personalization.credit",
@@ -184,9 +183,7 @@ class SettingsPaginationTests {
 
     @Test
     fun fallbackBrandingCatalogPresetsResolveCleanlyWithoutFrameworkCrash() {
-        val logos = BrandingCatalog.logos(null)
         val fonts = BrandingCatalog.androidFonts(null)
-        assertTrue(logos.isNotEmpty())
         assertTrue(fonts.isNotEmpty())
         assertTrue(FontStore.isSystemAliasSupported("inter"))
         assertTrue(FontStore.isSystemAliasSupported("sans-serif"))

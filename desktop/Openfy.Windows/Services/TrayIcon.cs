@@ -24,17 +24,6 @@ public sealed class TrayIcon : IDisposable
         Shell_NotifyIcon(0, ref data);
     }
 
-    public void SetIcon(string icoPath)
-    {
-        nint next = LoadImage(0, icoPath, 1, 32, 32, 0x10);
-        if (next == 0) return;
-        nint previous = ownsIcon ? data.Icon : 0;
-        data.Icon = next;
-        ownsIcon = true;
-        Shell_NotifyIcon(1 /* NIM_MODIFY */, ref data);
-        if (previous != 0) DestroyIcon(previous);
-    }
-
     private nint WndProc(nint window, uint message, nint wparam, nint lparam, nuint id, nuint reference)
     {
         if (message is 0x7E or 0x2E0) WindowsIntegration.InvalidateDisplays();

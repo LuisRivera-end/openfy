@@ -20,7 +20,7 @@ type SettingsSubpage =
   | 'report'
   | 'suggest'
 
-type PersonalizationTab = 'theme' | 'logo' | 'font' | 'language'
+type PersonalizationTab = 'theme' | 'font' | 'language'
 
 const VALID_SUBPAGES = new Set<string>([
   '',
@@ -38,7 +38,7 @@ const VALID_SUBPAGES = new Set<string>([
   'suggest',
 ])
 
-const PERSONALIZATION_TABS: readonly PersonalizationTab[] = ['theme', 'logo', 'font', 'language']
+const PERSONALIZATION_TABS: readonly PersonalizationTab[] = ['theme', 'font', 'language']
 
 const props = withDefaults(defineProps<{ subpage?: string }>(), { subpage: '' })
 
@@ -270,7 +270,6 @@ const activeTab = computed<PersonalizationTab>(() => {
 
 const personalizationTabs = computed<{ id: PersonalizationTab; label: string }[]>(() => [
   { id: 'theme', label: t('settings.personalization.tabs.theme') },
-  { id: 'logo', label: t('settings.personalization.tabs.logo') },
   { id: 'font', label: t('settings.personalization.tabs.font') },
   { id: 'language', label: t('settings.personalization.tabs.language') },
 ])
@@ -423,10 +422,6 @@ function moveTab(event: KeyboardEvent) {
       <section v-if="activeTab === 'theme'" id="personalization-panel-theme" class="settings-panel" role="tabpanel" aria-labelledby="personalization-tab-theme">
         <p class="muted settings-card-intro">{{ t('settings.personalization.subtitle') }}</p>
         <ThemePicker />
-      </section>
-
-      <section v-else-if="activeTab === 'logo'" id="personalization-panel-logo" class="settings-panel" role="tabpanel" aria-labelledby="personalization-tab-logo">
-        <LogoPicker />
       </section>
 
       <section v-else-if="activeTab === 'font'" id="personalization-panel-font" class="settings-panel" role="tabpanel" aria-labelledby="personalization-tab-font">

@@ -720,37 +720,6 @@ public sealed partial class MainWindow
                 if (ThemeStartup.FontChoice == BrandingCatalog.DefaultFont && ThemeStartup.CustomFont == null)
                     steps["rubik"] = await VerifyBundledRubikAsync(heading);
             }
-            personalizationTab = "logo";
-            model.ShowLocal("settings", "personalization");
-            if (Ui.IsClay)
-            {
-                await Task.Delay(450); root.UpdateLayout();
-                var logoCard = Elements(catalog).OfType<ClayVisuals.ClayChoice>().Single(card => card.Selected &&
-                    AutomationProperties.GetAutomationId(card) == "clay-logo-" + model.Settings.Logo);
-                Require(logoCard.Background is LinearGradientBrush logoWell &&
-                    logoWell.GradientStops[1].Color == ArtistThemes.Color(ClayVisuals.Tokens.Well) &&
-                    Elements(logoCard).OfType<Border>().Any(border => Equals(border.Tag, ClayVisuals.KeepGeometryTag) &&
-                        border.Width == 22 && border.Background == null && border.Visibility == Visibility.Visible),
-                    "El logotipo seleccionado debe mostrar el hueco y una marca sin relleno.");
-                await CheckClayKeyboardFocus(logoCard, "13-clay-logo-card-focus");
-            }
-            var logoHeading = Elements(catalog).OfType<TextBlock>()
-                .FirstOrDefault(item => item.Text == I18n.T("settings.personalization.logo.title"));
-            if (logoHeading != null)
-            {
-                logoHeading.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.04 });
-                await Capture("13-settings-branding");
-                string savedLogo = model.Settings.Logo;
-                model.Settings.Logo = "lilac";
-                ((App)Application.Current).ApplyLogo();
-                model.ShowLocal("settings", "personalization");
-                Elements(catalog).OfType<TextBlock>()
-                    .FirstOrDefault(item => item.Text == I18n.T("settings.personalization.logo.title"))
-                    ?.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0.04 });
-                await Capture("13-settings-branding-lilac");
-                model.Settings.Logo = savedLogo;
-                ((App)Application.Current).ApplyLogo();
-            }
             personalizationTab = "theme";
             model.ShowLocal("settings", "playback");
             if (Ui.IsClay) { await Task.Delay(450); root.UpdateLayout(); }

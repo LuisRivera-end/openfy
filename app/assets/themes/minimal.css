@@ -163,7 +163,6 @@
   .artist-similar-card,
   .artist-latest-card,
   .theme-card,
-  .logo-card,
   .font-option,
   .lyrics-panel .lyrics-line,
   .menu-action,
@@ -2578,7 +2577,7 @@
 }
 
 /* ==========================================================================
-   10. Settings sections, Personalizacion (ThemePicker, LogoPicker, FontPicker),
+   10. Settings sections, Personalizacion (ThemePicker, FontPicker),
        storage panel, shortcuts & library shortcuts
    ========================================================================== */
 
@@ -2796,24 +2795,21 @@
   container-type: inline-size;
 }
 
-:root[data-theme="minimal"] .theme-grid,
-:root[data-theme="minimal"] .logo-grid {
+:root[data-theme="minimal"] .theme-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
 
 @container (max-width: 679px) {
-  :root[data-theme="minimal"] .theme-grid,
-  :root[data-theme="minimal"] .logo-grid {
+  :root[data-theme="minimal"] .theme-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
   }
 }
 
 @container (max-width: 331px) {
-  :root[data-theme="minimal"] .theme-grid,
-  :root[data-theme="minimal"] .logo-grid {
+  :root[data-theme="minimal"] .theme-grid {
     grid-template-columns: 1fr;
     gap: 12px;
   }
@@ -3004,17 +3000,6 @@
   height: 3px;
   border-radius: 0;
   background-color: var(--line);
-}
-
-:root[data-theme="minimal"] .logo-card-preview {
-  height: 60px;
-  border-radius: var(--lm-radius-control);
-  background-color: var(--bg);
-  border: 1px solid var(--line);
-}
-
-:root[data-theme="minimal"] .logo-card-preview img:not(.is-custom) {
-  border-radius: 50%;
 }
 
 :root[data-theme="minimal"] .font-row {
@@ -3773,8 +3758,7 @@
    ========================================================================== */
 
 @media (max-width: 23rem) {
-  :root[data-theme="minimal"] .theme-grid,
-  :root[data-theme="minimal"] .logo-grid {
+  :root[data-theme="minimal"] .theme-grid {
     grid-template-columns: 1fr;
     gap: 12px;
   }

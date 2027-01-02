@@ -20,7 +20,6 @@ struct PersonalizationView: View {
     @State private var selectedSection = "Tema"
     @AppStorage("openfy.language") private var language = "system"
     @AppStorage("openfy.font") private var font = "openfy"
-    @AppStorage("openfy.logo") private var logo = "auto"
 
     private var hairline: CGFloat {
         1.0 / max(displayScale, 1.0)
@@ -75,17 +74,13 @@ struct PersonalizationView: View {
 
                 chromePreviewSection
 
-                FontAwareSegments(selection: $selectedSection, values: ["Tema", "Logotipo", "Fuente", "Idioma"]) { $0 }
+                FontAwareSegments(selection: $selectedSection, values: ["Tema", "Fuente", "Idioma"]) { $0 }
                     .accessibilityLabel("Personalización")
 
                 if selectedSection == "Tema" {
                     styleSection
                     colorSection
                     modeSection
-                } else if selectedSection == "Logotipo" {
-                    preferenceChoices(selection: $logo, choices: [
-                        ("auto", "Automático"), ("classic", "Clásico"), ("lilac", "Lila")
-                    ])
                 } else if selectedSection == "Fuente" {
                     preferenceChoices(selection: $font, choices: [
                         ("openfy", "Openfy"), ("system", "Sistema"),

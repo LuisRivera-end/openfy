@@ -9,7 +9,7 @@ using UIColorType = global::Windows.UI.ViewManagement.UIColorType;
 namespace Openfy.Windows.Views;
 
 /// <summary>
-/// Chooses the palette, logo, and font before any window exists, from the saved Personalización settings,
+/// Chooses the palette and font before any window exists, from the saved Personalización settings,
 /// so the splash and the main window open in the right appearance, and updates them live.
 /// </summary>
 public static class ThemeStartup
@@ -17,12 +17,6 @@ public static class ThemeStartup
     public static string Theme { get; private set; } = Themes.ClassicId;
     public static string Mode { get; private set; } = Themes.SystemMode;
     public static string Resolved { get; private set; } = "dark";
-    public static string LogoChoice { get; private set; } = BrandingCatalog.AutoLogo;
-    public static ResolvedWindowsLogo Logo { get; private set; } = new(
-        Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.png"),
-        Path.Combine(AppContext.BaseDirectory, "Assets", "Openfy.ico"),
-        false,
-        "classic");
     public static string FontChoice { get; private set; } = BrandingCatalog.DefaultFont;
     public static FontFamily? CustomFont { get; private set; }
     public static bool Light => Resolved == "light";
@@ -43,14 +37,12 @@ public static class ThemeStartup
         {
             var settings = JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllText(Path.Combine(stateDirectory, "settings.json")), Contracts.Json);
             Select(settings?.Theme ?? Themes.ClassicId, settings?.ThemeMode ?? Themes.SystemMode, settings?.ThemeColors);
-            SelectLogo(settings?.Logo ?? BrandingCatalog.AutoLogo, stateDirectory);
             SelectFont(settings?.Font ?? BrandingCatalog.DefaultFont, stateDirectory);
         }
         catch (Exception error)
         {
             LoadError = error is FileNotFoundException or DirectoryNotFoundException ? null : error;
             try { Select(Themes.ClassicId, Themes.SystemMode); } catch { ThemePalette.Current = ThemePalette.Classic; }
-            SelectLogo(BrandingCatalog.AutoLogo, stateDirectory);
             SelectFont(BrandingCatalog.DefaultFont, stateDirectory);
         }
     }
@@ -71,12 +63,6 @@ public static class ThemeStartup
         Mode = mode is "light" or "dark" ? mode : Themes.SystemMode;
         Resolved = Themes.ResolveMode(Theme, Mode, SystemDark());
         ThemePalette.Current = Themes.Get(Theme, Resolved);
-    }
-
-    public static void SelectLogo(string logoChoice, string stateDirectory)
-    {
-        LogoChoice = BrandingCatalog.NormalizeLogoChoice(logoChoice);
-        Logo = Branding.ResolveLogo(LogoChoice, Theme, Resolved, stateDirectory);
     }
 
     public static void SelectFont(string fontChoice, string stateDirectory)

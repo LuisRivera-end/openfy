@@ -3,7 +3,6 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import {
   MAX_CUSTOM_FONTS,
   MAX_CUSTOM_FONT_BYTES,
-  MAX_CUSTOM_LOGO_BYTES,
   USER_FONT_PREFIX,
 } from '../../shared/utils/branding'
 import { parseSfntFont } from '../../shared/utils/font-name'
@@ -23,18 +22,8 @@ export interface CustomFontRecord {
 
 export type CustomFontMeta = Omit<CustomFontRecord, 'data'>
 
-export interface CustomLogoRecord {
-  id: 'custom'
-  png512: ArrayBuffer | Blob
-  previewDataUrl: string
-  updatedAt: number
-}
-
-export const CUSTOM_LOGO_STORAGE_KEY = 'openfy-logo-custom'
-
 class BrandingDatabase extends Dexie {
   fonts!: Table<CustomFontRecord, string>
-  logos!: Table<CustomLogoRecord, string>
 
   constructor() {
     super('openfy-branding')
@@ -42,6 +31,8 @@ class BrandingDatabase extends Dexie {
       fonts: 'id,importedAt',
       logos: 'id',
     })
+    // Imported logos were removed; the table goes with them.
+    this.version(2).stores({ logos: null })
   }
 }
 
@@ -174,86 +165,6 @@ export async function deleteCustomFont(id: string): Promise<void> {
 
 export function fontChoiceFromUserId(id: string): string {
   return `${USER_FONT_PREFIX}${id}`
-}
-
-function loadImageElement(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('No se pudo decodificar la imagen.'))
-    img.src = src
-  })
-}
-
-function renderSquareCanvas(img: HTMLImageElement, size: number): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
-  canvas.width = size
-  canvas.height = size
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas no disponible.')
-  const w = img.naturalWidth || img.width || size
-  const h = img.naturalHeight || img.height || size
-  const side = Math.min(w, h)
-  const sx = Math.max(0, (w - side) / 2)
-  const sy = Math.max(0, (h - side) / 2)
-  ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size)
-  return canvas
-}
-
-function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob(blob => {
-      if (blob) resolve(blob)
-      else reject(new Error('No se pudo generar el PNG.'))
-    }, 'image/png')
-  })
-}
-
-export async function importCustomLogo(file: File): Promise<string> {
-  if (file.size <= 0 || file.size > MAX_CUSTOM_LOGO_BYTES) {
-    throw new Error('LOGO_INVALID')
-  }
-  const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']
-  if (file.type && !allowed.includes(file.type)) {
-    throw new Error('LOGO_INVALID')
-  }
-  const objectUrl = URL.createObjectURL(file)
-  try {
-    const img = await loadImageElement(objectUrl)
-    const canvas512 = renderSquareCanvas(img, 512)
-    const png512 = await (await canvasToPngBlob(canvas512)).arrayBuffer()
-
-    // Compact preview (< 95 KB) cached in localStorage so startup/favicon render before Vue/IndexedDB.
-    let previewDataUrl = renderSquareCanvas(img, 192).toDataURL('image/png')
-    if (previewDataUrl.length > 95_000) {
-      previewDataUrl = renderSquareCanvas(img, 192).toDataURL('image/webp', 0.85)
-    }
-    if (previewDataUrl.length > 95_000) {
-      previewDataUrl = renderSquareCanvas(img, 128).toDataURL('image/png')
-    }
-
-    await requestPersistentStorage()
-    await brandingDatabase().logos.put({
-      id: 'custom',
-      png512,
-      previewDataUrl,
-      updatedAt: Date.now(),
-    })
-    try { localStorage.setItem(CUSTOM_LOGO_STORAGE_KEY, previewDataUrl) } catch {}
-    return previewDataUrl
-  } finally {
-    URL.revokeObjectURL(objectUrl)
-  }
-}
-
-export async function getCustomLogoPreview(): Promise<string | null> {
-  const row = await brandingDatabase().logos.get('custom')
-  return row?.previewDataUrl ?? null
-}
-
-export async function clearCustomLogo(): Promise<void> {
-  await brandingDatabase().logos.delete('custom')
-  try { localStorage.removeItem(CUSTOM_LOGO_STORAGE_KEY) } catch {}
 }
 
 /** Measures rendered width vs generic fallback to detect whether the first family in a CSS stack is installed. */

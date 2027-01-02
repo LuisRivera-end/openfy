@@ -1,19 +1,17 @@
 import { defineStore } from 'pinia'
 import type { ColorChoice, PaletteStyle, ResolvedMode, ThemeColors, ThemeId, ThemeMode } from '../../shared/types/theme'
-import type { FontChoice, LogoChoice } from '../../shared/types/branding'
+import type { FontChoice } from '../../shared/types/branding'
 import { DEFAULT_THEME, DEFAULT_THEME_MODE, isColorTheme, isLiquidTheme, isThemeId, isThemeMode, paletteCss, resolveMode, themeById, themePalette } from '../../shared/utils/themes'
 import { colorChoiceFor, migrateThemeId, normalizeColorChoice, normalizeThemeColors } from '../../shared/utils/theme-colors'
 import { LILAC_SEED } from '../../shared/utils/palette'
 import {
   DEFAULT_FONT,
-  DEFAULT_LOGO,
   customFontIdFromChoice,
-  normalizeLogoChoice,
   normalizeWebFontChoice,
   resolveWebLogo,
   webFontStack,
 } from '../../shared/utils/branding'
-import { CUSTOM_LOGO_STORAGE_KEY, type CustomFontMeta } from '../lib/branding-db'
+import type { CustomFontMeta } from '../lib/branding-db'
 import { bigPictureStyle as normalizeBigPictureStyle, type BigPictureStyle } from '../../shared/utils/kinetic'
 import {
   DEFAULT_SCENES_3D,
@@ -60,7 +58,6 @@ import { mixParseArrangement, type MixArrangement } from '../../shared/utils/mix
 export type TransparencyMode = 'default' | 'on' | 'off'
 export type DropletVariant = 'liquid' | 'clay' | 'minimal'
 const transparencyModes: readonly TransparencyMode[] = ['default', 'on', 'off']
-const APPLE_ICON_SIZES = [120, 152, 167, 180] as const
 const THEME_COLORS_KEY = 'openfy-theme-colors'
 /** Read by the boot script in nuxt.config.ts before first paint. */
 const PALETTE_CACHE_KEY = 'openfy-theme-palette'
@@ -113,9 +110,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
   const themeMode = ref<ThemeMode>(DEFAULT_THEME_MODE)
   /** The colour each coloured style remembers (shared/utils/theme-colors.ts); missing styles use Lila. */
   const themeColors = ref<ThemeColors>({})
-  /** Per-device logo and font preferences. */
-  const logo = ref<LogoChoice>(DEFAULT_LOGO)
-  const customLogoDataUrl = ref<string | null>(null)
+  /** Per-device font preference. */
   const font = ref<FontChoice>(DEFAULT_FONT)
   const customFonts = ref<CustomFontMeta[]>([])
   const brandingNotice = ref('')
@@ -190,11 +185,9 @@ export const useAppearanceStore = defineStore('appearance', () => {
     try { const saved = migrateThemeId(localStorage.getItem('openfy-theme'), 'web'); if (isThemeId(saved)) theme.value = saved } catch {}
     try { themeColors.value = normalizeThemeColors(localStorage.getItem(THEME_COLORS_KEY)) } catch {}
     try { const saved = localStorage.getItem('openfy-theme-mode'); if (isThemeMode(saved)) themeMode.value = saved } catch {}
-    try { logo.value = normalizeLogoChoice(localStorage.getItem('openfy-logo')) } catch {}
-    try {
-      const savedPreview = localStorage.getItem(CUSTOM_LOGO_STORAGE_KEY)
-      if (savedPreview && savedPreview.startsWith('data:image/')) customLogoDataUrl.value = savedPreview
-    } catch {}
+    // The logo is always automatic; drop the choice and the image saved by versions that had a logo picker.
+    try { for (const key of ['openfy-logo', 'openfy-logo-custom']) localStorage.removeItem(key) } catch {}
+    try { document.cookie = 'openfy-logo=; Path=/; Max-Age=0; SameSite=Lax' } catch {}
     try { font.value = normalizeWebFontChoice(localStorage.getItem('openfy-font')) } catch {}
   }
 
@@ -218,9 +211,7 @@ export const useAppearanceStore = defineStore('appearance', () => {
     if (!normalized) return
     themeColors.value = { ...themeColors.value, [style]: normalized }
   }
-  const logoSeed = computed(() => isColorTheme(theme.value) ? palette.value.seed : undefined)
-  const resolvedLogo = computed(() => resolveWebLogo(logo.value, theme.value, resolvedMode.value, customLogoDataUrl.value, logoSeed.value))
-  const logoUrl = computed(() => resolvedLogo.value.logoUrl)
+  const logoUrl = computed(() => resolveWebLogo(theme.value, resolvedMode.value, palette.value.seed))
 
   function apply() {
     if (!import.meta.client) return
@@ -553,39 +544,17 @@ export const useAppearanceStore = defineStore('appearance', () => {
 
   function applyLogo() {
     if (!import.meta.client) return
-    const current = resolvedLogo.value
-    ;(window as { __openfyBootLogo?: string }).__openfyBootLogo = current.logoUrl
+    const url = logoUrl.value
+    ;(window as { __openfyBootLogo?: string }).__openfyBootLogo = url
     // The colour logo is a data: SVG; cache it for the boot script so the splash shows it before hydration.
     try {
-      if (current.faviconUrl.startsWith('data:image/svg+xml')) localStorage.setItem('openfy-logo-color', JSON.stringify({ theme: theme.value, mode: resolvedMode.value, url: current.faviconUrl }))
+      if (url.startsWith('data:image/svg+xml')) localStorage.setItem('openfy-logo-color', JSON.stringify({ theme: theme.value, mode: resolvedMode.value, url }))
       else localStorage.removeItem('openfy-logo-color')
     } catch {}
     const iconTag = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-    if (iconTag) {
-      iconTag.href = current.faviconUrl
-      iconTag.type = current.isCustom ? 'image/png' : 'image/svg+xml'
-    }
-    // Apple touch icons and the web manifest stay on the static PNGs per platform policy.
-    const appleTags = document.querySelectorAll<HTMLLinkElement>('link[rel="apple-touch-icon"]')
-    const baseDir = current.officialId === 'classic' ? '/icons' : `/icons/${current.officialId}`
-    for (const tag of appleTags) {
-      const sizes = tag.getAttribute('sizes') || ''
-      if (current.isCustom && customLogoDataUrl.value) {
-        tag.href = customLogoDataUrl.value
-        continue
-      }
-      const matched = APPLE_ICON_SIZES.find(size => sizes === `${size}x${size}`)
-      tag.href = matched ? `${baseDir}/apple-touch-icon-${matched}.png` : `${baseDir}/apple-touch-icon.png`
-    }
-    const secure = location.protocol === 'https:' ? '; Secure' : ''
-    try { document.cookie = `openfy-logo=${encodeURIComponent(current.manifestLogo)}; Path=/; Max-Age=315360000; SameSite=Lax${secure}` } catch {}
+    if (iconTag) iconTag.href = url
   }
-  watch(resolvedLogo, applyLogo, { immediate: true, flush: 'sync' })
-  watch(logo, value => {
-    const normalized = normalizeLogoChoice(value)
-    if (normalized !== value) { logo.value = normalized; return }
-    try { localStorage.setItem('openfy-logo', normalized) } catch {}
-  })
+  watch([logoUrl, theme, resolvedMode], applyLogo, { immediate: true, flush: 'sync' })
 
   function applyFont() {
     if (!import.meta.client) return
@@ -654,9 +623,6 @@ export const useAppearanceStore = defineStore('appearance', () => {
     isLiquid,
     themeSurface,
     dropletVariant,
-    logo,
-    customLogoDataUrl,
-    resolvedLogo,
     logoUrl,
     font,
     customFonts,

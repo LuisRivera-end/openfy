@@ -2,7 +2,6 @@ package app.openfy.android
 
 import app.openfy.android.ui.BrandingCatalog
 import app.openfy.android.ui.FontNameReader
-import app.openfy.android.ui.LogoCatalogFile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -15,12 +14,10 @@ import org.junit.Test
 import java.io.File
 
 class BrandingTest {
-    private val lenJson = Json { ignoreUnknownKeys = true }
-
     private fun repoRoot(): File {
         return listOf(File("."), File(".."), File("../.."), File("../../.."))
             .map { it.canonicalFile }
-            .firstOrNull { File(it, "shared/branding/logos.json").isFile }
+            .firstOrNull { File(it, "shared/fonts/catalog.json").isFile }
             ?: error("Could not locate repository root from ${File(".").canonicalPath}")
     }
 
@@ -64,41 +61,12 @@ class BrandingTest {
     }
 
     @Test
-    fun launcherVariantResolvesOfficialAndAutoChoices() {
-        assertEquals("classic", BrandingCatalog.launcherVariant("auto", "classic"))
-        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "glass"))
-        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "material"))
-        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "clay"))
-        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "minimal"))
-        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "lilac-glass"))
-        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "lilac-material"))
-        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "lilac-clay"))
-        assertEquals("lilac", BrandingCatalog.launcherVariant("auto", "lilac-minimal"))
-        assertEquals("lilac", BrandingCatalog.launcherVariant("lilac", "classic"))
-        assertEquals("classic", BrandingCatalog.launcherVariant("classic", "glass"))
-        assertEquals("classic", BrandingCatalog.launcherVariant("custom", "glass"))
-        assertEquals("classic", BrandingCatalog.launcherVariant(null, "classic"))
-        assertEquals("lilac", BrandingCatalog.launcherVariant("unknown", "glass"))
-    }
-
-    @Test
-    fun normalizesLogoAndFontChoicesAndMatchesSharedLogos() {
-        assertEquals("auto", BrandingCatalog.normalizeLogo("auto"))
-        assertEquals("custom", BrandingCatalog.normalizeLogo("custom"))
-        assertEquals("classic", BrandingCatalog.normalizeLogo("classic"))
-        assertEquals("lilac", BrandingCatalog.normalizeLogo("lilac"))
-        assertEquals("auto", BrandingCatalog.normalizeLogo("unknown"))
-
+    fun normalizesFontChoices() {
         assertEquals("openfy", BrandingCatalog.normalizeFont(null))
         assertEquals("openfy", BrandingCatalog.normalizeFont("unknown"))
         assertEquals("openfy", BrandingCatalog.normalizeFont("custom:short"))
         assertEquals("openfy", BrandingCatalog.normalizeFont("custom:GGGGGGGGGGGGGGGG"))
         assertEquals("custom:0123456789abcdef", BrandingCatalog.normalizeFont("custom:0123456789abcdef"))
         assertEquals("serif", BrandingCatalog.normalizeFont("serif"))
-
-        val logosJson = File(repoRoot(), "shared/branding/logos.json").readText()
-        val parsed = lenJson.decodeFromString<LogoCatalogFile>(logosJson).logos
-        assertEquals(BrandingCatalog.logos(null).map { it.id }, parsed.map { it.id })
-        assertEquals(BrandingCatalog.logos(null).map { it.androidAlias }, parsed.map { it.androidAlias })
     }
 }

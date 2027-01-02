@@ -6,14 +6,10 @@ import contract from '../fixtures/font-name-contract.json'
 import { parseSfntFont } from '../../shared/utils/font-name'
 import {
   DEFAULT_FONT,
-  DEFAULT_LOGO,
   FONT_CATALOG,
-  OFFICIAL_LOGOS,
   WEB_FONT_PRESETS,
   customFontIdFromChoice,
   isFontChoice,
-  isLogoChoice,
-  normalizeLogoChoice,
   normalizeWebFontChoice,
   resolveChromeWebLogo,
   resolveWebLogo,
@@ -46,34 +42,9 @@ describe('branding contract', () => {
     expect(() => parseSfntFont(bogus)).toThrow()
   })
 
-  it('validates logo and font catalogs and resolves web variants', () => {
-    expect(OFFICIAL_LOGOS.map(l => l.id)).toEqual(['classic', 'lilac'])
+  it('validates the font catalog and choices', () => {
     expect(WEB_FONT_PRESETS.length).toBeGreaterThanOrEqual(13)
     expect(FONT_CATALOG.some(f => f.id === DEFAULT_FONT)).toBe(true)
-
-    expect(isLogoChoice('auto')).toBe(true)
-    expect(isLogoChoice('classic')).toBe(true)
-    expect(isLogoChoice('lilac')).toBe(true)
-    expect(isLogoChoice('custom')).toBe(true)
-    expect(isLogoChoice('yellow')).toBe(false)
-    expect(normalizeLogoChoice('unknown')).toBe(DEFAULT_LOGO)
-
-    expect(resolveWebLogo('auto', 'classic', 'dark').logoUrl).toBe('/icons/openfy.svg')
-    expect(resolveWebLogo('auto', 'glass', 'dark').logoUrl).toBe('/icons/lilac/openfy.svg')
-    expect(resolveWebLogo('auto', 'glass', 'light').logoUrl).toBe('/icons/lilac-light/openfy.svg')
-    expect(resolveWebLogo('auto', 'clay', 'dark').logoUrl).toBe('/icons/lilac/openfy.svg')
-    expect(resolveWebLogo('auto', 'clay', 'light').logoUrl).toBe('/icons/lilac-light/openfy.svg')
-    expect(resolveWebLogo('auto', 'minimal', 'dark').logoUrl).toBe('/icons/lilac/openfy.svg')
-    expect(resolveWebLogo('auto', 'minimal', 'light').logoUrl).toBe('/icons/lilac-light/openfy.svg')
-    expect(resolveWebLogo('classic', 'glass', 'dark').logoUrl).toBe('/icons/openfy.svg')
-    expect(resolveWebLogo('lilac', 'classic', 'dark').manifestLogo).toBe('lilac')
-    expect(resolveWebLogo('custom', 'classic', 'dark', null).logoUrl).toBe('/icons/openfy.svg')
-    expect(resolveWebLogo('custom', 'classic', 'dark', 'data:image/png;base64,abc')).toMatchObject({
-      variant: 'custom',
-      isCustom: true,
-      logoUrl: 'data:image/png;base64,abc',
-      manifestLogo: 'classic',
-    })
 
     expect(isFontChoice('openfy')).toBe(true)
     expect(isFontChoice('custom:0123456789abcdef')).toBe(true)
@@ -82,37 +53,28 @@ describe('branding contract', () => {
     expect(customFontIdFromChoice('custom:0123456789abcdef')).toBe('0123456789abcdef')
     expect(webFontStack('custom:0123456789abcdef')).toContain('"openfy-user-0123456789abcdef"')
 
-    const classicManifest = buildWebManifest(null)
-    expect(classicManifest.id).toBe('/')
-    expect(classicManifest.icons[0]!.src).toBe('/icons/icon-192.png')
-    const lilacManifest = buildWebManifest('lilac')
-    expect(lilacManifest.id).toBe('/')
-    expect(lilacManifest.icons[0]!.src).toBe('/icons/lilac/icon-192.png')
-    expect(buildWebManifest('unknown').icons[0]!.src).toBe('/icons/icon-192.png')
-
-    const expectedTintAccent = colorLogo('#471408').accent.toLowerCase()
-    for (const theme of ['classic', 'glass', 'clay', 'minimal'] as const) {
-      for (const mode of ['dark', 'light'] as const) {
-        const base = resolveWebLogo('auto', theme, mode)
-        expect(resolveChromeWebLogo(base, 'auto', null)).toBe(base)
-        const tinted = resolveChromeWebLogo(base, 'auto', '#471408')
-        expect(tinted.variant).toBe('tinted')
-        expect(decodeURIComponent(tinted.logoUrl)).toContain(expectedTintAccent)
-        // Always renders dark variant because tinted page chrome is always dark.
-        expect(decodeURIComponent(tinted.logoUrl)).toContain(colorLogo('#471408').bg.toLowerCase())
-      }
-    }
-    const lilacBase = resolveWebLogo('lilac', 'classic', 'light')
-    expect(decodeURIComponent(resolveChromeWebLogo(lilacBase, 'lilac', '#471408').logoUrl)).toContain(expectedTintAccent)
-    const explicitClassic = resolveWebLogo('classic', 'clay', 'dark')
-    expect(resolveChromeWebLogo(explicitClassic, 'classic', '#471408')).toBe(explicitClassic)
-    const customLogo = resolveWebLogo('custom', 'clay', 'dark', 'data:image/png;base64,abc')
-    expect(resolveChromeWebLogo(customLogo, 'custom', '#471408')).toBe(customLogo)
-    const missingCustom = resolveWebLogo('custom', 'clay', 'dark', null)
-    expect(decodeURIComponent(resolveChromeWebLogo(missingCustom, 'custom', '#471408').logoUrl)).toContain(expectedTintAccent)
   })
 
-  it('keeps generated web, Windows, and Android branding icons and aliases in sync', () => {
+  it('follows the style colour inside Openfy and keeps the original icon outside', () => {
+    expect(resolveWebLogo('classic', 'dark', '#1a73e8')).toBe('/icons/openfy.svg')
+    for (const theme of ['glass', 'clay', 'minimal'] as const) {
+      const dark = decodeURIComponent(resolveWebLogo(theme, 'dark', '#1a73e8'))
+      const light = decodeURIComponent(resolveWebLogo(theme, 'light', '#1a73e8'))
+      expect(dark).toContain(colorLogo('#1a73e8').accent.toLowerCase())
+      expect(light).toContain(colorLogo('#1a73e8').lightAccent.toLowerCase())
+    }
+    expect(buildWebManifest().id).toBe('/')
+    expect(buildWebManifest().icons[0]!.src).toBe('/icons/icon-192.png')
+
+    const base = resolveWebLogo('classic', 'light')
+    expect(resolveChromeWebLogo(base, null)).toBe(base)
+    // Tinted page chrome is always dark.
+    const tinted = decodeURIComponent(resolveChromeWebLogo(base, '#471408'))
+    expect(tinted).toContain(colorLogo('#471408').accent.toLowerCase())
+    expect(tinted).toContain(colorLogo('#471408').bg.toLowerCase())
+  })
+
+  it('keeps generated web and Windows icons in sync', () => {
     expect(() => execFileSync(process.execPath, ['scripts/create-icons.mjs', '--check'], { stdio: 'pipe', cwd: root })).not.toThrow()
   })
 })
