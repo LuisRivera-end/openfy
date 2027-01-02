@@ -35,7 +35,7 @@ onMounted(() => document.addEventListener('keydown', escape))
 onBeforeUnmount(() => document.removeEventListener('keydown', escape))
 </script>
 <template>
-  <main class="of-social of-native" :class="{ 'of-windows': windows, 'of-overlay': !windows && route === 'share', 'of-drawer': drawer, 'of-publication': route === 'playlist', 'of-profile': route === 'share' }">
+  <main class="of-social of-native" :class="{ 'of-windows': windows, 'of-mac': c.host.platform === 'Mac' && !drawer && route !== 'share', 'of-overlay': !windows && route === 'share', 'of-drawer': drawer, 'of-publication': route === 'playlist', 'of-profile': route === 'share' }">
     <header v-if="route !== 'share'" class="of-head">
       <button class="of-title" @click="emit('go', 'friends')">Amigos</button>
       <div v-if="!s.busy" class="of-actions">
@@ -75,6 +75,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', escape))
 /* Android keeps the native profile behind this transparent page. */
 html.of-clear,html.of-clear body {background:none}
 .of-social.of-overlay.of-profile {background:none;min-height:0}
+/* The floating player stays above the page: a dialog dims all of it and its content ends before the player. */
+.of-social.of-mac {padding-bottom:118px}
+.of-social.of-mac .of-dialog[open] {padding-bottom:106px}
 /* The native overlay owns the scrim. Measure natural height so the WebView only covers the sheet. */
 .of-windows.of-profile .of-dialog[open]:has(.of-sheet-collection) {
   padding:0;align-items:flex-start;background:var(--of-surface)

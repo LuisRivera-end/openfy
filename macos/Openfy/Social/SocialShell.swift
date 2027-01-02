@@ -46,7 +46,6 @@ struct SocialPageLayer: View {
             if let form = model.pageForm {
                 SocialFormView(form: form)
                     .id(ObjectIdentifier(form))
-                    .padding(.bottom, ShellMetrics.floatingHeightWide + ShellMetrics.floatingBottomGapWide + 8)
             } else if let person = view.profile, view.showsProfile {
                 SocialProfilePage(model: model, view: view, person: person) { value in
                     if abs(value - wash) > 0.04 || value == 0 && wash != 0 { wash = value }

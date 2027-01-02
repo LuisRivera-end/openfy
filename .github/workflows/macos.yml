@@ -70,6 +70,14 @@ on:
         description: 'Universal, firma, DMG y arranque desde el DMG'
         type: boolean
         default: false
+      tag:
+        description: 'Etiqueta de la beta, por ejemplo v1.0.0-build.1798400000 (prepara el paquete; sin publicar no tiene que existir)'
+        type: string
+        default: ''
+      publish:
+        description: 'Subir el DMG y su manifiesto a esa publicación, que debe ser preliminar'
+        type: boolean
+        default: false
       provocar:
         description: 'Fallo provocado en «estabilidad», para comprobar que el trabajo falla'
         type: choice
@@ -630,12 +638,17 @@ jobs:
 
   package:
     name: Paquete universal
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.paquete }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.paquete || inputs.tag != '') }}
     runs-on: macos-26
     timeout-minutes: 60
     env:
       OPENFY_SOCIAL_ORIGIN: ${{ vars.OPENFY_SOCIAL_ORIGIN }}
+      TAG: ${{ inputs.tag }}
     steps:
+      # Publishing starts from the tag itself, so the tests of this run cover exactly what is uploaded.
+      - name: Comprobar que se publica desde la etiqueta
+        if: ${{ inputs.publish }}
+        run: test -n "$TAG" && test "$GITHUB_REF" = "refs/tags/$TAG"
       - *checkout
       - *node
       - *preparar
@@ -650,3 +663,35 @@ jobs:
             macos/build/paquete
             build/ips
           retention-days: 7
+
+  publish:
+    name: Publicar la beta
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' && inputs.publish }}
+    needs: [test, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-paquete
+          path: dist
+      - name: Subir el DMG, el manifiesto y SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd "$(dirname "$(find dist -name Openfy-macos.dmg)")"
+          # The stable clients must never see the Mac beta.
+          test "$(gh release view "$TAG" -R "$REPO" --json isPrerelease --jq '.isPrerelease')" = true
+          test "$(jq -r '"v\(.version)-build.\(.buildVersion) \(.sha256)"' openfy-macos-update.json)" = "$TAG $(sha256sum Openfy-macos.dmg | cut -d' ' -f1)"
+          gh release download "$TAG" -R "$REPO" -p SHA256SUMS.txt -O SHA256SUMS.txt 2>/dev/null || touch SHA256SUMS.txt
+          for file in Openfy-macos.dmg openfy-macos-update.json; do
+            awk -v name="*$file" '$2 != name' SHA256SUMS.txt > sums.tmp
+            sha256sum -b "$file" >> sums.tmp
+            mv sums.tmp SHA256SUMS.txt
+          done
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" -R "$REPO" --clobber Openfy-macos.dmg openfy-macos-update.json SHA256SUMS.txt
