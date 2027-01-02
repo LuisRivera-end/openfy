@@ -772,3 +772,5 @@
 "errors.fileOnOtherDevice" = "El archivo está en tu otro equipo. Abre Openfy allí para reproducirlo.";
 "release.beta" = "beta";
 "releaseNotes.preReleaseVersion" = "%@ pre-release";
+"Expandido" = "Expandido";
+"Contraído" = "Contraído";

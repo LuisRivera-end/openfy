@@ -173,7 +173,7 @@ struct FormList: View {
         case "select": if node.segmented { segments(node) } else { menu(node) }
         case "details":
             DisclosureGroup { caption(node.text, ink.muted, 14).padding(.top, 6) } label: { caption(node.label, ink.text, 15, bold: true) }
-                .tint(ink.muted)
+                .disclosureGroupStyle(FormDisclosure(ink: ink))
         case "progress": ProgressView().progressViewStyle(.linear).tint(ink.accent).accessibilityLabel(Text(verbatim: node.label))
         case "portrait": FormPortrait(node: node, ink: ink, host: host, input: input)
         case "crop": FormCrop(node: node, route: route, ink: ink, host: host)
@@ -390,4 +390,27 @@ extension View {
         }
     }
     #endif
+}
+
+/// The system arrow ignores the tint and turns black on dark backgrounds.
+private struct FormDisclosure: DisclosureGroupStyle {
+    @Environment(\.accessibilityReduceMotion) private var still
+    let ink: FormInk
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(still ? nil : .easeOut(duration: 0.18)) { configuration.isExpanded.toggle() } } label: {
+                HStack(spacing: 8) {
+                    configuration.label
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(ink.muted)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0)).accessibilityHidden(true)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(Text(configuration.isExpanded ? "Expandido" : "Contraído"))
+            if configuration.isExpanded { configuration.content }
+        }
+    }
 }
