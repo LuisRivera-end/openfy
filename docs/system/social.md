@@ -128,7 +128,10 @@ Los medios nuevos pasan por la cola de moderación. El operador designado puede 
 | --- | --- | --- | --- | --- |
 | Acceso y registro | WinUI | Compose | SwiftUI | Vue |
 | Editar perfil | WinUI | Compose | SwiftUI | Vue |
-| Privacidad, cuenta, copia, playlists, compartir, Conectar cerca y moderación | Página temporal, pendiente | Página temporal, pendiente | Página temporal, pendiente | Vue |
+| Privacidad y revisión antes de abrir la cuenta | WinUI | Compose | SwiftUI | Vue |
+| Cuenta, copia, playlists, compartir, Conectar cerca y moderación | Página temporal, pendiente | Página temporal, pendiente | Página temporal, pendiente | Vue |
+
+La vista previa de los permisos se calcula en `social/client/permissions.ts` con las mismas reglas que el servicio. La web la muestra en una tabla y las apps en una línea por visitante. Solo Windows y la web ancha mencionan Discord.
 
 Las contraseñas nunca vuelven en el estado publicado. Google sigue abriéndose en el navegador del sistema porque exige su propia página de consentimiento.
 

@@ -189,6 +189,26 @@ class SocialDeviceTest {
                 compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
                 waitFor("profile without browser") { has(button("Editar perfil")) && compose.runOnUiThread { browsers() } == 0 }
 
+                fun privacy(key: String) = session.forms["privacy"]?.nodes?.firstOrNull { it.key == key }
+                compose.runOnUiThread { session.command("privacy") }
+                waitFor("native privacy") { has(hasTestTag("form-discover")) }
+                assertEquals("Privacy must not open a browser", 0, compose.runOnUiThread { browsers() })
+                snapshot("friends-privacy")
+                compose.runOnUiThread { session.input("privacy", "audience.last", JsonPrimitive("selected")) }
+                waitFor("people") { has(hasTestTag("form-audience.last.query")) }
+                tap("Vista previa de los permisos")
+                waitFor("permissions") { has(hasText("Invitado: nada", substring = true)) }
+                compose.onNodeWithTag("form-preview").performScrollTo()
+                snapshot("friends-privacy-people")
+                compose.runOnUiThread { session.input("privacy", "audience.last", JsonPrimitive("friends")); session.input("privacy", "discover", JsonPrimitive(false)) }
+                waitFor("choices") { privacy("audience.last")?.value == JsonPrimitive("friends") && privacy("discover")?.value == JsonPrimitive(false) }
+                tap("Guardar privacidad")
+                waitFor("saved privacy") { session.view?.route == "mine" && has(button("Editar perfil")) }
+                compose.runOnUiThread { session.command("privacy") }
+                waitFor("stored choices") { privacy("audience.last")?.value == JsonPrimitive("friends") && privacy("discover")?.value == JsonPrimitive(false) }
+                compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                waitFor("profile after privacy") { session.view?.route == "mine" && has(button("Editar perfil")) }
+
                 tap("Buscar personas")
                 waitFor("search over the profile") { has(hasTestTag("friends-drawer")) && has(hasTestTag("friends-query")) }
                 compose.onNodeWithTag("friends-query").performTextInput("nadie_con_este_nombre")

@@ -35,7 +35,7 @@ final class SocialSession: FormHost {
     private(set) var palette: FriendsArt<[String: String]>?
     private(set) var forms: [String: FriendsFormView] = [:]
     /// Forms that SwiftUI draws.
-    nonisolated static let nativeForms = ["auth", "edit"]
+    nonisolated static let nativeForms = ["auth", "edit", "privacy"]
     private(set) var formPictures: [String: FormPicture] = [:]
     private(set) var picked: FriendsMedia?
     /// What the open form wants from the photo library: `avatar` or `banner`.

@@ -358,7 +358,7 @@ function back() {
       <p v-else class="of-note">Comprueba qué quedará visible. Elige qué hacer con cada solicitud antes de confirmar.</p>
       <h3>Quién puede ver tu música</h3>
       <AudiencePicker v-for="signal in signals" :key="signal" v-model="draft.privacy[signal]" :client="c" :label="signalsLabels[signal]" @identified="identify"/>
-      <p class="of-hint">La sesión privada oculta las tres señales en todos tus dispositivos y en Discord. El historial permanece en tu equipo.</p>
+      <p class="of-hint">La sesión privada oculta las tres señales en todos tus dispositivos<span class="of-wide"> y en Discord</span>. El historial permanece en tu equipo.</p>
       <PermissionPreview :me="me" :visibility="draft.visibility" :names="names" :privacy="draft.privacy" :private-session="s.pending || s.privateUntil > s.now"/>
       <template v-if="page === 'review'">
         <h3>Listas compartidas</h3>

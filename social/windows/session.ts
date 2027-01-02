@@ -15,6 +15,7 @@ import { windowsProfile } from '../native/windows-profile'
 import { openForm, type OpenForm } from '../native/forms/model'
 import { accessForm } from '../native/forms/access'
 import { editForm } from '../native/forms/edit'
+import { privacyForm } from '../native/forms/privacy'
 import { attachStore, readSecure, writeSecure, erase } from './records'
 
 // Send the exact same material colours as the web shell, including light profiles.
@@ -81,7 +82,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone' = 'Wind
   let native: string[] = []
   const open = new Map<string, { list: string, visit: number, form: OpenForm }>()
   const nativeForm = (name: string) => native.includes(name) && name in creators
-  const creators = { auth: accessForm, edit: editForm }
+  const creators = { auth: accessForm, edit: editForm, privacy: privacyForm }
   function syncNative() {
     const wanted = new Map(([[page.base, page.baseList], [page.route, page.list]] as const).filter(([name]) => name && nativeForm(name)))
     for (const [name, item] of open) {

@@ -12,7 +12,7 @@ namespace Openfy.Windows.Views;
 public sealed partial class MainWindow
 {
     /// <summary>The rest still open a temporary page.</summary>
-    private static readonly string[] NativeForms = ["auth", "edit"];
+    private static readonly string[] NativeForms = ["auth", "edit", "privacy"];
     private sealed record FormView(string Route, int Visit, string Title, string Back, bool Busy, FormNode[] Nodes, FormSheet? Sheet);
     private sealed record FormSheet(string Key, string Title, bool Locked, FormNode[] Nodes);
     private sealed record FormOption(string Value, string Label, string? Icon);

@@ -472,6 +472,23 @@ final class FriendsTests: XCTestCase {
         session.command("mine")
         try await wait("editor closed") { session.view?.route == "mine" && session.pages.isEmpty }
 
+        func privacy(_ key: String) -> FormNode? { session.forms["privacy"]?.nodes.first { $0.key == key } }
+        session.command("privacy")
+        try await wait("native privacy") { privacy("submit") != nil }
+        XCTAssertTrue(session.pages.isEmpty, "Privacidad no debe abrir un navegador.")
+        try await capture(window, name: "Amigos-iOS-privacidad")
+        session.input("privacy", "audience.last", "selected", nil)
+        try await wait("people") { privacy("audience.last.query") != nil }
+        session.input("privacy", "audience.last", "friends", nil)
+        session.input("privacy", "discover", false, nil)
+        try await wait("choices") { privacy("audience.last")?.written == "friends" && privacy("discover")?.on == false }
+        session.input("privacy", "submit", nil, nil)
+        try await wait("saved privacy") { session.view?.route == "mine" }
+        session.command("privacy")
+        try await wait("stored choices") { privacy("audience.last")?.written == "friends" && privacy("discover")?.on == false }
+        session.command("back")
+        try await wait("privacy closed") { session.view?.route == "mine" }
+
         session.command("friends")
         try await wait("friends") { session.view?.route == "friends" }
         session.command("private")

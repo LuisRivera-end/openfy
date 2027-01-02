@@ -78,7 +78,8 @@ internal fun FormControl(social: SocialState, route: String, node: FormNode, for
                 social.input(route, node.key, JsonPrimitive(it))
             }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 FriendsText(node.label, colors.text, 15, Modifier.weight(1f))
-                Switch(on, null, enabled = !node.disabled, colors = SwitchDefaults.colors(checkedTrackColor = colors.accent, checkedThumbColor = colors.onAccent))
+                Switch(on, null, enabled = !node.disabled, colors = SwitchDefaults.colors(checkedTrackColor = colors.accent, checkedThumbColor = colors.onAccent,
+                    uncheckedTrackColor = colors.lift, uncheckedThumbColor = colors.muted, uncheckedBorderColor = colors.muted))
             }
         }
         "select" -> if (node.segmented) Row(tag.fillMaxWidth().selectableGroup().semantics { contentDescription = node.label }, Arrangement.spacedBy(8.dp)) {

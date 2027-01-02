@@ -508,7 +508,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
 
     private companion object {
         /** Forms that Compose draws. The rest still open a temporary page. */
-        val NATIVE_FORMS = listOf("auth", "edit")
+        val NATIVE_FORMS = listOf("auth", "edit", "privacy")
         const val LIBRARY_ERROR = "No se pudo leer o guardar la biblioteca en este teléfono."
     }
 }

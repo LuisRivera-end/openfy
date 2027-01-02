@@ -12,7 +12,7 @@ El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción
 
 ## Amigos
 
-[Openfy Social](../../system/social.md) no mantiene ningún navegador abierto. La sesión, la lista, la búsqueda, las relaciones, los perfiles y el resumen de Inicio son nativos. El acceso y la edición del perfil [se dibujan con SwiftUI](../../system/social.md#formularios-nativos). Los demás formularios (privacidad, cuenta, biblioteca privada, Conectar cerca, playlists y moderación) abren un `WKWebView` local, que se destruye al salir.
+[Openfy Social](../../system/social.md) no mantiene ningún navegador abierto. La sesión, la lista, la búsqueda, las relaciones, los perfiles y el resumen de Inicio son nativos. El acceso, la edición del perfil y la privacidad [se dibujan con SwiftUI](../../system/social.md#formularios-nativos). Los demás formularios (cuenta, biblioteca privada, Conectar cerca, playlists y moderación) abren un `WKWebView` local, que se destruye al salir.
 
 | Pieza | Función |
 |---|---|

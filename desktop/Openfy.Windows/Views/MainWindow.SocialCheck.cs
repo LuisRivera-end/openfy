@@ -270,12 +270,20 @@ public sealed partial class MainWindow
                 if (still != bannerImage.Source) throw new IOException("El banner no quedó en pausa.");
             }
             await Native("mine", "privacy");
-            await WaitFor("button('Guardar privacidad')", "No se abrió Privacidad.");
-            await socialCore!.ExecuteScriptAsync("""
-                const toggle = [...document.querySelectorAll('label')].find(l=>l.textContent.includes('Conectar cerca')).querySelector('input');
-                if (toggle.checked) toggle.click();
-                button('Guardar privacidad').click();
-                """);
+            FormNode? PrivacyNode(string key) => friendsForms.GetValueOrDefault("privacy")?.Nodes.FirstOrDefault(n => n.Key == key);
+            await Native("privacy", extra: () => PrivacyNode("submit") != null);
+            if (socialBrowser != null) throw new IOException("Privacidad abrió un navegador.");
+            FormInput("privacy", "audience.last", "selected");
+            await Native("privacy", "form.audience.last.find");
+            await Native("privacy", extra: () => PrivacyNode("audience.last.query") != null && PrivacyNode("submit")?.Disabled != true);
+            if (args.Contains("--social-capture")) {
+                await Task.Delay(400);
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "privacy.png"));
+            }
+            FormInput("privacy", "audience.last", "onlyMe");
+            FormInput("privacy", "discover", false);
+            await Native("privacy", extra: () => PrivacyNode("discover")?.Value.ValueKind == JsonValueKind.False && PrivacyNode("audience.last.query") == null);
+            await Native("privacy", "form.submit");
             await Native("mine", extra: () => friendsScroll?.IsLoaded == true && profilePalette != null);
             await Native("mine", extra: () => !frameTintAnimating && profileTint != null &&
                 frameBackground.Color == ArtistThemes.Color(profileTint.Background) &&
@@ -408,7 +416,7 @@ public sealed partial class MainWindow
             var sampleSong = new YouTubeSong("qaProfile01", "Horizonte", ["Aurora Ríos"], null, null, 189);
             foreach (var (target, expected) in new[] {
                 ("mine", ""), ("edit", ""),
-                ("privacy", "button('Guardar privacidad')"), ("account", "button('Cerrar sesión')")
+                ("privacy", ""), ("account", "button('Cerrar sesión')")
             }) {
                 if (target == "mine" && args.Contains("--social-capture")) {
                     if (layout) SetProfileIdentity(sidebarIdentity! with { Anthem = sampleSong });
@@ -439,6 +447,7 @@ public sealed partial class MainWindow
                 if (target == "edit") await Native("mine", "edit");
                 if (target == "mine") await Native("mine", extra: () => friendsScroll?.IsLoaded == true);
                 else if (target == "edit") await Native("edit", extra: () => friendsForms.GetValueOrDefault("edit")?.Nodes.Any(n => n.Key == "portrait") == true);
+                else if (target == "privacy") await Native("privacy", extra: () => friendsForms.GetValueOrDefault("privacy")?.Nodes.Any(n => n.Key == "submit") == true);
                 else await WaitFor(expected, "Destino del perfil incorrecto: " + target);
                 if (target == "mine") {
                     if (layout) {
@@ -521,7 +530,7 @@ public sealed partial class MainWindow
                     CheckClayTopBar(false);
                     continue;
                 }
-                if (target == "privacy") {
+                if (target == "account") {
                     var page = socialCore!;
                     double initial = model.Volume;
                     await page.ExecuteScriptAsync("document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'m',bubbles:true,cancelable:true}))");
