@@ -452,7 +452,23 @@ final class FriendsTests: XCTestCase {
         try await wait("picker closed") { session.view?.route == "mine" && session.pages.isEmpty }
 
         session.command("edit")
-        try await form(session, "edit", "button('Cambiar banner')")
+        func portrait() -> FormNode? { session.forms["edit"]?.nodes.first { $0.key == "portrait" } }
+        try await wait("native editor") { portrait() != nil }
+        XCTAssertTrue(session.pages.isEmpty, "El editor no debe abrir un navegador.")
+        try await capture(window, name: "Amigos-iOS-editar")
+        session.input("edit", "portrait", "banner", nil)
+        try await wait("banner menu") { session.forms["edit"]?.sheet?.key == "menu" }
+        session.input("edit", "@dismiss", nil, nil)
+        try await wait("menu closed") { session.forms["edit"]?.sheet == nil }
+        let gif = try XCTUnwrap(Data(base64Encoded: "R0lGODlhDAAEAPAAAPjstvbYsyH/C05FVFNDQVBFMi4wAwEAAAAh+QQAKAAAACwAAAAADAAEAAAIDgABCBxIsKDBgwgTDgwIACH5BAAoAAAALAAAAAAMAAQAgPjstvbYswgOAAMIHEiwoMGDCBMODAgAOw=="))
+        let file = folder.appendingPathComponent("banner.gif")
+        try gif.write(to: file)
+        await session.openPicked("edit", file, banner: true)
+        try await wait("crop") { session.forms["edit"]?.sheet?.key == "crop" && session.picked?.animated == true }
+        session.savePicked("edit", FriendsCrop())
+        try await wait("uploaded banner", seconds: 60) { session.forms["edit"]?.sheet == nil && portrait()?.banner != nil }
+        XCTAssertEqual(session.view?.error, "")
+        try await capture(window, name: "Amigos-iOS-banner")
         session.command("mine")
         try await wait("editor closed") { session.view?.route == "mine" && session.pages.isEmpty }
 
