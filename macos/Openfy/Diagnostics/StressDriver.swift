@@ -310,7 +310,7 @@ final class StressDriver {
             try await pause(700)
             for (target, text) in [("edit", "Guardar perfil"), ("privacy", "Guardar privacidad")] {
                 social.command(target)
-                try await rehearsal.page("button('\(text)')")
+                if target == "edit" { try await rehearsal.node(target, "submit") } else { try await rehearsal.page("button('\(text)')") }
                 social.command("back")
                 try await rehearsal.route("mine")
             }
