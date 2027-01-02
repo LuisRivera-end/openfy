@@ -103,6 +103,12 @@ public sealed partial class MainWindow
                 if (FindAction(VisualTreeHelper.GetChild(parent, i), id) is { } found) return found;
             return null;
         }
+        static FrameworkElement? FindControl(DependencyObject parent, string id) {
+            if (parent is FrameworkElement view && AutomationProperties.GetAutomationId(view) == id) return view;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                if (FindControl(VisualTreeHelper.GetChild(parent, i), id) is { } found) return found;
+            return null;
+        }
         async Task Native(string route, string? action = null, Func<bool>? extra = null)
         {
             for (int i = 0; i < 160; i++) {
@@ -158,24 +164,38 @@ public sealed partial class MainWindow
                 await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "welcome-native.png"));
             }
             await Native("friends", "login");
-            await WaitFor("button('Crear cuenta de Openfy') && document.body.innerText.includes('Entorno local de pruebas')", "El servidor no es de ensayo.");
-            await WaitFor("!document.querySelector('input[type=url]') && !document.body.innerText.includes('127.0.0.1')", "Se mostró una dirección técnica.");
-            await socialCore!.ExecuteScriptAsync("button('Crear cuenta de Openfy').click()");
-            await WaitFor("document.querySelector('.of-login input[autocomplete=username]')", "No se abrió el registro.");
-            await socialCore!.ExecuteScriptAsync("""
-                const testUser='win_'+Math.random().toString(36).slice(2,10);
-                fill('input[type=email]',testUser+'@example.test');
-                fill('input[type=password]','Solo-para-pruebas');
-                fill('input[autocomplete=username]',testUser);
-                document.querySelector('.of-login input[type=checkbox]').click();
-                """);
-            if (banner || layout) await socialCore!.ExecuteScriptAsync("fill('input[type=email]','moderador@example.test')");
-            if (layout) await socialCore!.ExecuteScriptAsync("""
-                fill('input[autocomplete=username]','aurora');
-                fill('input[maxlength="48"]','Aurora Ríos');
-                button('Pública').click();
-                """);
-            await socialCore!.ExecuteScriptAsync("button('Crear perfil').click()");
+            FormNode? Node(string key) => friendsForms.GetValueOrDefault("auth")?.Nodes.FirstOrDefault(n => n.Key == key);
+            await Native("auth", extra: () => Node("local") != null);
+            if (friendsForms["auth"].Nodes.Any(n => (n.Text + n.Label).Contains("127.0.0.1"))) throw new IOException("Se mostró una dirección técnica.");
+            if (args.Contains("--social-capture")) {
+                await Task.Delay(350);
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "access-native.png"));
+            }
+            await Native("auth", "form.switch");
+            await Native("auth", extra: () => Node("terms") != null);
+            async Task Fill(string key, string value) {
+                switch (FindControl(socialLayer!, "friends.form." + key)) {
+                    case PasswordBox secret: secret.Password = value; break;
+                    case TextBox box: box.Text = value; break;
+                    default: throw new IOException("Falta el campo " + key);
+                }
+                await Native("auth", extra: () => Node(key) is { } sent && (key == "password" ? sent.Seq > 0 && sent.Value.ValueKind == System.Text.Json.JsonValueKind.Undefined : sent.Written == value));
+            }
+            var handle = layout ? "aurora" : "win_" + Guid.NewGuid().ToString("N")[..8];
+            await Fill("email", banner || layout ? "moderador@example.test" : handle + "@example.test");
+            await Fill("password", "Solo-para-pruebas");
+            await Fill("handle", handle);
+            if (layout) {
+                await Fill("name", "Aurora Ríos");
+                ((RadioButton)FindControl(socialLayer!, "friends.form.visibility.public")!).IsChecked = true;
+            }
+            await Native("auth", "form.submit");
+            await Native("auth", extra: () => friendsView?.Error == "Lee y acepta las normas para crear tu perfil.");
+            Ui.Find<ToggleSwitch>(FindControl(socialLayer!, "friends.form.terms")!)!.IsOn = true;
+            await Native("auth", extra: () => Node("terms")?.Value.ValueKind == System.Text.Json.JsonValueKind.True);
+            if (args.Contains("--social-capture"))
+                await SaveWindowFrameAsync(Path.Combine(ViewModels.MainViewModel.StateDirectory(), "register-native.png"));
+            await Native("auth", "form.submit");
             await Native("mine", extra: () => friendsView?.Profile?.Link?.StartsWith("openfy-profile:v1:") == true);
             await Native("mine", "copy");
             for (int i = 0; i < 40 && DialogButton("CloseButton") == null; i++) await Task.Delay(50);

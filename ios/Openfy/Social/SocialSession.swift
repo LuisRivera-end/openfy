@@ -33,6 +33,9 @@ final class SocialSession {
     private(set) var faces: [String: UIImage] = [:]
     private(set) var banner: FriendsArt<FriendsImage>?
     private(set) var palette: FriendsArt<[String: String]>?
+    private(set) var forms: [String: FriendsFormView] = [:]
+    /// Forms that SwiftUI draws.
+    nonisolated static let nativeForms = ["auth"]
     var scanning = false { didSet { if scanning != oldValue { screenChanged() } } }
     var exporting = false { didSet { if !exporting, oldValue { exportClosed() } } }
     private(set) var document: LibraryDocument?
@@ -142,7 +145,7 @@ final class SocialSession {
 
     /// The gesture and the escape action of VoiceOver. A form first closes its own dialog.
     func back() {
-        if let view, view.form, let page = pages.last(where: { $0.route == view.route && $0.ready }) { page.send("back") }
+        if let view, view.form, !view.native, let page = pages.last(where: { $0.route == view.route && $0.ready }) { page.send("back") }
         else if view.map({ $0.base.isEmpty && $0.route == "friends" }) ?? true { close() }
         else { command("back") }
     }
@@ -159,6 +162,7 @@ final class SocialSession {
         view = nil
         under = ""
         faces = [:]
+        forms = [:]
         wanted.removeAll()
         banner = nil
         palette = nil
@@ -255,7 +259,7 @@ final class SocialSession {
         })
         reply.engine = next
         engine = next
-        var fields: Fields = ["process": Self.process, "foreground": foreground, "reduced": reduced]
+        var fields: Fields = ["process": Self.process, "foreground": foreground, "reduced": reduced, "forms": Self.nativeForms]
         fields["origin"] = origin
         next.send("init", fields)
         expire(after: startupTimeout)
@@ -330,6 +334,13 @@ final class SocialSession {
         post("command", fields)
     }
 
+    func input(_ route: String, _ key: String, _ value: Any?, _ seq: Int?) {
+        var fields: Fields = ["target": route, "key": key, "visit": visit]
+        fields["data"] = value
+        fields["seq"] = seq
+        post("input", fields)
+    }
+
     func signOut() { post("signout", ["owner": view?.me?.id ?? view?.owner ?? ""]) }
 
     static func faceKey(_ owner: String, _ id: String, large: Bool) -> String { owner + "/" + id + (large ? "/large" : "") }
@@ -384,6 +395,7 @@ final class SocialSession {
                 let key = Self.faceKey(owner, id, large: isLarge)
                 if wanted.remove(key) != nil { faces[key] = image }
             }
+        case .form(let form): if showing, form.visit == visit { forms[form.route] = form }
         case .banner(let owner, let id, let at, let image):
             guard showing, at == visit, view?.profile?.id == owner, view?.profile?.banner == id else { return }
             banner = FriendsArt(key: owner + "/" + id, value: image)
@@ -397,6 +409,7 @@ final class SocialSession {
         if clipFailed, profile?.id != view?.profile?.id { clipFailed = false }
         if next.base.isEmpty { under = next.form && next.route != "share" ? next.list : "" }
         if view != next { view = next }
+        for name in forms.keys where !next.nativeForm(name) { forms[name] = nil }
         // A withdrawn person or picture must not stay in memory waiting to be drawn again.
         var visible = Set(next.rows.compactMap { row in row.avatar.map { row.id + "/" + $0 } })
         if let me = next.me, let avatar = me.avatar { visible.insert(me.id + "/" + avatar) }
@@ -446,6 +459,8 @@ final class SocialSession {
                 singing = owner
                 clipFailed = false
             } catch { singing = nil; clipFailed = true }
+        case "external":
+            if isCurrent(message), let url = URL(string: message.text("url")), SocialWire.oauthURL(url) { UIApplication.shared.open(url) }
         case "play": if isCurrent(message) { try? play(message) }
         case "catalog", "save":
             var answer: Fields = ["id": message.text("id")]
@@ -583,6 +598,7 @@ private final class SocialReply: @unchecked Sendable {
 /// Decoded on the engine thread.
 enum SocialEvent: @unchecked Sendable {
     case view(FriendsView)
+    case form(FriendsFormView)
     case face(owner: String, id: String, visit: Int, small: UIImage?, large: UIImage?)
     case banner(owner: String, id: String, visit: Int, FriendsImage)
     case other(SocialPacket)
@@ -592,6 +608,9 @@ enum SocialEvent: @unchecked Sendable {
         case "view":
             guard let view = FriendsView(packet.body) else { return nil }
             self = .view(view)
+        case "form":
+            guard let form = FriendsFormView(packet.body) else { return nil }
+            self = .form(form)
         case "media":
             guard let image = FriendsImage(packet.body), let visit = packet["visit"] as? Int else { return nil }
             let owner = packet.text("owner"), id = packet.text("id")

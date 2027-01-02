@@ -120,14 +120,15 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
         if (view.page.isNotEmpty()) key(view.page, under[0], social.visit) {
             if (view.profilePage) FriendProfile(social, view, lower, interactive = !view.drawer && view.route != "share")
             else Box(Modifier.fillMaxSize().background(app.bg).blockUnderlyingTouches().safeDrawingPadding().imePadding()) {
-                FriendsForm(social, view, view.page, app, null, pages)
+                if (view.nativeForm(view.page)) FriendsNativeForm(social, view, view.page, app) else FriendsForm(social, view, view.page, app, null, pages)
             }
         }
         if (view.route == "share") FriendsForm(social, view, "share", lower, theme, pages)
         if (view.drawer) {
             if (layered) Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = social::dismiss))
             FriendsDrawer(social, view, if (layered && view.profilePage) lower.drawer() else app, layered && view.profilePage) {
-                if (view.form) key(view.route) { FriendsForm(social, view, view.route, app, theme?.takeIf { layered }?.let { FriendsColors.css(it, true) }, pages) }
+                if (view.native) key(view.route) { FriendsNativeForm(social, view, view.route, if (layered && view.profilePage) lower.drawer() else app) }
+                else if (view.form) key(view.route) { FriendsForm(social, view, view.route, app, theme?.takeIf { layered }?.let { FriendsColors.css(it, true) }, pages) }
                 else FriendsPeople(social, view, if (layered && view.profilePage) lower.drawer() else app)
             }
         }
@@ -179,7 +180,7 @@ private fun FriendsDrawer(social: SocialState, view: FriendsView, colors: Friend
     Column(Modifier.graphicsLayer { translationX = (1 - enter.value) * shift; alpha = enter.value }
         .widthIn(max = SocialWire.DRAWER_WIDTH.dp).fillMaxSize().background(fill).testTag("friends-drawer")
         .blockUnderlyingTouches().safeDrawingPadding().imePadding()) {
-        if (!view.form) FriendsHeader(social, view, colors)
+        if (!view.form || view.native) FriendsHeader(social, view, colors)
         content()
     }
 }

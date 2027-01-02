@@ -540,6 +540,9 @@ public sealed partial class MainWindow
                 case "view":
                     if (socialOpen && CurrentVisit(m)) RenderFriends(m);
                     break;
+                case "form":
+                    if (socialOpen && CurrentVisit(m)) ApplyForm(m.Deserialize<FormView>(Contracts.Json)!);
+                    break;
                 case "answer": case "formState":
                     if (socialOpen && CurrentVisit(m)) PostForm(m);
                     break;

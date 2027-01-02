@@ -64,6 +64,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
     val faces = mutableStateMapOf<String, ImageBitmap>()
     var banner by mutableStateOf<Pair<String, FriendsImage>?>(null); private set
     var palette by mutableStateOf<Pair<String, Map<String, String>>?>(null); private set
+    val forms = mutableStateMapOf<String, FriendsFormView>()
     private var foreground = false
     private var reduced = false
 
@@ -113,6 +114,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
     private fun clearView() {
         stopClip()
         view = null
+        forms.clear()
         faces.clear()
         wanted.clear()
         banner = null
@@ -147,6 +149,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
         engine = next
         next.send(buildJsonObject {
             put("action", "init"); put("process", SocialWire.process); put("foreground", foreground); put("reduced", reduced)
+            putJsonArray("forms") { NATIVE_FORMS.forEach { add(it) } }
             if (origin != null) put("origin", origin)
         })
         scope.launch { delay(12_000); if (engine === next && !ready) fail() }
@@ -203,6 +206,11 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
         if (data != null) put("data", data)
     }
 
+    fun input(route: String, key: String, value: JsonElement = JsonNull, seq: Int? = null) = post("input") {
+        put("target", route); put("key", key); put("data", value); put("visit", visit)
+        if (seq != null) put("seq", seq)
+    }
+
     fun signOut() = post("signout") { put("owner", view?.me?.id ?: view?.owner) }
     fun playback(fields: JsonObjectBuilder.() -> Unit) = post("playback", fields)
     fun libraryChanged(edited: String? = null) = post("changed") { if (edited != null) put("edited", edited) }
@@ -210,7 +218,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
     /** Returns false when Friends should close instead. */
     fun back() {
         val now = view
-        val page = now?.takeIf { it.form }?.let { form -> pages.lastOrNull { it.route == form.route && it.ready } }
+        val page = now?.takeIf { it.form && !it.native }?.let { form -> pages.lastOrNull { it.route == form.route && it.ready } }
         when {
             page != null -> page.send("back")
             now == null || now.base.isEmpty() && now.route == "friends" -> close()
@@ -254,6 +262,10 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
                 val next = friendsJson.decodeFromJsonElement<FriendsView>(message)
                 main.post { if (from === engine && showing && next.visit == visit) show(next) }
             }
+            "form" -> {
+                val next = friendsJson.decodeFromJsonElement<FriendsFormView>(message)
+                main.post { if (from === engine && showing && next.visit == visit) forms[next.route] = next }
+            }
             "media" -> {
                 if (message.str("kind") == "avatar") {
                     val face = friendsImage(message)?.parts?.first() ?: return
@@ -292,6 +304,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
         if (profile?.id != singing) stopClip()
         if (profile?.id != view?.profile?.id) clipFailed = false
         view = next
+        forms.keys.filter { !next.nativeForm(it) }.forEach { forms.remove(it) }
         // A withdrawn person or picture must not stay in memory waiting to be drawn again.
         val visible = buildSet {
             next.me?.let { add(it.id + "/" + it.avatar) }
@@ -333,6 +346,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
                     }
                 }
             }
+            "external" -> if (current(message)) message.str("url").takeIf(SocialWire::oauth)?.let { screen?.external(it) }
             "play" -> if (current(message)) scope.launch { runCatching { play(message) } }
             "catalog", "save" -> scope.launch {
                 val from = engine ?: return@launch
@@ -433,5 +447,9 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
         }
     }
 
-    private companion object { const val LIBRARY_ERROR = "No se pudo leer o guardar la biblioteca en este teléfono." }
+    private companion object {
+        /** Forms that Compose draws. The rest still open a temporary page. */
+        val NATIVE_FORMS = listOf("auth")
+        const val LIBRARY_ERROR = "No se pudo leer o guardar la biblioteca en este teléfono."
+    }
 }
