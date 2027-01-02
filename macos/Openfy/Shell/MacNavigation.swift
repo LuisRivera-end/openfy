@@ -38,7 +38,17 @@ private struct MacPageVisibleKey: EnvironmentKey {
     static let defaultValue = true
 }
 
+/// Whether a page of Amigos covers the whole stack.
+private struct MacPagesCoveredKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    var macPagesCovered: Bool {
+        get { self[MacPagesCoveredKey.self] }
+        set { self[MacPagesCoveredKey.self] = newValue }
+    }
+
     var macPageVisible: Bool {
         get { self[MacPageVisibleKey.self] }
         set { self[MacPageVisibleKey.self] = newValue }

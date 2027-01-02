@@ -102,12 +102,13 @@ struct PageContent: View {
 /// animations, motion artwork video, polling tasks, hit testing, and VoiceOver focus.
 private struct StackLayerVisibility: ViewModifier {
     let isVisible: Bool
+    @Environment(\.macPagesCovered) private var covered
 
     func body(content: Content) -> some View {
         content
             .opacity(isVisible ? 1 : 0)
             .allowsHitTesting(isVisible)
-            .accessibilityHidden(!isVisible)
+            .accessibilityHidden(!isVisible || covered)
             .environment(\.macPageVisible, isVisible)
             .transformEnvironment(\.scenePhase) { phase in
                 if !isVisible { phase = .inactive }

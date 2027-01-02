@@ -149,7 +149,8 @@ struct SocialCovered: ViewModifier {
         content
             .opacity(covered ? 0 : 1)
             .allowsHitTesting(!covered)
-            .accessibilityHidden(covered)
+            // Each layer hides itself: `accessibilityHidden(false)` here would show VoiceOver the pages under the top one.
+            .environment(\.macPagesCovered, covered)
             .transformEnvironment(\.scenePhase) { if covered { $0 = .inactive } }
     }
 }
