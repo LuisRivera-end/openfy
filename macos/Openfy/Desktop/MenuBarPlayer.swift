@@ -53,18 +53,15 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         if wanted { insert() } else { remove() }
     }
 
-    /// What the drawing depends on. An imported logo always keeps the same path.
+    /// What the drawing depends on.
     private func currentIconKey() -> [String] {
         let theme = mac.services.themeStore
-        let path = defaults.string(forKey: AppearancePreferences.customLogoPathKey) ?? ""
-        let modified = path.isEmpty ? nil : (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
-        return [defaults.string(forKey: "openfy.logo") ?? "auto", path, "\(modified?.timeIntervalSince1970 ?? 0)",
-                theme.style.rawValue, theme.mode.rawValue, ThemeStore.serializeThemeColors(theme.colors)]
+        return [theme.style.rawValue, theme.mode.rawValue, ThemeStore.serializeThemeColors(theme.colors)]
     }
 
     private func showIcon() {
         iconKey = currentIconKey()
-        if let icon = chosenIcon() {
+        if let icon = themedIcon() {
             icon.size = NSSize(width: 18, height: 18)
             item?.button?.image = icon
         } else {
@@ -83,17 +80,12 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         observe(generation)
     }
 
-    /// The chosen logo. Not `NSApp.applicationIconImage`: it asks a system service for the icon, and the main thread
+    /// The logo in the colors of the theme. Not `NSApp.applicationIconImage`: it asks a system service for the icon, and the main thread
     /// waits for as long as that takes, forever if the service is stuck.
-    private func chosenIcon() -> NSImage? {
+    private func themedIcon() -> NSImage? {
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let scheme: ColorScheme = dark ? .dark : .light
-        let theme = mac.services.themeStore
-        return AppearancePreferences.macLogoImage(
-            logo: defaults.string(forKey: "openfy.logo") ?? "auto",
-            customPath: defaults.string(forKey: AppearancePreferences.customLogoPathKey) ?? "",
-            colors: theme.palette(for: scheme), themeStore: theme, colorScheme: scheme
-        )
+        return AppearancePreferences.macLogoImage(colors: mac.services.themeStore.palette(for: scheme))
     }
 
     private func remove() {

@@ -133,7 +133,7 @@ Las pruebas `V01` a `V16` son los recorridos de [videos.md](videos.md). Los cont
 | ID | Función | iOS | En Mac | Bloque | Prueba | Estado |
 |---|---|---|---|---|---|---|
 | F080 | Tema, color de presets o personalizado y modo claro, oscuro o sistema | `UI/PersonalizationView.swift` | Página de Ajustes | C1 | ThemeStoreTests · PaletteContractTests · V11 | Pendiente |
-| F081 | Fuente, logotipo e idioma | `UI/PersonalizationView.swift` | Icono solo con la app abierta | C1 | AppearancePreferencesTests | Pendiente |
+| F081 | Fuente e idioma. El logotipo sigue siempre el estilo y su color | `UI/PersonalizationView.swift` | El icono del Dock cambia solo con la app abierta | C1 | AppearancePreferencesTests | Pendiente |
 | F082 | Disposición de Cruce | `UI/PersonalizationView.swift` | Igual | C1 | V11 | Pendiente |
 | F083 | Posición de la cola, movimiento ambiente, portada animada, animaciones y estilo de Big Picture | `UI/PlaybackAppearanceView.swift` | Igual | C1 | PlaybackAppearancePreferencesTests | Pendiente |
 | F084 | Importar desde Spotify: guía, archivo, coincidencias, pausar, reanudar, omitir y manual | `UI/SpotifyImportView.swift` | Página; abre .zip y carpeta | C1 | SpotifyExportTests · SpotifyImportStoreTests | Pendiente |

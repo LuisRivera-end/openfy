@@ -20,7 +20,7 @@ struct OpenfyMacApp: App {
     var body: some Scene {
         Window("Openfy", id: "main") {
             ThemeHostView(themeStore: services.themeStore) {
-                MainWindowRoot(coordinator: coordinator, themeStore: services.themeStore)
+                MainWindowRoot(coordinator: coordinator)
             }
             .defaultAppStorage(services.preferencesDefaults)
             .scopedWindowPhase()

@@ -136,10 +136,9 @@ private struct SettingsHost: View {
     var body: some View { SettingsWindow(page: $selection.page) }
 }
 
-/// Root of the main window: gives the coordinator a way to reopen it and keeps the Dock icon on the chosen logo.
+/// Root of the main window: gives the coordinator a way to reopen it and keeps the Dock icon on the theme.
 struct MainWindowRoot: View {
     let coordinator: MacWindowCoordinator
-    let themeStore: ThemeStore
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -151,23 +150,17 @@ struct MainWindowRoot: View {
         }
         .onAppear { coordinator.mainAppeared { openWindow(id: "main") } }
         .background {
-            MacAppIconObserver(themeStore: themeStore)
+            MacAppIconObserver()
         }
     }
 }
 
-/// Observes theme and logo preferences outside `MainWindowRoot.body` so theme changes never
+/// Observes the theme outside `MainWindowRoot.body` so theme changes never
 /// rebuild `MainWindow` or its `sidePanelContent` closure.
 private struct MacAppIconObserver: View {
-    let themeStore: ThemeStore
     @Environment(\.openfyColors) private var colors
-    @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("openfy.logo") private var logo = "auto"
-    @AppStorage(AppearancePreferences.customLogoPathKey) private var customLogoPath = ""
 
     private struct Icon: Equatable {
-        let logo: String
-        let path: String
         let style: ThemeStyle
         let seed: String
         let dark: Bool
@@ -177,10 +170,8 @@ private struct MacAppIconObserver: View {
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .onChange(of: Icon(logo: logo, path: customLogoPath, style: colors.style, seed: colors.seed,
-                               dark: colors.isDark), initial: true) { _, _ in
-                AppearancePreferences.applyMacAppIcon(logo: logo, customPath: customLogoPath, colors: colors,
-                                                      themeStore: themeStore, colorScheme: colorScheme)
+            .onChange(of: Icon(style: colors.style, seed: colors.seed, dark: colors.isDark), initial: true) { _, _ in
+                AppearancePreferences.applyMacAppIcon(colors: colors)
             }
     }
 }

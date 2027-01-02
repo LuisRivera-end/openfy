@@ -215,50 +215,22 @@ final class MacSettingsTests: XCTestCase {
         }
     }
 
-    func testMacLogoVariantsRenderAndCustomLogoImportsToIsolatedRoot() throws {
+    func testLogoFollowsTheThemeAndIgnoresAnOldChoice() throws {
         let suiteName = "openfy.test.logo.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set("custom", forKey: "openfy.logo")
         let themeStore = ThemeStore(defaults: defaults)
-
         for style in ThemeStyle.allCases {
             themeStore.select(style: style)
             for scheme in [ColorScheme.light, .dark] {
                 let colors = themeStore.palette(for: scheme)
-                for variant in ["auto", "classic", "lilac"] {
-                    let image = AppearancePreferences.macLogoImage(
-                        logo: variant,
-                        customPath: "",
-                        colors: colors,
-                        themeStore: themeStore,
-                        colorScheme: scheme
-                    )
-                    XCTAssertNotNil(image, "Expected logo image for \(style.rawValue)/\(variant)")
-                    XCTAssertEqual(image?.size.width, 512)
-                }
+                XCTAssertEqual(AppearancePreferences.macLogoImage(colors: colors)?.size.width, 512, style.rawValue)
+                let accent = style == .classic ? OpenfyColors.classicDark.accent : colors.accent
+                XCTAssertEqual(SocialModel.hex(Color(nsColor: AppearancePreferences.macLogoPalette(colors: colors).accent)),
+                               SocialModel.hex(accent), style.rawValue)
             }
         }
-
-        let tempRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("openfy-logo-test-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempRoot) }
-
-        let sourceURL = tempRoot.appendingPathComponent("sample.png")
-        try MacTestHost.png(CGSize(width: 128, height: 128)).write(to: sourceURL)
-
-        let importedPath = try AppearancePreferences.importCustomLogo(from: sourceURL, root: tempRoot)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: importedPath))
-
-        let customImage = AppearancePreferences.macLogoImage(
-            logo: "custom",
-            customPath: importedPath,
-            colors: .classicDark,
-            themeStore: themeStore,
-            colorScheme: .dark
-        )
-        XCTAssertNotNil(customImage)
-        XCTAssertEqual(customImage?.size.width, 512)
     }
 
     func testContactReportSupportsMacOSPlatform() {

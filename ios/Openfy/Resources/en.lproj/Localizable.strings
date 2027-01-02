@@ -112,7 +112,6 @@
 "Aún no hay descargas" = "No downloads yet";
 "Aún no tienes listas" = "No playlists yet";
 "Automática" = "Automatic";
-"Automático" = "Automatic";
 "Azul" = "Blue";
 "Baja el nivel antes del ecualizador si notas distorsión." = "Lower the level before the equalizer if you hear distortion.";
 "Bajar" = "Move down";
@@ -317,7 +316,6 @@
 "Líneas finas, superficies planas y espacio" = "Hairlines, flat surfaces and space";
 "Lista" = "Playlist";
 "Listo" = "Done";
-"Logotipo" = "Logo";
 "Mantén tus favoritos y listas al día entre tu iPhone y Openfy en Windows por Wi-Fi, sin cuentas ni nube." = "Keep your favorites and playlists in sync between your iPhone and Openfy for Windows over Wi-Fi, without accounts or cloud storage.";
 "Mantener" = "Keep";
 "Mantener descargada" = "Keep downloaded";
@@ -900,7 +898,6 @@
 "Elige qué quieres copiar desde tu iPhone por la red local." = "Choose what you want to copy from your iPhone over your local network.";
 "Empezar copia" = "Start transfer";
 "En espera" = "Idle";
-"En macOS, el icono alternativo se aplica mientras Openfy está abierto." = "On macOS, the alternate icon applies while Openfy is running.";
 "Equipo vinculado correctamente." = "Device linked successfully.";
 "Equipos vinculados" = "Linked devices";
 "Esperando" = "Waiting";
@@ -914,10 +911,8 @@
 "Fuentes y caché sin conexión" = "Sources & offline cache";
 "Funcionan mientras una ventana de Openfy tiene el foco y no estás escribiendo en un campo de texto." = "Active while an Openfy window has focus and you are not typing in a text field.";
 "Historial compartido" = "Shared history";
-"Imagen personalizada guardada." = "Custom image saved.";
 "Importar archivos de audio" = "Import audio files";
 "Importar biblioteca" = "Import library";
-"Importar imagen" = "Import image";
 "Informe copiado." = "Report copied.";
 "Inicia Openfy automáticamente al encender tu Mac para mantener lista tu biblioteca." = "Start Openfy automatically when you log in so your library stays ready.";
 "Invertir el orden" = "Reverse order";
@@ -930,7 +925,6 @@
 "Letras sincronizadas línea a línea y por palabra" = "Line-by-line and word-by-word synced lyrics";
 "Libera espacio en esta Mac sin quitar canciones de tus favoritas ni playlists." = "Free up space on this Mac without removing songs from your favorites or playlists.";
 "Licencia y avisos" = "License & notices";
-"Logotipo de Openfy" = "Openfy logo";
 "Mac" = "Mac";
 "Mac y escritorio" = "Mac & desktop";
 "Mantiene el minirreproductor flotando sobre el resto de aplicaciones (⌥⌘M)." = "Keeps the mini player floating above other apps (⌥⌘M).";
@@ -944,11 +938,9 @@
 "Navegación" = "Navigation";
 "No hay notas de versión disponibles." = "No release notes available.";
 "No se guardó la biblioteca." = "Library was not saved.";
-"No se pudo abrir el archivo de imagen." = "Couldn't open the image file.";
 "No se pudo cambiar el inicio automático. Puedes ajustarlo en Ajustes del Sistema." = "Couldn't update login item. You can change it in System Settings.";
 "No se pudo cargar el estudio de escenas." = "Couldn't load the scenes studio.";
 "No se pudo importar la biblioteca. Revisa el archivo." = "Couldn't import the library. Check the file.";
-"No se pudo importar la imagen. Elige un archivo PNG o JPEG válido." = "Couldn't import the image. Choose a valid PNG or JPEG file.";
 "No se pudo preparar la biblioteca." = "Couldn't prepare the library.";
 "Novedades y diagnóstico" = "What's new & diagnostics";
 "Nuevo código" = "New code";
@@ -961,7 +953,6 @@
 "Probar 10 canciones" = "Test 10 songs";
 "Progreso de la copia" = "Transfer progress";
 "Prueba de YouTube" = "YouTube test";
-"Quitar imagen" = "Remove image";
 "Rechazar" = "Decline";
 "Reproducción o pausar" = "Play or pause";
 "Reproducción y transiciones" = "Playback & transitions";
@@ -975,24 +966,20 @@
 "Se dejará de sincronizar con %@. Tus favoritos y listas seguirán en esta Mac." = "Syncing with %@ will stop. Your favorites and playlists will stay on this Mac.";
 "Se reproducirán 35 segundos de la primera canción y tres de cada una de las demás por internet. La prueba se detiene ante el primer fallo. Tu cola y tu historial se conservan." = "35 seconds of the first song and 3 seconds of each remaining song will play over the internet. The test stops at the first failure. Your queue and history are preserved.";
 "Selecciona un archivo ZIP, JSON o una carpeta descargada de Spotify" = "Select a ZIP, JSON file, or folder downloaded from Spotify";
-"Sigue el estilo y su color" = "Follows style and color";
 "Siguiente o anterior canción" = "Next or previous song";
 "Silenciar o reactivar el sonido" = "Mute or unmute";
 "Solicitud" = "Request";
 "Soporte" = "Support";
 "Subir o bajar el volumen" = "Raise or lower volume";
 "También puedes arrastrar archivos MP3, M4A, AAC o FLAC a la ventana principal o al icono del Dock." = "You can also drag MP3, M4A, AAC, or FLAC files onto the main window or the Dock icon.";
-"Teñido con el color del estilo" = "Tinted with the style color";
 "Traer todo a tu Mac" = "Bring everything to your Mac";
 "Traer todo…" = "Bring everything…";
 "Tu PC quedó vinculado. Elige si el PC y esta Mac comparten el historial de escucha." = "Your PC is now linked. Choose whether the PC and this Mac share listening history.";
 "Tu música y Spotify" = "Your music & Spotify";
-"Tu propia imagen" = "Your own image";
 "Ventana flotante" = "Floating window";
 "Ventanas y biblioteca" = "Windows & library";
 "Ver avisos" = "View notices";
 "Ver novedades" = "View what's new";
-"Verde original" = "Original green";
 "Vincula también un PC con Openfy para Windows en la misma red local. El permiso de historial es independiente para cada vínculo." = "You can also link a Windows PC running Openfy on the same local network. History sharing is configured independently per link.";
 "Vinculado" = "Linked";
 "Volver a la página anterior" = "Go to previous page";

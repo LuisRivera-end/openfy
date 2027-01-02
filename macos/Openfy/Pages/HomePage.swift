@@ -257,6 +257,8 @@ struct HomePage: View {
                     }
                 }
 
+                SocialHomeSummary(model: MacServices.shared.social)
+
                 if shouldShowQuickAccess {
                     quickAccessSection
                 }

@@ -407,44 +407,17 @@ struct Sidebar: View {
 
 // MARK: - Official Openfy Brand Mark (disc SVG geometry + openfy. wordmark)
 
-/// Renders the official Openfy disc logo (`public/icons/openfy.svg`) with all Settings > Logotipo
-/// variants (`auto`, `classic`, `lilac`/`color`, `custom`) and the `openfy.` wordmark.
+/// The Openfy disc (`public/icons/openfy.svg`) in the colors of the theme and the page, with the `openfy.` wordmark.
 struct OpenfyBrandMark: View {
     let size: CGFloat
     let isTinted: Bool
 
-    @EnvironmentObject private var themeStore: ThemeStore
     @Environment(\.openfyColors) private var colors
-    @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("openfy.logo") private var logoChoice = "auto"
-    @AppStorage("openfy.logo.customPath") private var customLogoPath = ""
 
     private var discColors: (bg: Color, accent: Color) {
-        switch logoChoice {
-        case "classic":
-            return (OpenfyColors.classicDark.bg, OpenfyColors.classicDark.accent)
-        case "lilac", "color":
-            if isTinted {
-                return (colors.bg, colors.accent)
-            }
-            let targetStyle: ThemeStyle = themeStore.style == .classic ? .glass : themeStore.style
-            let palette = OpenfyColors.resolve(
-                style: targetStyle,
-                mode: themeStore.mode,
-                colorScheme: colorScheme,
-                selection: themeStore.selection(for: targetStyle)
-            )
-            return (palette.isDark ? palette.bg : palette.tile, palette.accent)
-        default:
-            // "auto": follows active theme/mode and page tint on Album/Artist pages.
-            if isTinted {
-                return (colors.bg, colors.accent)
-            }
-            if colors.style == .classic {
-                return (OpenfyColors.classicDark.bg, OpenfyColors.classicDark.accent)
-            }
-            return (colors.isDark ? colors.bg : colors.tile, colors.accent)
-        }
+        if isTinted { return (colors.bg, colors.accent) }
+        if colors.style == .classic { return (OpenfyColors.classicDark.bg, OpenfyColors.classicDark.accent) }
+        return (colors.isDark ? colors.bg : colors.tile, colors.accent)
     }
 
     private var wordmarkSize: CGFloat {
@@ -466,18 +439,12 @@ struct OpenfyBrandMark: View {
         }
     }
 
-    @ViewBuilder
     private var logoBadge: some View {
-        if logoChoice == "custom", !customLogoPath.isEmpty {
-            ArtworkView(source: customLogoPath, resolution: .sized(size), isCircular: true)
-                .frame(width: size, height: size)
-        } else {
-            let pair = discColors
-            OpenfyBrandDisc(background: pair.bg, accent: pair.accent)
-                .frame(width: size, height: size)
-                .clipShape(Circle())
-                .accessibilityHidden(true)
-        }
+        let pair = discColors
+        return OpenfyBrandDisc(background: pair.bg, accent: pair.accent)
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+            .accessibilityHidden(true)
     }
 }
 

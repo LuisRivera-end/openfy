@@ -11,7 +11,7 @@ Regla: **estructura y funciones de escritorio como en Windows; vistas, formas, m
 
 | # | Hoy en el mockup | Debe quedar |
 |---|---|---|
-| 3 | Icono genérico de nota musical | El logotipo real de Openfy y su texto, con las variantes de Ajustes > Logotipo |
+| 3 | Icono genérico de nota musical | El logotipo real de Openfy y su texto, con los colores del tema. No se puede elegir otro |
 | 4 | Barra lateral de filas iguales | Bloque de navegación y bloque «Tu colección» con carátula o mosaico, nombre y subtítulo (cantidad) para Más reproducidas, Tus favoritas, Descargas y cada playlist, más «+» y el estado vacío «Crear playlist». Historial y Tu resumen se conservan |
 | 5 | Buscar solo en su página | Campo «¿Qué quieres escuchar?» siempre en la barra de herramientas (⌘K y ⌘F), con sugerencias y recientes desplegables; «Importar música» y Ajustes al lado |
 | 6 | Mini rectangular con pocos controles | Cápsula flotante: aleatorio, anterior, reproducir, siguiente y repetir; portada, título, artista y progreso; favorita, letras, cola, volumen, «Reproducir en…», ampliar y «···». Sin canción se encoge. Conserva el cristal de iOS |
