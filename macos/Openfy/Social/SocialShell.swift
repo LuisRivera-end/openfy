@@ -47,9 +47,6 @@ struct SocialPageLayer: View {
                 ScrollView(.vertical) {
                     SocialNativeForm(model: model, view: view, route: route).padding(24).frame(maxWidth: 640).frame(maxWidth: .infinity)
                 }
-            } else if let form = model.pageForm {
-                SocialFormView(form: form)
-                    .id(ObjectIdentifier(form))
             } else if let person = view.profile, view.showsProfile {
                 SocialProfilePage(model: model, view: view, person: person) { value in
                     if abs(value - wash) > 0.04 || value == 0 && wash != 0 { wash = value }
@@ -115,29 +112,26 @@ struct SocialSheetLayer: View {
 
     var body: some View {
         GeometryReader { space in
-            let limit = min(max(space.size.height - 48, 140), 740)
+            let limit = min(max(space.size.height - 48, 240), 740)
             ZStack {
-                if model.showsSheet, let form = model.panelForm {
+                if model.showsSheet, let view = model.view {
                     let palette = model.profileTheme.flatMap { SocialPalette.make($0, base: base) }
                     let colors = palette?.colors ?? base
                     let radius: CGFloat = colors.style == .minimal ? 4 : colors.style == .clay ? ShellMetrics.clayShellRadius : 20
                     Color(openfyHex: "#090B1280").ignoresSafeArea()
                         .onTapGesture { model.command("back") }
                         .accessibilityHidden(true)
-                    SocialFormView(form: form)
-                        .frame(width: min(620, space.size.width - 48), height: form.failed ? 220 : min(form.height ?? 320, limit))
+                    ScrollView(.vertical) { SocialNativeForm(model: model, view: view, route: "share").padding(24) }
+                        .frame(width: min(620, space.size.width - 48), height: limit)
                         .background(colors.surface)
                         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                         .shadow(color: .black.opacity(0.35), radius: 32, y: 14)
                         .environment(\.openfyColors, colors)
-                        .opacity(form.height == nil && !form.failed ? 0 : 1)
                         .accessibilityAddTraits(.isModal)
                         .accessibilityIdentifier("social.sheet")
-                    if form.height == nil, !form.failed { ProgressView().controlSize(.small) }
                 }
             }
             .frame(width: space.size.width, height: space.size.height)
-            .onChange(of: limit, initial: true) { _, value in model.sheetLimit = value }
         }
         .allowsHitTesting(model.showsSheet)
         .animation(.easeOut(duration: ShellMetrics.reducedFadeDuration), value: model.showsSheet)

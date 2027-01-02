@@ -7,13 +7,8 @@ struct SocialPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let form = model.panelForm, form.target != "share" {
-                // The form brings its own header, the same one in every client.
-                SocialFormView(form: form)
-            } else {
-                SocialPanelHeader(model: model)
-                content
-            }
+            SocialPanelHeader(model: model)
+            content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(SocialPanelSurface(palette: palette))
@@ -22,6 +17,7 @@ struct SocialPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Amigos"))
         .accessibilityIdentifier("social.panel")
+        .sheet(isPresented: Binding(get: { model.scanning }, set: { model.scanning = $0 })) { SocialScanner(model: model) }
     }
 
     private var palette: SocialPalette? {

@@ -146,15 +146,29 @@ final class MacSocialTests: XCTestCase {
         XCTAssertNil(SocialPalette.hex("#12"))
     }
 
-    func testFormsNeverServeTheSession() throws {
-        let root = URL(fileURLWithPath: "/tmp/social")
-        XCTAssertNotNil(SocialSchemeHandler.file(for: SocialSchemeHandler.page, root: root))
-        for raw in ["openfy-friends://app/session.js", "openfy-friends://app/../secreto.js", "openfy-friends://otro/index.html",
-                    "https://app/index.html", "openfy-friends://app/datos.json"] {
-            XCTAssertNil(SocialSchemeHandler.file(for: try XCTUnwrap(URL(string: raw)), root: root), raw)
-        }
-        let bundled = try XCTUnwrap(SocialSchemeHandler.folder)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: bundled.appendingPathComponent("session.js").path))
+    func testOnlyTheSessionIsBundled() throws {
+        let script = try XCTUnwrap(SocialModel.script)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: script.deletingLastPathComponent().appendingPathComponent("index.html").path))
+    }
+
+    /// The reader takes the same drawing that the form shows.
+    @MainActor func testScannerReadsAPictureOfTheCode() throws {
+        let value = SocialWire.prefix + String(repeating: "0a", count: 16)
+        let filter = try XCTUnwrap(CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(value.utf8), "inputCorrectionLevel": "M"]))
+        let code = try XCTUnwrap(filter.outputImage), side = Int(code.extent.width)
+        var pixels = [UInt8](repeating: 255, count: side * side)
+        CIContext().render(code, toBitmap: &pixels, rowBytes: side, bounds: code.extent, format: .L8, colorSpace: CGColorSpaceCreateDeviceGray())
+        // The generator adds one module of margin, which the form draws by itself.
+        let size = side - 2
+        let bits = (0..<size).flatMap { y in (0..<size).map { x in pixels[(y + 1) * side + x + 1] < 128 ? "1" : "0" } }.joined()
+        let node = try XCTUnwrap(FormNode(["kind": "qr", "key": "qr", "label": "QR", "size": size, "bits": bits]))
+        let renderer = ImageRenderer(content: FormQr(node: node).frame(width: 232))
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.cgImage)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("qr-" + UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])).write(to: file)
+        XCTAssertEqual(SocialScanner.code(in: file), value)
     }
 
     func testEveryTextIsTranslated() throws {
@@ -257,13 +271,11 @@ final class MacSocialTests: XCTestCase {
         social.dismissPanel()
         try await rehearsal.route("edit")
         XCTAssertEqual(rehearsal.find("edit", "bio")?.written, "Borrador local", "El panel no debe cerrar lo que se está escribiendo")
-        XCTAssertNil(social.pageForm)
         mac.navigation.back()
         try await rehearsal.route("mine")
 
         social.command("privacy")
         try await rehearsal.node("privacy", "submit")
-        XCTAssertNil(social.pageForm)
         try await capture(window, "5-privacidad")
         social.input("privacy", "audience.last", "selected", nil)
         try await rehearsal.node("privacy", "audience.last.query")
@@ -277,15 +289,73 @@ final class MacSocialTests: XCTestCase {
         social.command("back")
         try await rehearsal.route("mine")
 
+        for (route, ready) in [("account", "signout"), ("backup", "submit"), ("moderation", "")] {
+            social.command(route)
+            try await rehearsal.wait("No se abrió \(route)") {
+                social.view?.route == route && social.forms[route]?.busy == false && (ready.isEmpty || rehearsal.find(route, ready) != nil)
+            }
+            try await capture(window, "6-" + route)
+            if route == "account" {
+                social.input(route, "signout", nil, nil)
+                try await rehearsal.wait("No se preguntó al salir") { social.forms[route]?.sheet?.key == "leave" }
+                try await capture(window, "6-cerrar-sesion")
+                social.input(route, "@dismiss", nil, nil)
+                try await rehearsal.wait("No se cerró la pregunta") { social.forms[route]?.sheet == nil }
+            }
+            if route == "backup" {
+                social.input(route, "protect", nil, nil)
+                try await rehearsal.wait("No se generó el código") { (rehearsal.find(route, "generated")?.text.count ?? 0) > 60 }
+                try await capture(window, "6-codigo")
+                social.input(route, "cancel", nil, nil)
+                try await rehearsal.wait("No se descartó el código") { rehearsal.find(route, "generated") == nil }
+            }
+            social.back()
+            try await rehearsal.route("mine")
+        }
+
+        let library = mac.services.library
+        let list = try library.createPlaylist(name: "Ruta de la costa")
+        defer { try? library.deletePlaylist(id: list.id) }
+        for i in 1...3 {
+            try library.addToPlaylist(id: list.id, song: YouTubeSong(videoId: "qaSong0000\(i)", title: "Marea \(i)", artists: ["Aurora Ríos"], duration: 180))
+        }
+        func local() -> FormNode? { social.forms["share"]?.nodes.first { $0.key.hasPrefix("local.") && $0.label == "Ruta de la costa" } }
         social.command("share")
-        try await rehearsal.wait("No se abrió la hoja") { social.panelForm?.height != nil }
-        try await capture(window, "6-compartir")
+        try await rehearsal.wait("No se abrió la hoja") { social.showsSheet && local() != nil }
+        try await capture(window, "7-compartir")
         XCTAssertTrue(mac.navigation.handleEscape())
+        try await rehearsal.route("mine")
+        social.command("share")
+        try await rehearsal.wait("No volvió la hoja") { local() != nil }
+        social.input("share", try XCTUnwrap(local()).key, nil, nil)
+        try await rehearsal.node("share", "audience")
+        social.input("share", "audience", "friends", nil)
+        try await rehearsal.wait("No se aceptaron los permisos") { rehearsal.find("share", "submit")?.disabled == false }
+        try await capture(window, "7-permisos")
+        social.input("share", "submit", nil, nil)
+        try await rehearsal.wait("No se publicó la lista") { rehearsal.find("share", "copyLink") != nil && rehearsal.find("share", "track.2") != nil }
+        try await capture(window, "7-publicada")
+        social.back()
+        try await rehearsal.node("share", "tab")
+        social.back()
+        try await rehearsal.wait("La lista no llegó al perfil") { social.view?.route == "mine" && social.view?.profile?.lists.isEmpty == false }
+        social.command("playlist", try XCTUnwrap(social.view?.profile?.lists.first).id)
+        try await rehearsal.node("playlist", "track.2")
+        try await capture(window, "7-playlist")
+        social.input("playlist", "withdraw", nil, nil)
+        try await rehearsal.wait("No se pidió confirmar") { social.forms["playlist"]?.sheet?.key == "confirm" }
+        social.input("playlist", "confirmRun", nil, nil)
         try await rehearsal.route("mine")
 
         social.command("near")
-        try await rehearsal.page("button('Mostrar mi QR')")
-        try await capture(window, "7-cerca")
+        try await rehearsal.node("near", "invite")
+        social.input("near", "invite", nil, nil)
+        try await rehearsal.wait("No se dibujó la invitación") { (rehearsal.find("near", "qr")?.bits.count ?? 0) > 400 }
+        try await capture(window, "8-cerca")
+        social.found("scan", try XCTUnwrap(rehearsal.find("near", "code")).text)
+        try await rehearsal.node("near", "keep")
+        social.input("near", "revoke", nil, nil)
+        try await rehearsal.wait("No se canceló la invitación") { rehearsal.find("near", "qr") == nil }
         social.command("friends")
         try await rehearsal.route("friends")
         social.command("private")
@@ -295,10 +365,9 @@ final class MacSocialTests: XCTestCase {
         mac.navigation.select(.home)
         XCTAssertFalse(social.isOpen)
         XCTAssertNil(social.view)
-        XCTAssertNil(social.pageForm)
         XCTAssertNotNil(social.identity)
         social.open(shortcut: "account")
-        try await rehearsal.page("button('Cerrar sesión')")
+        try await rehearsal.node("account", "signout")
         social.signOut()
         try await rehearsal.wait("No se cerró la sesión") { !social.signed && social.identity == nil }
     }

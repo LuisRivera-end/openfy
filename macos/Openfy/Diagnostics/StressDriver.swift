@@ -315,7 +315,7 @@ final class StressDriver {
                 try await rehearsal.route("mine")
             }
             social.command("share")
-            try await rehearsal.wait("No se abrió la hoja") { social.panelForm?.height != nil }
+            try await rehearsal.wait("No se abrió la hoja") { social.showsSheet && social.forms["share"]?.nodes.isEmpty == false }
             try await pause(300)
             social.command("back")
             try await rehearsal.route("mine")

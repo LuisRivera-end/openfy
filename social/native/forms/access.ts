@@ -5,10 +5,16 @@ import { button, field, select, text, toggle, type Form, type Node } from './mod
 
 export interface FormContext {
   client: SocialController
-  go(command: string, value?: string): void
+  go(command: string, value?: string): unknown
   external(url: string): void
   /** Opens the picker of the system. The app answers with the event 'picked'. */
   pick?(kind: 'avatar'|'banner'): void
+  /** Rejects when the system did not accept the text. */
+  copy?(text: string): Promise<unknown>
+  /** Opens the share sheet of the system. Windows has no button for it. */
+  share?(text: string, title: string): Promise<unknown>
+  /** The identifier in the address of the form, such as a playlist. */
+  list?: string
 }
 export const rules = 'Respeta a los demás. No publiques acoso, amenazas, suplantaciones, datos ajenos ni contenido ilegal o sexual explícito. Sube solo material que tengas derecho a usar. Puedes denunciar o bloquear desde cada perfil. El propietario de Openfy revisa las denuncias y puede retirar publicaciones o suspender cuentas.'
 

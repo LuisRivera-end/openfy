@@ -12,6 +12,7 @@ final class SocialModel: FormHost {
     enum Phase: Equatable { case idle, starting, ready, failed }
 
     static let signedKey = "openfy.social.signed"
+    nonisolated static var script: URL? { Bundle.main.url(forResource: "session", withExtension: "js", subdirectory: "social") }
 
     private(set) var phase = Phase.idle
     private(set) var isOpen = false
@@ -19,12 +20,12 @@ final class SocialModel: FormHost {
     private(set) var signed: Bool
     private(set) var identity: SocialIdentity?
     private(set) var summary: [String] = []
-    private(set) var pageForm: SocialForm?
-    private(set) var panelForm: SocialForm?
-    /// What the session describes for the forms that SwiftUI draws.
+    /// What the session describes for each open form.
     private(set) var forms: [String: FriendsFormView] = [:]
     private(set) var formPictures: [String: FormPicture] = [:]
     private(set) var picked: FriendsMedia?
+    /// The reader of invitations is on screen.
+    var scanning = false
     private(set) var avatars: [String: NSImage] = [:]
     private(set) var banner: SocialBanner?
     private(set) var palettes: [String: [String: String]] = [:]
@@ -65,7 +66,7 @@ final class SocialModel: FormHost {
         let radio = SocialBluetooth()
         radio.receive = { [weak self] value in
             guard let self, self.isOpen, self.foreground else { return }
-            self.panelForm?.send(["action": "near", "value": value])
+            self.found("near", value)
         }
         return radio
     }()
@@ -119,12 +120,12 @@ final class SocialModel: FormHost {
 
     private func prepare() {
         guard runtime == nil else { return }
-        guard let script = SocialSchemeHandler.folder?.appendingPathComponent("session.js") else { phase = .failed; return }
+        guard let script = Self.script else { phase = .failed; return }
         phase = .starting
         let runtime = SocialRuntime(script: script, store: store, allowsLocal: origin != nil) { [weak self] in self?.receive($0) }
         self.runtime = runtime
         var message: [String: Any] = ["action": "init", "process": process, "foreground": foreground, "reduced": reducedMotion,
-                                      "forms": SocialView.nativeForms]
+                                      "forms": SocialView.forms.sorted()]
         if let origin { message["origin"] = origin }
         runtime.send(SocialPacket(body: message))
         startup = Task { [weak self] in
@@ -206,9 +207,8 @@ final class SocialModel: FormHost {
     /// Back, Escape and the side button of the mouse.
     func back() {
         guard let view, view.route != "friends" else { return dismissPanel() }
-        // A form closes its own dialog first, and otherwise asks to go back.
-        let form = [panelForm, pageForm].compactMap { $0 }.first { $0.loaded && !$0.suspended }
-        if let form { form.send(["action": "back"]) } else { command("back") }
+        // A form closes its own dialog first. The session decides it.
+        command("back")
     }
 
     func forward() {
@@ -217,10 +217,7 @@ final class SocialModel: FormHost {
 
     private func reset() {
         if nearbyStarted { nearby.stop(); nearbyStarted = false }
-        pageForm?.close()
-        panelForm?.close()
-        pageForm = nil
-        panelForm = nil
+        scanning = false
         forms = [:]
         endForms()
         view = nil
@@ -339,10 +336,10 @@ final class SocialModel: FormHost {
             mediaRound += 1
         } else {
             preview.end()
+            scanning = false
             if nearbyStarted { nearby.stop(); nearbyStarted = false }
         }
         sendVisibility()
-        for form in [pageForm, panelForm].compactMap({ $0 }) where !form.suspended { sendAppearance(form) }
     }
 
     // MARK: - Session messages
@@ -375,10 +372,10 @@ final class SocialModel: FormHost {
             }
         case "form": if current(body), let form = FriendsFormView(body) { forms[form.route] = form }
         case "pick": if current(body) { pick(banner: body["kind"] as? String == "banner") }
-        case "searchSongs": if current(body) { searchSongs(body, nil) }
+        case "searchSongs": if current(body) { searchSongs(body) }
         case "preview":
             if current(body) {
-                fragment(body, form: nil) { [weak self] in self?.send("previewProgress", $0) }
+                fragment(body) { [weak self] in self?.send("previewProgress", $0) }
             }
         case "scrubPreview": scrub(body)
         case "stopPreview": if let token = body["token"] as? String { preview.end(token) }
@@ -389,19 +386,30 @@ final class SocialModel: FormHost {
             if current(body), let owner = body["owner"] as? String, let id = body["id"] as? String,
                let theme = body["theme"] as? [String: String] {
                 palettes[owner + "/" + id] = theme
-                appearanceChanged()
             }
         case "anthem":
             if current(body), foreground, let video = body["videoId"] as? String {
                 listen("page", video: video, start: body["start"] as? Int ?? 0)
             }
-        case "formState":
-            if current(body), let route = body["route"] as? String {
-                for form in [pageForm, panelForm] where form?.target == route { form?.send(body) }
+        // A form that closes stops the radio after its visit has ended.
+        case "near":
+            let token = body["token"] as? String ?? ""
+            if current(body), foreground, SocialWire.token(token) != nil {
+                nearbyStarted = true
+                nearby.start(token)
+            } else if nearbyStarted {
+                nearby.stop()
+                nearbyStarted = false
             }
-        case "answer": if current(body) { pageForm?.send(body); panelForm?.send(body) }
+        case "scan": if current(body), foreground { scanning = true }
+        case "copy", "share":
+            guard let id = body["id"] as? String else { return }
+            guard current(body), foreground, let text = body["text"] as? String else { return reply(id, error: SocialRules.genericError) }
+            if packet.action == "copy" { PlatformActions.copy(text) } else { PlatformActions.share([text]) }
+            reply(id)
         case "play": if isOpen, current(body) { play(body) }
-        case "catalog", "save": library(body, action: packet.action, form: nil)
+        case "export": if current(body) { library(body, action: "export") }
+        case "catalog", "save": library(body, action: packet.action)
         default: break
         }
     }
@@ -437,77 +445,31 @@ final class SocialModel: FormHost {
             mediaRound += 1
         }
         arrangeForms(next)
-        appearanceChanged()
     }
 
     private func arrangeForms(_ view: SocialView) {
         for name in forms.keys where name != view.route && name != view.page { forms[name] = nil }
         if forms.isEmpty, !view.drawsForm(view.route), !(view.page.map(view.drawsForm) ?? false) { endForms() }
-        let overlay = ["auth", "near", "share"].contains(view.route) && !view.drawsForm(view.route) ? view.route : nil
-        if panelForm?.target != overlay || overlay == "auth" && panelForm?.list != view.list {
-            panelForm?.close()
-            panelForm = overlay.map { SocialForm(target: $0, list: view.list, model: self) }
+        if view.route != "near" {
+            scanning = false
+            if nearbyStarted { nearby.stop(); nearbyStarted = false }
         }
-        if overlay != "near", nearbyStarted { nearby.stop(); nearbyStarted = false }
-        let page = view.page.flatMap { SocialView.forms.contains($0) && !view.drawsForm($0) ? $0 : nil }
-        // Behind the panel the session no longer says which list the page shows: it is still the same one.
-        let same = pageForm?.target == page && (view.showsPanel || pageForm?.list == view.list)
-        if !same {
-            pageForm?.close()
-            pageForm = page.map { SocialForm(target: $0, list: view.list, model: self) }
-        }
-        pageForm?.suspended = view.showsPanel
     }
 
     // MARK: - Forms
 
-    func formLoaded(_ form: SocialForm) { sendAppearance(form) }
+    /// What the radio or the camera found for the form that asked.
+    func found(_ action: String, _ value: String) { send(action, ["value": value, "visit": visit]) }
 
-    func resume(_ form: SocialForm) {
-        sendAppearance(form)
-        send("formReady", ["target": form.target, "visit": visit])
+    func scanned(_ value: String) {
+        guard scanning, SocialWire.invitation(value) else { return }
+        scanning = false
+        found("scan", value)
     }
 
     func updateAppearance(_ colors: OpenfyColors) {
         guard baseColors !== colors else { return }
         baseColors = colors
-        appearanceChanged()
-    }
-
-    private func appearanceChanged() {
-        for form in [pageForm, panelForm].compactMap({ $0 }) { sendAppearance(form) }
-    }
-
-    /// Tallest sheet that fits in the window.
-    @ObservationIgnored var sheetLimit: CGFloat = 740 {
-        didSet {
-            guard sheetLimit != oldValue else { return }
-            panelForm?.send(["action": "sheetLimit", "height": Double(sheetLimit)])
-        }
-    }
-
-    private func sendAppearance(_ form: SocialForm) {
-        guard let colors = baseColors else { return }
-        var message: [String: Any] = [
-            "action": "visibility", "target": form.target, "height": Double(sheetLimit), "visible": isOpen,
-            "foreground": foreground, "source": source, "visit": visit, "process": process,
-            "theme": colors.style.rawValue, "light": !colors.isDark,
-            "palette": ["bg": colors.bg, "text": colors.text, "surface": colors.surface, "raised": colors.raised,
-                        "accent": colors.accent, "text-muted": colors.textMuted, "on-accent": colors.onAccent].mapValues(Self.hex),
-        ]
-        message["shortcut"] = shortcut
-        if form === panelForm, var theme = profileTheme {
-            message["light"] = theme["colorScheme"] == "light"
-            theme["colorScheme"] = nil
-            if form.target != "share" {
-                theme["--of-surface"] = theme["--of-top"]
-                theme["--of-drawer-end"] = theme["--of-bg"]
-                theme["--of-accent"] = theme["--text"]
-                theme["--of-ink"] = theme["--of-bg"]
-            }
-            message["profile"] = theme
-        }
-        form.send(message)
     }
 
     static func hex(_ color: Color) -> String {
@@ -516,54 +478,14 @@ final class SocialModel: FormHost {
         return String(format: "#%02x%02x%02x", byte(value.redComponent), byte(value.greenComponent), byte(value.blueComponent))
     }
 
-    func receive(_ packet: [String: Any], action: String, from form: SocialForm) {
-        guard isOpen, packet["visit"] as? Int == visit, packet["target"] as? String == form.target,
-              form === pageForm || form === panelForm else { return }
-        switch action {
-        case "call", "formReady", "watch": if phase == .ready { runtime?.send(SocialPacket(body: packet)) }
-        case "navigate": if let target = packet["command"] as? String { command(target, packet["value"] as? String ?? "") }
-        case "close": dismissPanel()
-        case "near":
-            let token = packet["token"] as? String ?? ""
-            if foreground, form.target == "near", SocialWire.token(token) != nil {
-                nearbyStarted = true
-                nearby.start(token)
-            } else if nearbyStarted {
-                nearby.stop()
-                nearbyStarted = false
-            }
-        case "catalog", "save", "export": library(packet, action: action, form: form)
-        case "searchSongs": searchSongs(packet, form)
-        case "preview":
-            fragment(packet, form: form) { [weak form] progress in
-                var body = progress
-                body["action"] = "previewProgress"
-                form?.send(body)
-            }
-        case "scrubPreview": scrub(packet)
-        case "stopPreview": if let token = packet["token"] as? String { preview.end(token) }
-        case "play": play(packet)
-        case "external":
-            if let url = (packet["url"] as? String).flatMap(URL.init(string:)), SocialWire.oauthURL(url) { NSWorkspace.shared.open(url) }
-        case "shortcut":
-            guard form.target != "share", let key = packet["key"] as? String, key.count <= 16 else { return }
-            let flags: NSEvent.ModifierFlags = packet["shift"] as? Bool == true ? [.shift] : []
-            if let action = ShortcutRouter.command(key, flags: flags) { ShortcutRouter.shared.perform(action) }
-        default: break
-        }
-    }
-
-    /// Without a form, the answer goes to the session.
-    private func fragment(_ packet: [String: Any], form: SocialForm?, progress: @escaping @MainActor ([String: Any]) -> Void) {
+    private func fragment(_ packet: [String: Any], progress: @escaping @MainActor ([String: Any]) -> Void) {
         let id = packet["id"] as? String ?? "", token = packet["token"] as? String ?? ""
         guard SocialWire.token(id) != nil else { return }
-        guard SocialWire.token(token) != nil else { return reply(id, error: SocialRules.genericError, form: form) }
-        let page = form != nil
+        guard SocialWire.token(token) != nil else { return reply(id, error: SocialRules.genericError) }
         listen(token, video: packet["videoId"] as? String ?? "", start: packet["start"] as? Int ?? -1,
                progress: { progress(["token": token, "id": id, "start": $0, "elapsed": $1]) },
-               finished: { [weak self, weak form] failed in
-            guard !page || form != nil else { return }
-            self?.reply(id, error: failed ? "No se pudo escuchar el fragmento." : nil, form: form)
+               finished: { [weak self] failed in
+            self?.reply(id, error: failed ? "No se pudo escuchar el fragmento." : nil)
         })
     }
 
@@ -573,20 +495,20 @@ final class SocialModel: FormHost {
         if cue.map(SocialWire.validCue) ?? true { preview.move(cue) }
     }
 
-    private func reply(_ id: String, data: Any? = nil, error: String? = nil, form: SocialForm?) {
+    private func reply(_ id: String, data: Any? = nil, error: String? = nil) {
         var body: [String: Any] = ["action": "reply", "id": id]
         body["data"] = data
         body["error"] = error
-        if let form { form.send(body) } else { runtime?.send(SocialPacket(body: body)) }
+        runtime?.send(SocialPacket(body: body))
     }
 
     // MARK: - Library and catalog
 
     /// Filtering a large library parses several megabytes: only reading and writing the database stay on the main thread.
-    private func library(_ packet: [String: Any], action: String, form: SocialForm?) {
+    private func library(_ packet: [String: Any], action: String) {
         guard let id = packet["id"] as? String, SocialWire.token(id) != nil else { return }
         if action == "export" {
-            guard !exporting else { return reply(id, error: SocialRules.genericError, form: form) }
+            guard !exporting else { return reply(id, error: SocialRules.genericError) }
             exporting = true
         }
         let input = SocialPacket(body: packet["library"] as? [String: Any] ?? [:])
@@ -597,7 +519,7 @@ final class SocialModel: FormHost {
                 if action == "catalog" {
                     let saved = try library.exportLibrary()
                     let result = try await Task.detached(priority: .utility) { SocialPacket(body: try SocialWire.catalog(saved)) }.value
-                    self?.reply(id, data: result.body, form: form)
+                    self?.reply(id, data: result.body)
                     return
                 }
                 let bytes = try await Task.detached(priority: .utility) {
@@ -607,11 +529,11 @@ final class SocialModel: FormHost {
                 if action == "save" {
                     try library.importLibrary(bytes)
                 } else if try await !Self.save(bytes) {
-                    self?.reply(id, error: "Se canceló la exportación. Tu cuenta se conserva.", form: form)
+                    self?.reply(id, error: "Se canceló la exportación. Tu cuenta se conserva.")
                     return
                 }
-                self?.reply(id, form: form)
-            } catch { self?.reply(id, error: SocialRules.genericError, form: form) }
+                self?.reply(id)
+            } catch { self?.reply(id, error: SocialRules.genericError) }
         }
     }
 
@@ -625,20 +547,19 @@ final class SocialModel: FormHost {
         return true
     }
 
-    private func searchSongs(_ packet: [String: Any], _ form: SocialForm?) {
+    private func searchSongs(_ packet: [String: Any]) {
         guard let id = packet["id"] as? String, SocialWire.token(id) != nil else { return }
         let query = (packet["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let cursor = packet["cursor"] as? String
         guard (2...120).contains(query.utf16.count), (cursor?.utf8.count ?? 0) <= 8192 else {
-            return reply(id, error: SocialRules.genericError, form: form)
+            return reply(id, error: SocialRules.genericError)
         }
-        let page = form != nil
-        Task { [weak self, weak form] in
-            guard let self, !page || form != nil else { return }
+        Task { [weak self] in
+            guard let self else { return }
             do {
                 let page = try await self.songCatalog.searchSongs(query, cursor: cursor)
-                self.reply(id, data: try SocialWire.object(JSONEncoder().encode(page)), form: form)
-            } catch { self.reply(id, error: "No se pudo consultar el catálogo.", form: form) }
+                self.reply(id, data: try SocialWire.object(JSONEncoder().encode(page)))
+            } catch { self.reply(id, error: "No se pudo consultar el catálogo.") }
         }
     }
 

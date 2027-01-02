@@ -1,5 +1,4 @@
 import AppKit
-import WebKit
 
 /// Walks Amigos with invented accounts against the service that `scripts/social-local.mjs` starts on this machine.
 /// Only the tests and the stability runs use it, and both are tied to the local address.
@@ -25,35 +24,13 @@ struct SocialRehearsal {
 
     func route(_ route: String) async throws { try await wait("No se llegó a \(route)") { model.view?.route == route } }
 
-    func find(_ route: String, _ key: String) -> FormNode? { model.forms[route]?.nodes.first { $0.key == key } }
+    func find(_ route: String, _ key: String) -> FormNode? {
+        guard let form = model.forms[route] else { return nil }
+        return (form.nodes + (form.sheet?.nodes ?? [])).first { $0.key == key || $0.items.contains { $0.key == key } }
+    }
 
     /// Waits until the session describes that control of a native form.
     func node(_ route: String, _ key: String) async throws { try await wait("Falta \(key) en \(route)") { find(route, key) != nil } }
-
-    private static let helpers = """
-    window.fill = (selector, value) => { const field = document.querySelector(selector); field.value = value; field.dispatchEvent(new Event('input', { bubbles: true })) };
-    window.button = label => [...document.querySelectorAll('button')].find(node => node.textContent.trim() === label);
-    """
-
-    /// Waits until the open form fulfils the expression.
-    func page(_ expression: String) async throws {
-        let limit = Date().addingTimeInterval(20)
-        while true {
-            let form = model.panelForm ?? model.pageForm
-            if let form, form.loaded, let web = form.web,
-               (try? await web.evaluateJavaScript(Self.helpers + "!!(" + expression + ")")) as? Bool == true { return }
-            guard Date() < limit else {
-                let text = try? await (model.panelForm ?? model.pageForm)?.web?.evaluateJavaScript("document.visibilityState + ' · ' + document.body.innerText.slice(0, 900)")
-                throw Failure(description: "La página no cumplió \(expression): \(model.view?.route ?? "sin vista"), \(text ?? "")")
-            }
-            try await Task.sleep(for: .milliseconds(80))
-        }
-    }
-
-    func run(_ script: String) async throws {
-        guard let web = (model.panelForm ?? model.pageForm)?.web else { throw Failure(description: "No hay un formulario abierto") }
-        _ = try await web.evaluateJavaScript(Self.helpers + script + "; true")
-    }
 
     /// The local service gives moderation to this address, and its pictures do not wait for a review.
     static let moderator = "moderador@example.test"
