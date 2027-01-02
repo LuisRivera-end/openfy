@@ -50,8 +50,11 @@ struct SocialRehearsal {
         _ = try await web.evaluateJavaScript(Self.helpers + script + "; true")
     }
 
+    /// The local service gives moderation to this address, and its pictures do not wait for a review.
+    static let moderator = "moderador@example.test"
+
     /// Creates an invented account and ends on its profile.
-    func signUp(handle: String, name: String) async throws {
+    func signUp(handle: String, name: String, email: String = moderator) async throws {
         model.open()
         try await route("friends")
         model.command("auth")
@@ -59,7 +62,7 @@ struct SocialRehearsal {
         try await run("button('Crear cuenta de Openfy').click()")
         try await page("document.querySelector('.of-login input[autocomplete=username]')")
         try await run("""
-        fill('input[type=email]', '\(handle)@example.test')
+        fill('input[type=email]', '\(email)')
         fill('input[type=password]', 'Solo-para-pruebas')
         fill('input[autocomplete=username]', '\(handle)')
         fill('input[maxlength="48"]', '\(name)')
