@@ -120,6 +120,10 @@ struct SocialView: Decodable, Equatable, Sendable {
     let rows: [SocialPerson]
     let profile: SocialPerson?
 
+    /// Forms that SwiftUI draws. The others still open a temporary page.
+    static let nativeForms = ["auth"]
+    func drawsForm(_ name: String) -> Bool { Self.nativeForms.contains(name) }
+
     /// Friends, lists of people, search, nearby and sign-in live in the panel on the right.
     var showsPanel: Bool { Self.panels.contains(route) }
     /// The page that stays behind the panel or the sheet, if there is one.

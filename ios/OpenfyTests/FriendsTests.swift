@@ -386,26 +386,23 @@ final class FriendsTests: XCTestCase {
         try await capture(window, name: "Amigos-iOS")
 
         session.command("auth")
-        try await form(session, "auth", "button('Entrar en Openfy') && !button('Continuar con Google')")
-        // Simulate the provider flag without leaving the local service or opening a browser.
-        let loginPage = try XCTUnwrap(session.pages.last(where: { $0.route == "auth" }))
-        for enabled in [true, false] {
-            let config: [String: Any] = ["version": 1, "local": true, "google": enabled]
-            loginPage.send("formState", ["visit": loginPage.visit, "route": "auth", "state": ["config": config]])
-            try await form(session, "auth", enabled
-                ? "button('Continuar con Google')?.getBoundingClientRect().height >= 44"
-                : "!button('Continuar con Google')")
+        func node(_ key: String) -> FormNode? { session.forms["auth"]?.nodes.first { $0.key == key } }
+        try await wait("access") { node("switch") != nil }
+        XCTAssertNil(node("google"), "El servicio local no ofrece Google.")
+        XCTAssertTrue(session.pages.isEmpty, "El acceso no debe abrir un navegador.")
+        try await capture(window, name: "Amigos-iOS-acceso")
+        session.input("auth", "switch", nil, nil)
+        try await wait("registration") { node("terms") != nil }
+        let handle = "ios_" + UUID().uuidString.prefix(8).lowercased()
+        for (key, value) in [("email", handle + "@example.test"), ("password", "Solo-para-pruebas"), ("handle", handle)] {
+            session.input("auth", key, value, 1)
         }
-        try await form(session, "auth", "button('Crear cuenta de Openfy') && (button('Crear cuenta de Openfy').click(), true)")
-        try await form(session, "auth", """
-            document.querySelector('input[autocomplete=username]') && (() => {
-              const handle = 'ios_' + Math.random().toString(36).slice(2, 10)
-              field('input[type=email]', handle + '@example.test'); field('input[type=password]', 'Solo-para-pruebas')
-              field('input[autocomplete=username]', handle)
-              const terms = document.querySelector('.of-login input[type=checkbox]'); if (!terms.checked) terms.click()
-              return true })()
-            """)
-        try await form(session, "auth", "button('Crear perfil') && !button('Crear perfil').disabled && (button('Crear perfil').click(), true)")
+        session.input("auth", "submit", nil, nil)
+        try await wait("rules") { session.view?.error == "Lee y acepta las normas para crear tu perfil." }
+        session.input("auth", "terms", true, nil)
+        try await wait("accepted") { node("terms")?.on == true && node("handle")?.written == handle }
+        try await capture(window, name: "Amigos-iOS-registro")
+        session.input("auth", "submit", nil, nil)
         try await wait("profile") { session.view?.route == "mine" && session.view?.profile?.rel.me == true }
         try await wait("no browser") { session.pages.isEmpty }
         XCTAssertTrue(defaults.bool(forKey: SocialSession.flag))

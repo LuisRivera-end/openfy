@@ -34,6 +34,9 @@ struct SocialPanel: View {
         } else if let view = model.view {
             ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 14) {
+                    if view.drawsForm(view.route) {
+                        SocialNativeForm(model: model, view: view, route: view.route)
+                    } else {
                     SocialNotices(model: model, view: view)
                     if !view.signed, view.returning, view.route != "search" {
                         SocialReturning(model: model, view: view)
@@ -42,6 +45,7 @@ struct SocialPanel: View {
                     } else {
                         if view.route == "search" { SocialSearch(model: model, view: view) } else { SocialFeedHeader(model: model, view: view) }
                         SocialPeople(model: model, view: view)
+                    }
                     }
                 }
                 .padding(.horizontal, 16)

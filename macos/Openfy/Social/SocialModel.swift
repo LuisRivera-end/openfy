@@ -21,6 +21,8 @@ final class SocialModel {
     private(set) var summary: [String] = []
     private(set) var pageForm: SocialForm?
     private(set) var panelForm: SocialForm?
+    /// What the session describes for the forms that SwiftUI draws.
+    private(set) var forms: [String: FriendsFormView] = [:]
     private(set) var avatars: [String: NSImage] = [:]
     private(set) var banner: SocialBanner?
     private(set) var palettes: [String: [String: String]] = [:]
@@ -118,7 +120,8 @@ final class SocialModel {
         phase = .starting
         let runtime = SocialRuntime(script: script, store: store, allowsLocal: origin != nil) { [weak self] in self?.receive($0) }
         self.runtime = runtime
-        var message: [String: Any] = ["action": "init", "process": process, "foreground": foreground, "reduced": reducedMotion]
+        var message: [String: Any] = ["action": "init", "process": process, "foreground": foreground, "reduced": reducedMotion,
+                                      "forms": SocialView.nativeForms]
         if let origin { message["origin"] = origin }
         runtime.send(SocialPacket(body: message))
         startup = Task { [weak self] in
@@ -215,6 +218,7 @@ final class SocialModel {
         panelForm?.close()
         pageForm = nil
         panelForm = nil
+        forms = [:]
         view = nil
         avatars = [:]
         banner = nil
@@ -242,6 +246,13 @@ final class SocialModel {
         fields["kind"] = kind
         fields["data"] = data
         send("command", fields)
+    }
+
+    func input(_ route: String, _ key: String, _ value: Any?, _ seq: Int?) {
+        var fields: [String: Any] = ["target": route, "key": key, "visit": visit]
+        fields["data"] = value
+        fields["seq"] = seq
+        send("input", fields)
     }
 
     func signOut() {
@@ -303,6 +314,9 @@ final class SocialModel {
             if let identity, body["owner"] as? String == identity.owner, body["id"] as? String == identity.banner {
                 cardTheme = body["theme"] as? [String: String]
             }
+        case "form": if current(body), let form = FriendsFormView(body) { forms[form.route] = form }
+        case "external":
+            if current(body), let url = (body["url"] as? String).flatMap(URL.init(string:)), SocialWire.oauthURL(url) { NSWorkspace.shared.open(url) }
         case "media": if current(body) { showMedia(body) }
         case "palette":
             if current(body), let owner = body["owner"] as? String, let id = body["id"] as? String,
@@ -360,13 +374,14 @@ final class SocialModel {
     }
 
     private func arrangeForms(_ view: SocialView) {
-        let overlay = ["auth", "near", "share"].contains(view.route) ? view.route : nil
+        for name in forms.keys where name != view.route && name != view.page { forms[name] = nil }
+        let overlay = ["auth", "near", "share"].contains(view.route) && !view.drawsForm(view.route) ? view.route : nil
         if panelForm?.target != overlay || overlay == "auth" && panelForm?.list != view.list {
             panelForm?.close()
             panelForm = overlay.map { SocialForm(target: $0, list: view.list, model: self) }
         }
         if overlay != "near", nearbyStarted { nearby.stop(); nearbyStarted = false }
-        let page = view.page.flatMap { SocialView.forms.contains($0) ? $0 : nil }
+        let page = view.page.flatMap { SocialView.forms.contains($0) && !view.drawsForm($0) ? $0 : nil }
         // Behind the panel the session no longer says which list the page shows: it is still the same one.
         let same = pageForm?.target == page && (view.showsPanel || pageForm?.list == view.list)
         if !same {

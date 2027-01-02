@@ -12,6 +12,8 @@ import { profileClayTint } from '../../shared/utils/clay-tint'
 import { fallbackTheme, profileTheme, type ProfilePalette } from '../client/profile-theme'
 import { fetchFrames } from '../client/media'
 import { windowsProfile } from '../native/windows-profile'
+import { openForm, type OpenForm } from '../native/forms/model'
+import { accessForm } from '../native/forms/access'
 import { attachStore, readSecure, writeSecure, erase } from './records'
 
 // Send the exact same material colours as the web shell, including light profiles.
@@ -24,7 +26,8 @@ function frameTheme(theme?: ProfilePalette) {
 type Group = 'friends'|'incoming'|'followers'|'following'
 type Message = { action: string, id: string, method: string, args: unknown[], data: unknown, error?: string,
   visit: number, foreground: boolean, process: string, reduced: boolean, origin?: string, owner: string,
-  target: string, value: string, visible: boolean, expanded: boolean, edited?: string, kind: 'avatar'|'banner', pixels: number[] }
+  target: string, value: string, visible: boolean, expanded: boolean, edited?: string, kind: 'avatar'|'banner', pixels: number[],
+  forms?: string[], key: string, seq?: number }
 type Send = (message: object) => void
 // The phones and the Mac run this same session inside their JavaScript engine. The phones have no sidebar card.
 export function start(post: Send, platform: 'Windows'|'Android'|'iPhone'|'Mac' = 'Windows') {
@@ -56,6 +59,32 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone'|'Mac' =
     profile: undefined as VisibleProfile | undefined, list: '', previous: 'friends', profileId: '', base: '', baseList: '', searchFrom: 'friends' })
   const drawer = ['friends','followers','following','incoming','search']
   const forms = ['auth','near','edit','privacy','account','backup','moderation','collection','playlist','share']
+  // Each app names the forms it already draws itself. The others still use the temporary page.
+  let native: string[] = []
+  const open = new Map<string, { list: string, visit: number, form: OpenForm }>()
+  const nativeForm = (name: string) => native.includes(name) && name in creators
+  const creators = { auth: accessForm }
+  function syncNative() {
+    const wanted = new Map(([[page.base, page.baseList], [page.route, page.list]] as const).filter(([name]) => name && nativeForm(name)))
+    for (const [name, item] of open) {
+      if (c.state.active && wanted.get(name) === item.list && item.visit === page.visit) continue
+      open.delete(name)
+      item.form.close()
+    }
+    if (!c.state.active) return
+    for (const [name, list] of wanted) {
+      if (open.has(name)) continue
+      const visit = page.visit
+      const form = openForm(() => creators[name as keyof typeof creators]({
+        client: c, external: url => post({ action: 'external', visit, url }),
+        go(target, value = '') {
+          if (visit !== page.visit || page.route !== name) return
+          void command({ target, value } as Message).catch(e => { c.state.error = errorMessage(e) })
+        },
+      }), view => post({ action: 'form', visit, route: name, ...view }), e => { c.state.error = errorMessage(e) })
+      open.set(name, { list, visit, form })
+    }
+  }
   const isPanel = (name: string) => drawer.includes(name) || name === 'near' || name === 'auth'
   const forward: { route: string, id: string, query: string, searched: boolean, layered: boolean }[] = []
   let revision = 0
@@ -148,6 +177,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone'|'Mac' =
         if (page.people.length) page.people = page.people.map(p => patchPresence(p, frame))
       }
     })
+    watch(() => [s.active, page.visit, page.route, page.list, page.base, page.baseList], syncNative, { flush: 'post' })
     watch(() => [page.route, page.profile, page.people], () => {
       s.watched = page.profile ? [page.profile, ...page.people] : page.people
       s.opened = page.profile?.id || ''
@@ -167,7 +197,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone'|'Mac' =
             theme: frameTheme(fallbackTheme(mood?.color || '#30343b')), lists: lists?.map(({ id, name, count, firstVideo }) =>
               ({ id, name, count, firstVideo, link: shareText(s.origin, 'playlist', id) })) }) }
       }
-      return JSON.stringify({ action: 'view', route, base: page.base, visit, query, searched, list, form: forms.includes(route),
+      return JSON.stringify({ action: 'view', route, base: page.base, visit, query, searched, list, form: forms.includes(route), native: nativeForm(route), nativeBase: nativeForm(page.base),
         ...(phone && { me: me && { id: me.id, name: me.name, avatar: me.avatar?.id, color: me.mood?.color } }),
         signed: !!me, returning: s.returning, owner: c.transport.auth?.owner, lost: s.lost,
         error: s.error, notice: s.notice, pending: s.pending, locked: s.locked, sync: !!s.sync,
@@ -180,7 +210,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone'|'Mac' =
   }
   let lastForm = new Map<string, unknown>()
   function syncForm(full: boolean) {
-    if (!forms.includes(page.route)) { lastForm.clear(); return }
+    if (!forms.includes(page.route) || nativeForm(page.route)) { lastForm.clear(); return }
     const s = c.state
     const state = { me: s.me, config: s.config, foreground: s.foreground, online: s.online, lost: s.lost,
       frame: s.frame, resumed: s.resumed, returning: s.returning, generation: s.generation, origin: s.origin,
@@ -326,6 +356,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone'|'Mac' =
       return
     }
     if (m.action === 'init') {
+      native = m.forms ?? []
       if (!c) {
         c = new SocialController(host, m.origin || import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN || officialOrigin)
         c.process = m.process
@@ -370,7 +401,10 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone'|'Mac' =
       post({ action: 'cardPalette', owner: m.owner, id: m.id, theme: frameTheme(profileTheme(m.pixels)) })
     else if (m.action === 'signout' && (s.me?.id ?? c.transport.auth?.owner) === m.owner) await c.run(() => c.logout())
     else if (m.visit === page.visit && s.active) {
-      if (m.action === 'command') {
+      const shown = open.get(page.route)
+      // Inner steps of a form close before the form itself.
+      if (m.action === 'command' && m.target === 'back' && shown) shown.form.back()
+      else if (m.action === 'command') {
         if (['clear','back','dismissDrawer','forward'].includes(m.target)) await command(m).catch(e => { s.error = errorMessage(e) })
         else await c.run(() => command(m))
       } else if (m.action === 'media' && s.foreground && !s.lost) {
@@ -382,6 +416,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone'|'Mac' =
           post({ action: 'media', owner: p.id, visit: page.visit, kind: m.kind, ...file })
       } else if (m.action === 'palette' && m.pixels.length === 1024 && row()?.id === m.owner)
         post({ action: 'palette', visit: page.visit, owner: m.owner, id: m.id, theme: frameTheme(profileTheme(m.pixels)) })
+      else if (m.action === 'input') open.get(m.target)?.form.receive({ key: m.key, seq: m.seq, value: m.data })
       else if (forms.includes(page.route) && m.target === page.route) {
         if (m.action === 'formReady') syncForm(true)
         if (m.action === 'watch') s.watchedLists = m.data as typeof s.watchedLists

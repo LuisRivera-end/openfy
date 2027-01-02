@@ -43,7 +43,11 @@ struct SocialPageLayer: View {
         if model.phase == .failed {
             SocialFailure(retry: { model.retry() }, close: { model.close() })
         } else if let view = model.view {
-            if let form = model.pageForm {
+            if let route = view.page, view.drawsForm(route) {
+                ScrollView(.vertical) {
+                    SocialNativeForm(model: model, view: view, route: route).padding(24).frame(maxWidth: 640).frame(maxWidth: .infinity)
+                }
+            } else if let form = model.pageForm {
                 SocialFormView(form: form)
                     .id(ObjectIdentifier(form))
             } else if let person = view.profile, view.showsProfile {
