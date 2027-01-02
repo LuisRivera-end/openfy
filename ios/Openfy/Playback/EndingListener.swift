@@ -28,6 +28,11 @@ final class LevelMeter {
         read.deallocate()
     }
 
+    /// False while nobody reads the pending levels, so the renderer can skip the measurement.
+    var hasRoom: Bool {
+        OSAtomicAdd32Barrier(0, written) &- OSAtomicAdd32Barrier(0, read) < Self.size
+    }
+
     func clear() {
         sum = 0
         frames = 0

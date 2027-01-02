@@ -221,6 +221,7 @@ final class AudioEffectsTap {
 
     private func measure(_ meter: LevelMeter, frames: Int, time: Double) {
         guard time.isFinite else { return }
+        guard meter.hasRoom else { meter.clear(); return }
         for frame in 0..<frames {
             var energy: Float = 0
             for c in 0..<channels {
@@ -247,11 +248,13 @@ final class AudioEffectsTap {
         }
         measure(levels, frames: frames, time: time)
         receive()
-        var offset = 0
-        while offset < frames {
-            let count = min(4096, frames - offset)
-            render(offset: offset, count: count)
-            offset += count
+        if !passThrough(frames: frames) {
+            var offset = 0
+            while offset < frames {
+                let count = min(4096, frames - offset)
+                render(offset: offset, count: count)
+                offset += count
+            }
         }
         if let outputLevels { measure(outputLevels, frames: frames, time: time) }
         if target[14] != 0 {
@@ -269,6 +272,24 @@ final class AudioEffectsTap {
             }
         }
         if target[13] == 0 && position >= ramp { shelfEnabled = false }
+    }
+
+    /// Transitions keep a tap on every song even without effects. Once the curve is flat, the limiter is out and the
+    /// filters have decayed, rendering would return the same samples, so leave the buffer alone.
+    private func passThrough(frames: Int) -> Bool {
+        guard position >= ramp, frames >= 12, !shelfEnabled, level == SIMD4(1, 1, 0, 0) else { return false }
+        for i in 0..<14 where target[i] != 0 { return false }
+        for c in 0..<channels {
+            for i in 0..<10 where abs(lanes[c].z1[i]) > 1e-6 || abs(lanes[c].z2[i]) > 1e-6 { return false }
+        }
+        for c in 0..<channels {
+            lanes[c].z1 = .zero
+            lanes[c].z2 = .zero
+            // The limiter looks at the last samples when it returns.
+            for i in 0..<12 { lanes[c].history[i] = lanes[c].samples![(frames - 1 - i) * lanes[c].stride] }
+        }
+        envelope = 1
+        return true
     }
 
     private func render(offset: Int, count: Int) {

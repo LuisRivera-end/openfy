@@ -40,7 +40,9 @@ final class EndingListenerTests: XCTestCase {
 
     func testMeterDropsWhatNobodyReads() {
         let meter = LevelMeter()
+        XCTAssertTrue(meter.hasRoom)
         for i in 0..<300 { meter.add(energy: 0.25, time: Double(i), rate: 10) }
+        XCTAssertFalse(meter.hasRoom)
         var count = 0
         while let next = meter.peek() {
             XCTAssertEqual(next.time, Double(count))
@@ -49,6 +51,7 @@ final class EndingListenerTests: XCTestCase {
             count += 1
         }
         XCTAssertEqual(count, 256)
+        XCTAssertTrue(meter.hasRoom)
     }
 
     func testTapMeasuresTheSongBeforeItsGains() throws {

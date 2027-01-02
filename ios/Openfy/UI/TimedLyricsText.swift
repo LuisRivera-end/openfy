@@ -8,18 +8,20 @@ struct TimedLyricsText: View {
     let clock: LyricsClock
     let ink: Color
     let reduceMotion: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    private var paused: Bool { !clock.playing || scenePhase == .background }
 
     var body: some View {
         if #available(iOS 18.0, macOS 15.0, *), !reduceMotion {
             let text = line.words.enumerated().reduce(Text(verbatim: "")) { result, pair in
                 result + Text(verbatim: pair.element.text).customAttribute(WordIndex(index: pair.offset))
             }
-            TimelineView(.animation(paused: !clock.playing)) { tick in
+            TimelineView(.animation(paused: paused)) { tick in
                 text.foregroundStyle(ink)
                     .textRenderer(LyricsSweepRenderer(current: current(at: tick.date), ink: ink))
             }
         } else {
-            TimelineView(.animation(minimumInterval: reduceMotion ? 0.1 : 1.0 / 60, paused: !clock.playing)) { tick in
+            TimelineView(.animation(minimumInterval: reduceMotion ? 0.1 : 1.0 / 60, paused: paused)) { tick in
                 legacyText(current: current(at: tick.date))
             }
         }

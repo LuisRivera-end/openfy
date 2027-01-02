@@ -20,7 +20,8 @@ struct RootView: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var social = SocialSession()
+    /// The app owns it. This view only reads what it draws.
+    private let social: SocialSession
 
     @State private var selectedTab: OpenfyTab = .home
     @State private var homePath = NavigationPath()
@@ -38,9 +39,11 @@ struct RootView: View {
 
     init(
         makeDetail: @escaping @MainActor (DetailModel.Target) -> DetailModel,
-        libraryWarning: String? = nil
+        libraryWarning: String? = nil,
+        social: SocialSession
     ) {
         self.makeDetail = makeDetail
+        self.social = social
         self.libraryWarning = libraryWarning
     }
 
@@ -120,15 +123,10 @@ struct RootView: View {
         .onOpenURL { url in
             if SocialWire.socialLink(url.absoluteString) { social.open(source: url.absoluteString) }
         }
-        .onChange(of: scenePhase) { _, phase in social.update(colors, active: phase == .active) }
-        .onChange(of: colors) { _, palette in social.update(palette, active: scenePhase == .active) }
+        .onChange(of: scenePhase) { _, phase in social.setScreen(active: phase == .active, reduced: reduceMotion) }
+        .onChange(of: reduceMotion) { _, reduced in social.setScreen(active: scenePhase == .active, reduced: reduced) }
         .overlay(alignment: .trailing) {
-            if social.presented {
-                SocialPanel(session: social)
-                    .environment(\.openfyColors, colors)
-                    .frame(maxWidth: social.drawer ? CGFloat(SocialWire.drawerWidth) : .infinity, maxHeight: .infinity)
-                    .shadow(color: .black.opacity(social.drawer ? 0.14 : 0), radius: 16, x: -4)
-            }
+            if social.showing { SocialPanel(session: social).environment(\.openfyColors, colors) }
         }
         .fullScreenCover(isPresented: $isPlayerPresented) {
             PlayerView(onOpenDetail: { target in
@@ -153,7 +151,7 @@ struct RootView: View {
             }
         }
         .onAppear {
-            social.bind(library, playback, colors, active: scenePhase == .active)
+            social.setScreen(active: scenePhase == .active, reduced: reduceMotion)
             if ScreenshotFixtures.mixScene != nil {
                 isPlayerPresented = true
             }

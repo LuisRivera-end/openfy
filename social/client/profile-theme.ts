@@ -1,4 +1,5 @@
 import { ARTIST_THEME_SAMPLE, artistTheme } from '../../shared/utils/artist-theme'
+import { contrastInk } from '../../shared/utils/clay-tint'
 
 export function profileTheme(pixels: ArrayLike<number>) {
   const t = artistTheme(pixels, 4)
@@ -12,11 +13,13 @@ export function profileTheme(pixels: ArrayLike<number>) {
   const bright = light >= n * .6
   const wash = (tone: number, amount: number) => '#' + [r,g,b].map(v =>
     Math.round(tone + (v / n - tone) * amount).toString(16).padStart(2, '0')).join('')
-  return { '--of-bg': bright ? wash(255, .32) : t.deep, '--of-top': bright ? wash(240, .68) : t.neutral ? wash(15,.32) : t.base,
+  const top = bright ? wash(240, .68) : t.neutral ? wash(15,.32) : t.base
+  const ink = contrastInk(top)
+  return { '--of-bg': bright ? wash(255, .32) : t.deep, '--of-top': top,
     '--of-surface': bright ? '#ffffff' : t.secondary, '--of-lift': bright ? wash(217, .4) : t.surface,
-    '--text': bright ? '#14161a' : '#fafafa', '--of-muted': bright ? '#494e55' : '#c1c4ca',
+    '--text': ink, '--of-muted': bright ? '#494e55' : '#c1c4ca',
     '--of-hair': bright ? '#00000022' : '#ffffff20', '--of-accent': bright ? '#07683b' : '#39df83',
-    '--of-ink': bright ? '#fff' : '#081712', colorScheme: bright ? 'light' : 'dark' }
+    '--of-ink': bright ? '#fff' : '#081712', colorScheme: ink === '#000000' ? 'light' : 'dark' }
 }
 export type ProfilePalette = ReturnType<typeof profileTheme>
 

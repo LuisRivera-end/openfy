@@ -138,6 +138,7 @@ function receive(input: unknown) {
       source.value = typeof m.source === 'string' ? m.source : ''
       visible.value = active
       document.documentElement.classList.toggle('light', m.light === true)
+      document.documentElement.dataset.theme = typeof m.theme === 'string' && ['glass', 'clay', 'minimal', 'material'].includes(m.theme) ? m.theme : 'classic'
       for (const name of ['bg','text','accent','surface','raised','text-muted','on-accent']) {
         const hex = record(m.palette)[name]
         if (typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex)) document.documentElement.style.setProperty('--' + name, hex)

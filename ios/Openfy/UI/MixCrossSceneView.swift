@@ -62,6 +62,7 @@ struct MixCrossSceneView: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var clock = MixVisualClock()
     @State private var outTint: String?
     @State private var inTint: String?
@@ -69,7 +70,7 @@ struct MixCrossSceneView: View {
     var body: some View {
         let description = MixScene.mixDescribe(snapshot.input)
         let layout = MixScene.arrange(arrangement, portrait, MixScene.Box(stage), stage.width)
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: frozen != nil)) { _ in
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: frozen != nil || scenePhase == .background)) { _ in
             let elapsed = frozen.map { $0 * snapshot.duration } ?? clock.sample(snapshot)
             ZStack(alignment: .topLeading) {
                 if reduceMotion {
@@ -223,10 +224,11 @@ struct MixCrossBackground: View {
     let frozen: Double?
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var clock = MixVisualClock()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: frozen != nil)) { _ in
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: frozen != nil || scenePhase == .background)) { _ in
             let elapsed = frozen.map { $0 * snapshot.duration } ?? clock.sample(snapshot)
             beams(elapsed, MixScene.beamIntensity(elapsed, snapshot.duration))
         }

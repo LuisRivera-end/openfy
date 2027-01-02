@@ -262,6 +262,38 @@ final class AudioEffectsTests: XCTestCase {
         XCTAssertEqual(samples[4799], 0.25, accuracy: 0.00001)
     }
 
+    func testFlatTapLeavesTheSongUntouchedAndEffectsStillReturn() throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800))
+        buffer.frameLength = 4800
+        let samples = try XCTUnwrap(buffer.floatChannelData)[0]
+        let tone = (0..<4800).map { Float(0.9 * sin(Double($0) * .pi / 24)) }
+        let tap = AudioEffectsTap()
+        tap.prepare(format.streamDescription.pointee)
+        func play() {
+            for i in 0..<4800 { samples[i] = tone[i] }
+            tap.process(buffer.mutableAudioBufferList, frames: 4800)
+        }
+        play()
+        XCTAssertEqual((0..<4800).map { samples[$0] }, tone)
+        var values = SIMD16<Float>.zero
+        values[5] = 6
+        values[12] = 1
+        tap.publish(values)
+        play()
+        XCTAssertNotEqual(samples[4700], tone[4700])
+        tap.publish(.zero)
+        for _ in 0..<20 { play() }
+        XCTAssertEqual((0..<4800).map { samples[$0] }, tone)
+        values[5] = 0
+        values[11] = 6
+        tap.publish(values)
+        for _ in 0..<3 {
+            play()
+            XCTAssertLessThanOrEqual((2400..<4800).map { abs(samples[$0]) }.max() ?? 2, 0.9)
+        }
+    }
+
     func testRenderLayoutsAndRamp() throws {
         for planar in [false, true] {
             let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48000,

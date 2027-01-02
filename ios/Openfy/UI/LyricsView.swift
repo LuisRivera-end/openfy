@@ -9,10 +9,16 @@ struct LyricsView: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var clock: LyricsClock?
     @State private var lastBoundary = Date.distantPast
     @State private var autoScrollPaused = false
+
+    private struct Wake: Equatable {
+        let clock: LyricsClock
+        let hidden: Bool
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -200,10 +206,10 @@ struct LyricsView: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: autoScrollPaused)
-        .task(id: clock) {
+        .task(id: Wake(clock: clock, hidden: scenePhase == .background)) {
             // The player supplies a fresh clock twice a second. Wake between samples
             // only when a line starts, including several short lines in one sample.
-            guard clock.playing else { return }
+            guard clock.playing, scenePhase != .background else { return }
             var index = (activeIndex ?? -1) + 1
             while index < lines.count, let wake = clock.wakeDate(for: lines[index].time) {
                 do {
