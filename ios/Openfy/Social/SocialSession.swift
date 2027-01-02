@@ -8,7 +8,7 @@ import UIKit
 /// keep working with Friends closed and without a browser. Twin of SocialState.kt.
 @MainActor
 @Observable
-final class SocialSession {
+final class SocialSession: FormHost {
     static let flag = "openfy-social-signed"
     private static let process = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
     nonisolated private static let libraryError = "No se pudo leer o guardar la biblioteca en este iPhone."
@@ -35,7 +35,11 @@ final class SocialSession {
     private(set) var palette: FriendsArt<[String: String]>?
     private(set) var forms: [String: FriendsFormView] = [:]
     /// Forms that SwiftUI draws.
-    nonisolated static let nativeForms = ["auth"]
+    nonisolated static let nativeForms = ["auth", "edit"]
+    private(set) var formPictures: [String: FormPicture] = [:]
+    private(set) var picked: FriendsMedia?
+    /// What the open form wants from the photo library: `avatar` or `banner`.
+    var pick: String?
     var scanning = false { didSet { if scanning != oldValue { screenChanged() } } }
     var exporting = false { didSet { if !exporting, oldValue { exportClosed() } } }
     private(set) var document: LibraryDocument?
@@ -163,6 +167,7 @@ final class SocialSession {
         under = ""
         faces = [:]
         forms = [:]
+        endForms()
         wanted.removeAll()
         banner = nil
         palette = nil
@@ -341,6 +346,43 @@ final class SocialSession {
         post("input", fields)
     }
 
+    private func endForms() {
+        if !formPictures.isEmpty { formPictures = [:] }
+        if picked != nil { picked = nil }
+        if pick != nil { pick = nil }
+    }
+
+    func wantFormPicture(_ kind: String, _ owner: String, _ id: String) { wantMedia(owner, id, kind, play: kind == "banner") }
+
+    func openPicked(_ route: String, _ url: URL?, banner: Bool) async {
+        let current = visit
+        do {
+            guard let url else { throw FriendsMediaError.open }
+            let media = try await FriendsMedia.open(url, banner: banner, temporary: true)
+            guard current == visit, forms[route] != nil else { return }
+            picked = media
+            input(route, "@picked", ["animated": media.animated], nil)
+        } catch {
+            guard current == visit, forms[route] != nil else { return }
+            input(route, "@picked", ["error": (error as? FriendsMediaError ?? .open).rawValue], nil)
+        }
+    }
+
+    func savePicked(_ route: String, _ crop: FriendsCrop) {
+        guard let picked else { return }
+        input(route, "@encoding", nil, nil)
+        let current = visit
+        Task { [weak self] in
+            var answer: Fields
+            do {
+                let result = try await picked.encode(crop) { [weak self] in self?.foreground == true }
+                answer = ["parts": result.parts, "fps": result.fps]
+                answer["poster"] = result.poster
+            } catch { answer = ["error": (error as? FriendsMediaError ?? .open).rawValue] }
+            if let self, self.visit == current { self.input(route, "@encoded", answer, nil) }
+        }
+    }
+
     func signOut() { post("signout", ["owner": view?.me?.id ?? view?.owner ?? ""]) }
 
     static func faceKey(_ owner: String, _ id: String, large: Bool) -> String { owner + "/" + id + (large ? "/large" : "") }
@@ -389,18 +431,25 @@ final class SocialSession {
     private func receive(_ event: SocialEvent) {
         switch event {
         case .view(let next): if showing, next.visit == visit { show(next) }
-        case .face(let owner, let id, let at, let small, let large):
+        case .face(let owner, let id, let at, let small, let large, let art):
             guard showing, at == visit else { return }
+            keep(art, "avatar", owner, id)
             for (image, isLarge) in [(small, false), (large, true)] {
                 let key = Self.faceKey(owner, id, large: isLarge)
                 if wanted.remove(key) != nil { faces[key] = image }
             }
         case .form(let form): if showing, form.visit == visit { forms[form.route] = form }
         case .banner(let owner, let id, let at, let image):
+            if showing, at == visit { keep(image, "banner", owner, id) }
             guard showing, at == visit, view?.profile?.id == owner, view?.profile?.banner == id else { return }
             banner = FriendsArt(key: owner + "/" + id, value: image)
         case .other(let packet): handle(packet.action, packet.body)
         }
+    }
+
+    private func keep(_ image: FriendsImage, _ kind: String, _ owner: String, _ id: String) {
+        guard !forms.isEmpty else { return }
+        formPictures[FormPicture.key(kind, owner, id)] = FormPicture(parts: image.parts, fps: image.fps, still: image.still)
     }
 
     private func show(_ next: FriendsView) {
@@ -410,6 +459,7 @@ final class SocialSession {
         if next.base.isEmpty { under = next.form && next.route != "share" ? next.list : "" }
         if view != next { view = next }
         for name in forms.keys where !next.nativeForm(name) { forms[name] = nil }
+        if forms.isEmpty, !next.native, !next.nativeBase { endForms() }
         // A withdrawn person or picture must not stay in memory waiting to be drawn again.
         var visible = Set(next.rows.compactMap { row in row.avatar.map { row.id + "/" + $0 } })
         if let me = next.me, let avatar = me.avatar { visible.insert(me.id + "/" + avatar) }
@@ -459,6 +509,21 @@ final class SocialSession {
                 singing = owner
                 clipFailed = false
             } catch { singing = nil; clipFailed = true }
+        case "pick": if isCurrent(message) { pick = message.text("kind") == "banner" ? "banner" : "avatar" }
+        case "scrubPreview": if foreground { clip.scrub(message.text("token"), message["start"] as? Int) }
+        case "stopPreview": clip.stop(message.text("token"))
+        case "searchSongs", "preview":
+            let id = message.text("id")
+            let target = engine
+            let reply: Reply = { [weak target] data, error in
+                var answer: Fields = ["id": id]
+                answer["data"] = data
+                answer["error"] = error
+                target?.send("reply", answer)
+            }
+            do {
+                try listen(action, id, message, reply: reply) { [weak target] in target?.send("previewProgress", $0) }
+            } catch { reply(nil, Self.libraryError) }
         case "external":
             if isCurrent(message), let url = URL(string: message.text("url")), SocialWire.oauthURL(url) { UIApplication.shared.open(url) }
         case "play": if isCurrent(message) { try? play(message) }
@@ -545,24 +610,36 @@ final class SocialSession {
             document = LibraryDocument(data: try backup(message))
             export = (page, id)
             exporting = true
-        case "searchSongs":
+        case "searchSongs", "preview":
+            try listen(action, id, message, reply: { [weak page] data, error in page?.reply(id, data, error: error) }) { [weak page] in
+                page?.send("previewProgress", $0)
+            }
+        default: page.reply(id, try exchange(action, message))
+        }
+    }
+
+    private typealias Reply = @MainActor (_ data: Any?, _ error: String?) -> Void
+
+    /// Songs and fragments, for the forms of SwiftUI and for the temporary pages.
+    private func listen(_ action: String, _ id: String, _ message: Fields, reply: @escaping Reply,
+                        progress: @escaping @MainActor (Fields) -> Void) throws {
+        if action == "searchSongs" {
             let query = message.text("query"), cursor = message["cursor"] as? String
             guard (2...120).contains(query.utf16.count), (cursor?.utf16.count ?? 0) <= 8192 else { throw CocoaError(.fileReadCorruptFile) }
             let catalog = clip.catalog
             Task {
                 do {
                     let result = try await catalog.searchSongs(query, cursor: cursor)
-                    page.reply(id, try SocialWire.object(JSONEncoder().encode(result)))
-                } catch { page.reply(id, error: "No se pudo consultar el catálogo.") }
+                    reply(try SocialWire.object(JSONEncoder().encode(result)), nil)
+                } catch { reply(nil, "No se pudo consultar el catálogo.") }
             }
-        case "preview":
+        } else {
             guard foreground else { throw CocoaError(.fileReadUnknown) }
             let token = message.text("token")
             singing = nil
-            try clip.play(token, video: message.text("videoId"), start: message["start"] as? Int ?? -1, progress: { [weak page] start, elapsed in
-                page?.send("previewProgress", ["id": id, "token": token, "start": start, "elapsed": elapsed])
-            }) { [weak page] failed in page?.reply(id, error: failed ? "No se pudo escuchar el fragmento." : nil) }
-        default: page.reply(id, try exchange(action, message))
+            try clip.play(token, video: message.text("videoId"), start: message["start"] as? Int ?? -1, progress: { start, elapsed in
+                progress(["id": id, "token": token, "start": start, "elapsed": elapsed])
+            }) { failed in reply(nil, failed ? "No se pudo escuchar el fragmento." : nil) }
         }
     }
 
@@ -599,7 +676,7 @@ private final class SocialReply: @unchecked Sendable {
 enum SocialEvent: @unchecked Sendable {
     case view(FriendsView)
     case form(FriendsFormView)
-    case face(owner: String, id: String, visit: Int, small: UIImage?, large: UIImage?)
+    case face(owner: String, id: String, visit: Int, small: UIImage?, large: UIImage?, FriendsImage)
     case banner(owner: String, id: String, visit: Int, FriendsImage)
     case other(SocialPacket)
 
@@ -617,7 +694,7 @@ enum SocialEvent: @unchecked Sendable {
             if packet.text("kind") == "avatar" {
                 // Rows show 44 points and a profile up to 130.
                 self = .face(owner: owner, id: id, visit: visit, small: friendsPicture(image.parts[0], pixels: 132),
-                             large: friendsPicture(image.parts[0], pixels: 390))
+                             large: friendsPicture(image.parts[0], pixels: 390), image)
             } else { self = .banner(owner: owner, id: id, visit: visit, image) }
         default: self = .other(packet)
         }

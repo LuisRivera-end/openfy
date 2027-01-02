@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// forms and everything the session asks from the player and the library.
 @MainActor
 @Observable
-final class SocialModel {
+final class SocialModel: FormHost {
     enum Phase: Equatable { case idle, starting, ready, failed }
 
     static let signedKey = "openfy.social.signed"
@@ -23,6 +23,8 @@ final class SocialModel {
     private(set) var panelForm: SocialForm?
     /// What the session describes for the forms that SwiftUI draws.
     private(set) var forms: [String: FriendsFormView] = [:]
+    private(set) var formPictures: [String: FormPicture] = [:]
+    private(set) var picked: FriendsMedia?
     private(set) var avatars: [String: NSImage] = [:]
     private(set) var banner: SocialBanner?
     private(set) var palettes: [String: [String: String]] = [:]
@@ -57,6 +59,7 @@ final class SocialModel {
     @ObservationIgnored private var startup: Task<Void, Never>?
     @ObservationIgnored private var leaving: Task<Void, Never>?
     @ObservationIgnored private var exporting = false
+    @ObservationIgnored private var choosing = false
     @ObservationIgnored private var cardOpen = false
     @ObservationIgnored private lazy var nearby: SocialBluetooth = {
         let radio = SocialBluetooth()
@@ -219,6 +222,7 @@ final class SocialModel {
         pageForm = nil
         panelForm = nil
         forms = [:]
+        endForms()
         view = nil
         avatars = [:]
         banner = nil
@@ -253,6 +257,53 @@ final class SocialModel {
         fields["data"] = value
         fields["seq"] = seq
         send("input", fields)
+    }
+
+    private func endForms() {
+        if !formPictures.isEmpty { formPictures = [:] }
+        if picked != nil { picked = nil }
+    }
+
+    func wantFormPicture(_ kind: String, _ owner: String, _ id: String) {
+        send("media", ["kind": kind, "owner": owner, "id": id, "visit": visit, "expanded": kind == "banner"])
+    }
+
+    private func pick(banner: Bool) {
+        guard let route = forms.keys.first(where: { $0 == view?.route }), !choosing else { return }
+        choosing = true
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = FriendsMedia.photos + (banner ? FriendsMedia.videos : [])
+        panel.allowsMultipleSelection = false
+        let current = visit
+        Task { [weak self] in
+            let answer = await panel.begin()
+            guard let self else { return }
+            self.choosing = false
+            guard answer == .OK, let url = panel.url, self.visit == current, self.forms[route] != nil else { return }
+            let result: [String: Any]
+            do {
+                let media = try await FriendsMedia.open(url, banner: banner)
+                guard self.visit == current, self.forms[route] != nil else { return }
+                self.picked = media
+                result = ["animated": media.animated]
+            } catch { result = ["error": (error as? FriendsMediaError ?? .open).rawValue] }
+            if self.visit == current { self.input(route, "@picked", result, nil) }
+        }
+    }
+
+    func savePicked(_ route: String, _ crop: FriendsCrop) {
+        guard let picked else { return }
+        input(route, "@encoding", nil, nil)
+        let current = visit
+        Task { [weak self] in
+            var answer: [String: Any]
+            do {
+                let result = try await picked.encode(crop) { [weak self] in self?.foreground == true }
+                answer = ["parts": result.parts, "fps": result.fps]
+                answer["poster"] = result.poster
+            } catch { answer = ["error": (error as? FriendsMediaError ?? .open).rawValue] }
+            if let self, self.visit == current { self.input(route, "@encoded", answer, nil) }
+        }
     }
 
     func signOut() {
@@ -315,6 +366,14 @@ final class SocialModel {
                 cardTheme = body["theme"] as? [String: String]
             }
         case "form": if current(body), let form = FriendsFormView(body) { forms[form.route] = form }
+        case "pick": if current(body) { pick(banner: body["kind"] as? String == "banner") }
+        case "searchSongs": if current(body) { searchSongs(body, nil) }
+        case "preview":
+            if current(body) {
+                fragment(body, form: nil) { [weak self] in self?.send("previewProgress", $0) }
+            }
+        case "scrubPreview": scrub(body)
+        case "stopPreview": if let token = body["token"] as? String { preview.end(token) }
         case "external":
             if current(body), let url = (body["url"] as? String).flatMap(URL.init(string:)), SocialWire.oauthURL(url) { NSWorkspace.shared.open(url) }
         case "media": if current(body) { showMedia(body) }
@@ -375,6 +434,7 @@ final class SocialModel {
 
     private func arrangeForms(_ view: SocialView) {
         for name in forms.keys where name != view.route && name != view.page { forms[name] = nil }
+        if forms.isEmpty, !view.drawsForm(view.route), !(view.page.map(view.drawsForm) ?? false) { endForms() }
         let overlay = ["auth", "near", "share"].contains(view.route) && !view.drawsForm(view.route) ? view.route : nil
         if panelForm?.target != overlay || overlay == "auth" && panelForm?.list != view.list {
             panelForm?.close()
@@ -467,20 +527,12 @@ final class SocialModel {
         case "catalog", "save", "export": library(packet, action: action, form: form)
         case "searchSongs": searchSongs(packet, form)
         case "preview":
-            let id = packet["id"] as? String ?? "", token = packet["token"] as? String ?? ""
-            guard SocialWire.token(id) != nil else { return }
-            guard SocialWire.token(token) != nil else { return reply(id, error: SocialRules.genericError, form: form) }
-            listen(token, video: packet["videoId"] as? String ?? "", start: packet["start"] as? Int ?? -1,
-                   progress: { [weak form] start, elapsed in
-                form?.send(["action": "previewProgress", "token": token, "id": id, "start": start, "elapsed": elapsed])
-            }, finished: { [weak self, weak form] failed in
-                guard let form else { return }
-                self?.reply(id, error: failed ? "No se pudo escuchar el fragmento." : nil, form: form)
-            })
-        case "scrubPreview":
-            guard let token = packet["token"] as? String, token == preview.key else { return }
-            let cue = packet["start"] as? Int
-            if cue.map(SocialWire.validCue) ?? true { preview.move(cue) }
+            fragment(packet, form: form) { [weak form] progress in
+                var body = progress
+                body["action"] = "previewProgress"
+                form?.send(body)
+            }
+        case "scrubPreview": scrub(packet)
         case "stopPreview": if let token = packet["token"] as? String { preview.end(token) }
         case "play": play(packet)
         case "external":
@@ -491,6 +543,26 @@ final class SocialModel {
             if let action = ShortcutRouter.command(key, flags: flags) { ShortcutRouter.shared.perform(action) }
         default: break
         }
+    }
+
+    /// Without a form, the answer goes to the session.
+    private func fragment(_ packet: [String: Any], form: SocialForm?, progress: @escaping @MainActor ([String: Any]) -> Void) {
+        let id = packet["id"] as? String ?? "", token = packet["token"] as? String ?? ""
+        guard SocialWire.token(id) != nil else { return }
+        guard SocialWire.token(token) != nil else { return reply(id, error: SocialRules.genericError, form: form) }
+        let page = form != nil
+        listen(token, video: packet["videoId"] as? String ?? "", start: packet["start"] as? Int ?? -1,
+               progress: { progress(["token": token, "id": id, "start": $0, "elapsed": $1]) },
+               finished: { [weak self, weak form] failed in
+            guard !page || form != nil else { return }
+            self?.reply(id, error: failed ? "No se pudo escuchar el fragmento." : nil, form: form)
+        })
+    }
+
+    private func scrub(_ packet: [String: Any]) {
+        guard let token = packet["token"] as? String, token == preview.key else { return }
+        let cue = packet["start"] as? Int
+        if cue.map(SocialWire.validCue) ?? true { preview.move(cue) }
     }
 
     private func reply(_ id: String, data: Any? = nil, error: String? = nil, form: SocialForm?) {
@@ -545,15 +617,16 @@ final class SocialModel {
         return true
     }
 
-    private func searchSongs(_ packet: [String: Any], _ form: SocialForm) {
+    private func searchSongs(_ packet: [String: Any], _ form: SocialForm?) {
         guard let id = packet["id"] as? String, SocialWire.token(id) != nil else { return }
         let query = (packet["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let cursor = packet["cursor"] as? String
         guard (2...120).contains(query.utf16.count), (cursor?.utf8.count ?? 0) <= 8192 else {
             return reply(id, error: SocialRules.genericError, form: form)
         }
+        let page = form != nil
         Task { [weak self, weak form] in
-            guard let self, let form else { return }
+            guard let self, !page || form != nil else { return }
             do {
                 let page = try await self.songCatalog.searchSongs(query, cursor: cursor)
                 self.reply(id, data: try SocialWire.object(JSONEncoder().encode(page)), form: form)
@@ -624,6 +697,12 @@ final class SocialModel {
               !parts.isEmpty else { return }
         let visit = visit
         let fps = body["fps"] as? Double ?? 1, still = body["still"] as? Bool ?? false
+        if !forms.isEmpty {
+            let data = parts.prefix(60).compactMap { Data(base64Encoded: $0) }
+            if !data.isEmpty {
+                formPictures[FormPicture.key(body["kind"] as? String ?? "", owner, id)] = FormPicture(parts: data, fps: min(10, max(1, fps)), still: still)
+            }
+        }
         if body["kind"] as? String == "avatar" {
             Task {
                 let image = await Task.detached(priority: .userInitiated) {

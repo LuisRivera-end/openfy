@@ -15,7 +15,7 @@ struct SocialNativeForm: View {
                     if form.busy { ProgressView().controlSize(.small).accessibilityLabel(Text(verbatim: "Actualizando")) }
                 }
                 SocialNotices(model: model, view: view)
-                FriendsFormNodes(form: form, ink: ink) { key, value, seq in model.input(route, key, value, seq) }
+                FriendsFormNodes(form: form, ink: ink, host: model, input: { key, value, seq in model.input(route, key, value, seq) })
             } else {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 60)
             }
@@ -27,6 +27,6 @@ struct SocialNativeForm: View {
 
     private var ink: FormInk {
         FormInk(text: colors.text, muted: colors.secondaryForeground, lift: colors.text.opacity(0.08), hair: colors.line,
-                accent: colors.accent, onAccent: colors.onAccent, danger: colors.danger, minimal: colors.style == .minimal)
+                accent: colors.accent, onAccent: colors.onAccent, danger: colors.danger, surface: colors.surface, minimal: colors.style == .minimal)
     }
 }
