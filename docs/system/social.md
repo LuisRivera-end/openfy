@@ -132,7 +132,8 @@ La beta de macOS dibuja Amigos con SwiftUI y AppKit, con la app de Windows como 
 | `SocialStore` | Guarda la sesión, el catálogo y hasta 70 imágenes en archivos sellados con AES-GCM dentro de `social/`, en la carpeta de datos de la app. La clave es un archivo que solo puede leer el usuario. El llavero pediría permiso después de cada actualización de una app sin certificado |
 | `SocialModel` | Estado de las vistas y mensajes con la sesión, el reproductor y la biblioteca |
 | Vistas nativas | Panel derecho, búsqueda, listas de personas, perfil con banner animado, tarjeta de la barra lateral, resumen de Inicio y cuadros de compartir, denunciar, bloquear y cerrar sesión |
-| `SocialForm` | `WKWebView` temporal para los formularios: acceso, editar perfil, privacidad, cuenta, copia, moderación, colección, playlist, compartir y Conectar cerca. Se sirve desde `openfy-friends://app/` y se destruye al cerrar |
+| `SocialNativeForm` | Los diez formularios con los controles compartidos con el iPhone (`FriendsForms.swift` y `FriendsFormMedia.swift`). No se abre ni se empaqueta ninguna página web |
+| `SocialScanner` | Lee una invitación con la cámara o desde una imagen. El código no sale del Mac |
 
 El panel mide 408 puntos y se abre sobre la página, que sigue montada. Sobre un perfil toma su paleta. Atrás, Adelante y Esc actúan primero sobre Amigos. Elegir una sección cierra Amigos. Abrir la cola o las letras cierra el panel y deja el perfil. Un formulario que queda detrás del panel conserva lo escrito.
 

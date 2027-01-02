@@ -129,4 +129,4 @@ Después de actualizar, macOS puede volver a pedir estos permisos porque la firm
 - En Intel, CI omite las pruebas de audio real y de Escenas.
 - No incluye CarPlay, reconocer canciones ni la pantalla de bloqueo animada.
 - Los archivos propios no aparecen en Discord, igual que en Windows.
-- Los formularios web de Amigos y los mensajes de su servicio están solo en español.
+- Los formularios de Amigos y los mensajes de su servicio están solo en español.

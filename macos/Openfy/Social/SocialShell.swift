@@ -6,6 +6,7 @@ struct SocialPageLayer: View {
     let surfaceStore: ShellDetailSurfaceStore
     @State private var wash = 0.0
     @State private var surfaceId = UUID()
+    @Environment(\.openfyShellBottomInset) private var bottomInset
     @Environment(\.openfyColors) private var base
 
     private var palette: SocialPalette? { model.profileTheme.flatMap { SocialPalette.make($0, base: base) } }
@@ -45,7 +46,8 @@ struct SocialPageLayer: View {
         } else if let view = model.view {
             if let route = view.page, view.drawsForm(route) {
                 ScrollView(.vertical) {
-                    SocialNativeForm(model: model, view: view, route: route).padding(24).frame(maxWidth: 640).frame(maxWidth: .infinity)
+                    SocialNativeForm(model: model, view: view, route: route)
+                        .padding(24).padding(.bottom, bottomInset).frame(maxWidth: 640).frame(maxWidth: .infinity)
                 }
             } else if let person = view.profile, view.showsProfile {
                 SocialProfilePage(model: model, view: view, person: person) { value in

@@ -151,20 +151,11 @@ final class MacSocialTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: script.deletingLastPathComponent().appendingPathComponent("index.html").path))
     }
 
-    /// The reader takes the same drawing that the form shows.
     @MainActor func testScannerReadsAPictureOfTheCode() throws {
         let value = SocialWire.prefix + String(repeating: "0a", count: 16)
         let filter = try XCTUnwrap(CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": Data(value.utf8), "inputCorrectionLevel": "M"]))
-        let code = try XCTUnwrap(filter.outputImage), side = Int(code.extent.width)
-        var pixels = [UInt8](repeating: 255, count: side * side)
-        CIContext().render(code, toBitmap: &pixels, rowBytes: side, bounds: code.extent, format: .L8, colorSpace: CGColorSpaceCreateDeviceGray())
-        // The generator adds one module of margin, which the form draws by itself.
-        let size = side - 2
-        let bits = (0..<size).flatMap { y in (0..<size).map { x in pixels[(y + 1) * side + x + 1] < 128 ? "1" : "0" } }.joined()
-        let node = try XCTUnwrap(FormNode(["kind": "qr", "key": "qr", "label": "QR", "size": size, "bits": bits]))
-        let renderer = ImageRenderer(content: FormQr(node: node).frame(width: 232))
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.cgImage)
+        let code = try XCTUnwrap(filter.outputImage).transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        let image = try XCTUnwrap(CIContext().createCGImage(code, from: code.extent.insetBy(dx: -24, dy: -24)))
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("qr-" + UUID().uuidString + ".png")
         defer { try? FileManager.default.removeItem(at: file) }
         try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])).write(to: file)
@@ -180,16 +171,19 @@ final class MacSocialTests: XCTestCase {
 
     // MARK: - The whole path, with invented accounts on this machine
 
-    @MainActor private func capture(_ window: NSWindow, _ name: String) async throws {
+    @discardableResult
+    @MainActor private func capture(_ window: NSWindow, _ name: String) async throws -> URL? {
         try await Task.sleep(for: .milliseconds(450))
         typealias Shot = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
               let image = unsafeBitCast(symbol, to: Shot.self)(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue(),
-              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return nil }
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("build/capturas-amigos")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try png.write(to: folder.appendingPathComponent(name + ".png"))
+        let file = folder.appendingPathComponent(name + ".png")
+        try png.write(to: file)
+        return file
     }
 
     @MainActor func testAccountProfileAndForms() async throws {
@@ -351,8 +345,10 @@ final class MacSocialTests: XCTestCase {
         try await rehearsal.node("near", "invite")
         social.input("near", "invite", nil, nil)
         try await rehearsal.wait("No se dibujó la invitación") { (rehearsal.find("near", "qr")?.bits.count ?? 0) > 400 }
-        try await capture(window, "8-cerca")
-        social.found("scan", try XCTUnwrap(rehearsal.find("near", "code")).text)
+        // The reader takes the code from the window itself, as another Mac would from a screenshot.
+        let invitation = try XCTUnwrap(rehearsal.find("near", "code")).text
+        if let shot = try await capture(window, "8-cerca") { XCTAssertEqual(SocialScanner.code(in: shot), invitation) }
+        social.found("scan", invitation)
         try await rehearsal.node("near", "keep")
         social.input("near", "revoke", nil, nil)
         try await rehearsal.wait("No se canceló la invitación") { rehearsal.find("near", "qr") == nil }
