@@ -261,6 +261,22 @@ final class MacSocialTests: XCTestCase {
         mac.navigation.back()
         try await rehearsal.route("mine")
 
+        social.command("privacy")
+        try await rehearsal.node("privacy", "submit")
+        XCTAssertNil(social.pageForm)
+        try await capture(window, "5-privacidad")
+        social.input("privacy", "audience.last", "selected", nil)
+        try await rehearsal.node("privacy", "audience.last.query")
+        social.input("privacy", "audience.last", "friends", nil)
+        social.input("privacy", "discover", false, nil)
+        try await rehearsal.wait("No se recogió la privacidad") { rehearsal.find("privacy", "audience.last")?.written == "friends" && rehearsal.find("privacy", "discover")?.on == false }
+        social.input("privacy", "submit", nil, nil)
+        try await rehearsal.route("mine")
+        social.command("privacy")
+        try await rehearsal.wait("No se guardó la privacidad") { rehearsal.find("privacy", "audience.last")?.written == "friends" }
+        social.command("back")
+        try await rehearsal.route("mine")
+
         social.command("share")
         try await rehearsal.wait("No se abrió la hoja") { social.panelForm?.height != nil }
         try await capture(window, "6-compartir")
