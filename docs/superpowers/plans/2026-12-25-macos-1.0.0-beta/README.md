@@ -17,7 +17,7 @@
 | [bloque-e.md](bloque-e.md) | Versión, paquetes y documentación |
 | [estabilidad.md](estabilidad.md) | Fugas, tirones y cierres |
 | [videos.md](videos.md) | Recorridos y análisis de Astra |
-| [validacion-mac.md](validacion-mac.md) | Guion para probar en una Mac real |
+| [macos-validation.md](../../../platforms/macos/macos-validation.md) | Guion para probar en una Mac real |
 
 ## Modelos
 

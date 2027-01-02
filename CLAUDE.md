@@ -14,9 +14,11 @@ Two standalone mobile clients search, stream and download YouTube Music on the p
 - a native Android app (`android/`, Kotlin/Compose, API 29+, `app.openfy.android`);
 - a native iPhone app (`ios/`, Swift/SwiftUI, iOS 17+, `app.openfy.ios`).
 
-Shared pieces live in `shared/` (types, rules, themes, locales), `recap-player/` (Recap stories, embedded by all four clients) and `mobile/recognition/` (Rust song fingerprinting for both phones). `site/` is the independent public landing page, and `packaging/linux/` packages the server and PWA as a systemd user service; there is no native Linux client.
+A native Mac app (`macos/`, SwiftUI/AppKit, macOS 14+, `app.openfy.macos`, 1.0.0 beta) compiles the iOS engine from `ios/Openfy` with its own window and pages. It also works without the PC and pairs with the iPhone through Openfy Link.
 
-Spanish is the source language for UI strings, error messages and everything in `docs/`; code and code comments are English. The clients are also localized to English: web, Windows and Android share `shared/locales/{es-MX,en-US}.json` (add every key to both), while iOS has its own `ios/Openfy/Resources/{es,en}.lproj/Localizable.strings`.
+Shared pieces live in `shared/` (types, rules, themes, locales), `recap-player/` (Recap stories, embedded by every client) and `mobile/recognition/` (Rust song fingerprinting for both phones). `site/` is the independent public landing page, and `packaging/linux/` packages the server and PWA as a systemd user service; there is no native Linux client.
+
+Spanish is the source language for UI strings, error messages and everything in `docs/`; code and code comments are English. The clients are also localized to English: web, Windows and Android share `shared/locales/{es-MX,en-US}.json` (add every key to both), while iOS and macOS share `ios/Openfy/Resources/{es,en}.lproj/Localizable.strings`.
 
 [AGENTS.md](AGENTS.md) holds the mandatory test matrix per area and what a delivery must report; follow it for every change.
 
@@ -46,7 +48,7 @@ Run `vue-tsc -p social --noEmit`, the Social tests and `tests/e2e/social.spec.ts
 
 These two apply to every change on every platform. A change that breaks either one is not finished.
 
-1. **Same functional logic everywhere.** Web/PWA, Windows, Android and iOS must behave the same: rules, ordering, limits, states, defaults, error handling and edge cases. Before implementing or fixing something on one platform, read how the others do it and match them; if the behaviour changes, change it on every platform that has the feature, or report exactly which ones are left. Only two things may differ: how it is presented with native controls, and real platform exceptions (OS restrictions, or an integration only that OS offers). "Not ported yet" is a pending difference, not an exception. Record both kinds in `docs/general/platform-parity.md`. Put shared rules under a contract fixture (see "Contracts shared across platforms").
+1. **Same functional logic everywhere.** Web/PWA, Windows, Android, iOS and macOS must behave the same: rules, ordering, limits, states, defaults, error handling and edge cases. Before implementing or fixing something on one platform, read how the others do it and match them; if the behaviour changes, change it on every platform that has the feature, or report exactly which ones are left. Only two things may differ: how it is presented with native controls, and real platform exceptions (OS restrictions, or an integration only that OS offers). "Not ported yet" is a pending difference, not an exception. Record both kinds in `docs/general/platform-parity.md`. Put shared rules under a contract fixture (see "Contracts shared across platforms").
 2. **Documentation ships with the change.** Update the affected pages in `docs/` in the same change: behaviour, architecture, commands, schema versions, supported platforms, limitations, and the page's "Plataformas" and "Estado" header. Search `docs/` for statements the change makes false, index new pages in `docs/README.md` and their category README, and update this file and `AGENTS.md` when commands, architecture or contracts change. If nothing needed updating, say so in the delivery.
 
 ## Commands
@@ -115,6 +117,13 @@ gh workflow run ios.yml --ref <branch> -f publish=false -f screenshots=false
 
 The full screenshot suite takes about an hour and a half and is on by default for manual runs, so enable it only for design changes.
 
+macOS builds and tests also run only on macOS. `dev` pushes and pull requests run the unit tests; every other job has its own input (see the [Mac guide](docs/platforms/macos/macos-native.md#compilar-y-probar)):
+
+```powershell
+gh workflow run macos.yml --ref <branch> -f estabilidad=true -f grupos=paginas
+gh workflow run macos.yml --ref <branch> -f paquete=true   # universal DMG + update manifest, launched twice
+```
+
 Other packages: `cargo test --locked` in `mobile/recognition`; `npm --prefix site run dev|build|test` for the landing page, which has its own lockfile and deploys through `pages.yml`.
 
 ## Never touch the personal library
@@ -173,9 +182,17 @@ The real library lives in `%LOCALAPPDATA%\Openfy\data` (or `OPENFY_DATA_DIR`). A
 - The Xcode project is generated from `ios/project.yml` with XcodeGen (`.xcodeproj` is not committed) and built/tested only on macOS in `.github/workflows/ios.yml` (`ios/OpenfyTests`). The workflow also runs the "Capturas iOS" job (`macos-26`, Xcode 26.6) using `ios/OpenfyUITests` (`-openfyScreenshots YES`, in-memory library) to verify iOS 26 simulator screenshots. On Windows, verify the bundling and AltStore Source scripts with `npx vitest run tests/unit/altstore-source.test.ts tests/unit/ios-provider-bundle.test.ts`.
 - Distributed as an ad-hoc-signed `.ipa` (no certificate; AltServer needs the entitlements blob) through an AltStore Source at `https://luisrivera-end.github.io/openfy/source.json` (`ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, compatible with AltStore Classic, SideStore and LiveContainer). After creating a release, publish the `.ipa` with `gh workflow run ios.yml --ref dev -f tag=<tag> -f publish=true`. See `docs/platforms/ios/ios-native.md`.
 
+### macOS app (`macos/`)
+
+- `macos/project.yml` (XcodeGen) compiles `ios/Openfy` minus the phone-only files plus `macos/Openfy`. Product and module are both named `Openfy`, so `ios/OpenfyTests` also runs against the Mac app. Change shared files only inside `#if os(macOS)` or through `ios/Openfy/Platform/`, and run `ios.yml` and `macos.yml` after touching `ios/Openfy`.
+- Shell, pages, player, Big Picture, menus, menu bar, mini player and Discord live in `macos/Openfy/`. Closing the main window keeps the music playing.
+- `macos/Openfy/Link/` is the LAN server (SwiftNIO + TLS). It answers `sync/v1` exactly like Node, so Android sees a PC, and adds `link/v1` for the iPhone: pairing, control, handoff and files. Shared rules are in `ios/Openfy/Link/Core/`. See `docs/system/openfy-link.md`.
+- Every stored task, observer, window and player needs an explicit close. The stability groups run `leaks` on the real app; after changing a view run its group.
+- Ad-hoc signed, not notarized, no sandbox. `macos/scripts/package.sh` builds the DMG and `openfy-macos-update.json`. Publishing needs a GitHub **prerelease** and the owner's approval. There is no physical Mac: never claim sound, GPU smoothness, Bluetooth, camera or Gatekeeper as tested.
+
 ### Contracts shared across platforms
 
-Several rules are implemented once per platform and pinned by fixtures in `tests/fixtures/*-contract.json`, which Vitest, xUnit, the Android unit tests and `ios/OpenfyTests` load. **Change every implementation and the fixture together.** Unless a path says otherwise, TypeScript files are in `shared/utils/`, C# in `desktop/Openfy.Core/`, Kotlin in `android/app/src/main/java/app/openfy/android/` and Swift in `ios/Openfy/`. `—` means no pinned implementation.
+Several rules are implemented once per platform and pinned by fixtures in `tests/fixtures/*-contract.json`, which Vitest, xUnit, the Android unit tests and `ios/OpenfyTests` load. **Change every implementation and the fixture together.** Unless a path says otherwise, TypeScript files are in `shared/utils/`, C# in `desktop/Openfy.Core/`, Kotlin in `android/app/src/main/java/app/openfy/android/` and Swift in `ios/Openfy/`. `—` means no pinned implementation. macOS compiles the Swift column and runs the same fixtures, so it has no column of its own.
 
 | Rule | Fixture | TypeScript | .NET | Android | iOS |
 |---|---|---|---|---|---|
@@ -196,6 +213,7 @@ Several rules are implemented once per platform and pinned by fixtures in `tests
 | «Cruce» cover scene | `mix-scene-contract`, `mix-describe-contract` | `mix-scene.ts` | `MixScene.cs` | `ui/MixScene.kt` | `Mix/MixScene.swift` |
 | music-video sync and scroll | `music-video-contract`, `video-scroll-contract` | `music-video.ts`, `video-scroll.ts` | `MusicVideo.cs`, `VideoScroll.cs` | `playback/MusicVideoSync.kt`, `VideoScroll.kt` | `Playback/MusicVideoSync.swift` |
 | LAN sync | `lan-sync-contract` | `lan-sync.ts` | `LanSync.cs` | `sync/PairingPayload.kt` | `Sync/PairingPayload.swift` |
+| Openfy Link (messages, pairing number, clocks, handoff) | `openfy-link-contract` | `server/utils/device-sync.ts` (clocks) | `SyncStampTests.cs` (clocks) | — | `Link/Core/` |
 | saved albums (whole albums in the library) | `saved-albums-contract` | `saved-albums.ts` | `SavedAlbums.cs` | `data/SavedAlbums.kt` | `Library/SavedAlbums.swift` |
 | Recap rules | `recap-contract`, `recap-scenarios-contract` | `recap.ts` | `Recap.cs` | `recap/Recap.kt` | `Recap/Recap.swift` |
 | Recap player bridge (`RECAP_BRIDGE_PROTOCOL = 1`) | `recap-bridge-contract` | `recap-player/src/bridge/protocol.ts` | `RecapBridge.cs` | `recap/RecapBridge.kt` | `Recap/RecapBridge.swift` |
@@ -205,7 +223,7 @@ Several rules are implemented once per platform and pinned by fixtures in `tests
 | recovery after a playback failure | `queue-recovery-contract` | `queue-recovery.ts` | `QueueRecovery.cs` | `playback/QueueRecovery.kt` | `Playback/QueueRecovery.swift` |
 | doubled song length (Apple media stack) | `song-length-contract` | `song-length.ts` | — | — | `Library/SongLength.swift` |
 | failure alerts (reason, text key, action, duration) | `alerts-contract` | `alerts.ts` | `Alerts.cs` | `ui/Alerts.kt` | `Shared/Alerts.swift` |
-| keyboard shortcuts | `shortcuts-contract` | `shortcuts.ts` | `Shortcuts.cs` | — | — |
+| keyboard shortcuts | `shortcuts-contract` | `shortcuts.ts` | `Shortcuts.cs` | — | macOS only: `macos/Openfy/Desktop/ShortcutRouter.swift` |
 | font names | `font-name-contract` | `font-name.ts` | `FontNameReader.cs` | `ui/FontNameReader.kt` | — |
 | Spotify export | `spotify-export-contract` | `server/utils/spotify-export.ts` | — | `spotify/SpotifyExport.kt` | `Spotify/SpotifyExport.swift` (not pinned) |
 | update channels | `update-channel-contract` | `update-channel.ts` | `UpdateChannel.cs` | `updates/UpdateChannel.kt` | `Updates/UpdateChannel.swift` |
@@ -241,7 +259,7 @@ Logging must never include signed stream URLs, tokens, query strings or request/
 ## Conventions worth knowing
 
 - `.ps1` files are UTF-8 with BOM and CRLF (`.editorconfig`); Windows PowerShell 5.1 misreads the Spanish strings otherwise.
-- `docs/` is categorized in `docs/README.md` into `docs/platforms/` (Windows, Android, iOS, Web/PWA, Linux, Site), `docs/system/` (backend, diagnostics, streaming, downloads, lyrics, motion art, telemetry), `docs/general/` (cross-platform design direction `design.md`, `home-design.md`, themes, audits, history) and `docs/superpowers/` (dated specs and plans); `docs/platforms/windows/native-design-parity.md` tracks native parity where web CSS is the visual reference. Physical-iPhone checks listed there as pending cannot be claimed from emulated WebKit runs.
+- `docs/` is categorized in `docs/README.md` into `docs/platforms/` (Windows, Android, iOS, macOS, Web/PWA, Linux, Site), `docs/system/` (backend, diagnostics, streaming, downloads, lyrics, motion art, telemetry), `docs/general/` (cross-platform design direction `design.md`, `home-design.md`, themes, audits, history) and `docs/superpowers/` (dated specs and plans); `docs/platforms/windows/native-design-parity.md` tracks native parity where web CSS is the visual reference. Physical-iPhone checks listed there as pending cannot be claimed from emulated WebKit runs.
 - Generated output (`output/`, `.output/`, `.nuxt/`, `**/bin`, `**/obj`) is ignored and safe to regenerate; `output/desktop` installers and the update feed are release artifacts.
 
 ## Android emulators

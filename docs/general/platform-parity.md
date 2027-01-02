@@ -1,6 +1,6 @@
 # Paridad entre plataformas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Panel lateral de Amigos · Vigente para 1.0.0 pre-release con perfiles de artista, eventos, fragmentos de perfil, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS, macOS (beta) | **Tipo:** Regla y registro | **Estado:** Panel lateral de Amigos · Vigente para 1.0.0 pre-release con perfiles de artista, eventos, fragmentos de perfil, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
 
 Los [canales de actualización](../system/release-channels.md) comparten la selección de versiones. Windows, Android, iPhone y web/PWA en Windows o Linux muestran «1.0.0 pre-release» en el canal estable. Solo macOS usa el canal beta y una publicación separada. El instalador de Android exige además un código creciente. Windows admite un feed local explícito. La PWA sigue al servidor, también en Linux, y no consulta GitHub para instalar paquetes.
 
@@ -32,6 +32,21 @@ En Windows, la [barra lateral](../platforms/windows/windows-native.md) ofrece un
 El resumen opcional de Inicio abre Amigos en los cuatro clientes. Muestra hasta cuatro amistades con actividad autorizada. Se retira la marca de presencia cuando vence y se deja de mostrar la última canción al cumplir 24 horas. La ausencia de conexión impide publicar un cambio de privacidad o cancelar una invitación a distancia hasta que el servidor confirme la operación.
 
 La beta separada de macOS incluye Amigos con vistas nativas y la misma sesión compartida que Windows. Cubre el panel, los perfiles, la tarjeta de la barra lateral, el resumen de Inicio, los enlaces, Conectar cerca y la sesión privada en Discord. Los formularios se muestran en una vista web local temporal, como en Windows y Android. Ver [Amigos en la app de Mac](../system/social.md#amigos-en-la-app-de-mac). La cámara, Bluetooth y el acceso real con Google no se han comprobado en un Mac físico.
+
+## macOS
+
+La [app de Mac](../platforms/macos/macos-native.md) compila el motor de iOS, así que comparte sus reglas, contratos y diferencias pendientes. Solo se distingue en lo siguiente:
+
+| Función | En la Mac | Motivo |
+|---|---|---|
+| Tocar una canción | Un clic selecciona y doble clic reproduce | Control nativo de tabla |
+| Atajos | Los que usan Ctrl pasan a ⌘ | Ctrl con flechas pertenece a Mission Control |
+| Otra app reproduce audio | No se interrumpe | macOS mezcla el sonido de las apps |
+| Volumen | Openfy tiene el suyo | En el iPhone lo controla el sistema |
+| Reconocer canciones, CarPlay y pantalla de bloqueo animada | No están | Decisión del propietario o integración de iOS |
+| Escáner QR para vincular | La Mac muestra el código y no lo lee | Es el servidor del vínculo |
+| Continuar, controlar y copiar archivos entre equipos | Solo iPhone y Mac | Decisión del propietario. Ver [Openfy Link](../system/openfy-link.md) |
+| Canal beta | Solo en Mac | Decisión del propietario. Ver [canales](../system/release-channels.md) |
 
 ## Excepciones
 

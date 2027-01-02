@@ -31,6 +31,8 @@
 | Arrancar, depurar o capturar emuladores Android | [platforms/android/android-emulators.md](platforms/android/android-emulators.md) | `D:\SDK`, `scripts/test-android.ps1` |
 | Fondo animado / pantalla de bloqueo en Android | [platforms/android/android-lock-screen.md](platforms/android/android-lock-screen.md) | `OpenfyWallpaperService.kt`, `WallpaperScene.kt` |
 | App nativa de iOS (Swift/SwiftUI, GRDB, JavaScriptCore, QuickJS-ng, sync LAN, Mixup, AltStore) | [platforms/ios/ios-native.md](platforms/ios/ios-native.md) | `ios/`, `scripts/build-ios-provider.mjs`, `.github/workflows/ios.yml` |
+| App nativa de macOS (ventana, escritorio, CI, DMG e instalación) | [platforms/macos/macos-native.md](platforms/macos/macos-native.md) | `macos/`, `.github/workflows/macos.yml` |
+| Probar Openfy en una Mac física | [platforms/macos/macos-validation.md](platforms/macos/macos-validation.md) | Guion manual |
 | Probar la app nativa en un iPhone real desde Windows por USB | [platforms/ios/iphone-appium.md](platforms/ios/iphone-appium.md) | Appium, XCUITest, WebDriverAgent y el lanzador local `Probar-Openfy.ps1` |
 | UX móvil de la PWA, Safari iOS y áreas seguras | [platforms/web-pwa/mobile-ux.md](platforms/web-pwa/mobile-ux.md) | `app/assets/main.css`, `app/lib/ambient-gl.ts`, `tests/e2e/mobile.spec.ts` |
 | Protocolo y pendientes físicos de iPhone | [platforms/web-pwa/iphone-validation.md](platforms/web-pwa/iphone-validation.md) | `app/`, `app/service-worker/` |
@@ -44,6 +46,7 @@
 | Vídeos musicales y cola de vídeo en Big Picture («Resolver visibles») | [system/music-videos.md](system/music-videos.md) | `server/utils/youtube-video.ts`, `shared/utils/music-video.ts`, `tests/fixtures/music-video-contract.json` |
 | Telemetría (90 %), recientes por contexto, géneros y recomendaciones | [system/telemetry.md](system/telemetry.md) | `server/utils/telemetry.ts`, `shared/utils/telemetry.ts`, `desktop/Openfy.Core/Listening.cs` |
 | Amigos, cuentas, actividad, privacidad, biblioteca y servicio gratuito | [system/social.md](system/social.md) | `social/`, `tests/fixtures/social-contract.json`, `scripts/build-social.mjs` |
+| Compartir, continuar y controlar entre iPhone y Mac (Openfy Link) | [system/openfy-link.md](system/openfy-link.md) | `ios/Openfy/Link/`, `macos/Openfy/Link/`, `tests/fixtures/openfy-link-contract.json` |
 | Sincronización LAN Android–PC sin Tailscale (QR, código, mDNS, pin TLS, preferencias) | [system/lan-sync.md](system/lan-sync.md) | `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/` |
 | Tu resumen mensual y anual (reglas, API, historias y estado visto) | [system/recap.md](system/recap.md) | `shared/utils/recap.ts`, `server/utils/recap.ts`, `app/pages/recap/[[period]].vue` |
 | Mixup / AutoMix, análisis BPM/Camelot y Aleatorio Inteligente | [system/mixup-automix.md](system/mixup-automix.md) | `shared/utils/mix-analysis.ts`, `server/utils/mix-scan.ts`, `desktop/Openfy.Windows/Audio/DeckMixerProvider.cs` |
@@ -67,6 +70,7 @@
 | **Windows nativo** | .NET 10, WinUI 3, MVVM, NAudio/WASAPI, Direct3D 11, instalador propio | `desktop/` (`Openfy.Core`, `Openfy.Windows`, `Openfy.Setup`) | [platforms/windows/](platforms/windows/README.md) |
 | **Android nativo** | Kotlin, Jetpack Compose, Room, DataStore, Media3, QuickJS-KT, `WallpaperService` | `android/` | [platforms/android/](platforms/android/README.md) |
 | **iOS nativo** | Swift, SwiftUI (iOS 17+, iPhone), GRDB (SQLite), ZIPFoundation, JavaScriptCore, QuickJS-ng, AVFoundation, sync LAN, Mixup, AltStore Source | `ios/` | [platforms/ios/](platforms/ios/README.md) |
+| **macOS nativo (beta)** | SwiftUI, AppKit (macOS 14+), motor compartido con iOS, SwiftNIO, Openfy Link | `macos/`, `ios/Openfy/` | [platforms/macos/](platforms/macos/README.md) |
 | **Web / PWA (iPhone)** | Nuxt 4 (`ssr: false`), Pinia, Dexie (IndexedDB v4), Service Worker (Workbox), WebGL2 | `app/`, `app/service-worker/` | [platforms/web-pwa/](platforms/web-pwa/README.md) |
 | **Linux (servidor)** | Paquete `.tar.gz` (x64/arm64) con Node, FFmpeg y compilación Nuxt; servicio systemd | `packaging/linux/`, `scripts/package-linux.sh` | [platforms/linux/](platforms/linux/README.md) |
 | **Sitio público** | Landing estática independiente (Vite + TypeScript + GSAP + Lenis) en GitHub Pages | `site/` | [platforms/site/](platforms/site/README.md) |

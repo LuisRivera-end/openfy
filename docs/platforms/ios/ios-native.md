@@ -85,6 +85,12 @@ Las pruebas de `MusicVideoContractTests.swift` usan AAC local y un MP4 mudo. La 
 - **Vinculación LAN:** `ios/Openfy/Sync/` implementa el protocolo de sincronización local (`lan-sync-contract.json`): escaneo QR (`QRScannerView.swift`), descubrimiento Bonjour `_openfy._tcp` con `NWBrowser` + código `XXXX-XXXX` (`LanDiscovery.swift`) y dirección manual IPv4. Verifica el pin SPKI TLS (`SpkiPin.swift`, `PinnedSession.swift`), guarda el token en el Llavero y usa la tabla `outbox` (`v3-sync`) para sincronizar favoritas, listas y [álbumes guardados](../../general/collection-design.md#álbumes-guardados) en ambos sentidos, con historial de escucha opcional. Al vincular pregunta si el historial será conjunto o independiente y, hasta que se responda, queda separado. Declara en `Info.plist` `NSLocalNetworkUsageDescription`, `NSBonjourServices: [_openfy._tcp]` y `NSCameraUsageDescription`. En caso de conflicto de lista, el servidor nombra la copia `«<lista> (conflicto <dispositivo>)»` con el nombre real del dispositivo.
 - **Importación desde Spotify:** `ios/Openfy/Spotify/` usa el paquete SPM **ZIPFoundation** para leer exportaciones ZIP o JSON de «Datos de la cuenta» (con los mismos límites de seguridad que Android: 50 MB por entrada, 200 MB totales y 1024 entradas), busca coincidencias con `spotifyMatch`, guarda puntos de control reanudables y organiza resultados en **Importadas**, **Por revisar** y **No encontradas**.
 
+### Vínculo con la Mac
+
+En **Tus equipos**, el iPhone puede vincularse a la vez con una Mac y con un PC. Con la Mac comparte biblioteca y archivos propios, continúa la música y se controlan entre sí. La migración `v9-sync-links` conserva el vínculo y los cambios pendientes de una versión anterior. Consulta [Openfy Link](../../system/openfy-link.md).
+
+La carpeta `ios/Openfy` se compila también en la [app de Mac](../macos/macos-native.md). Después de cambiarla ejecuta `ios.yml` y `macos.yml`.
+
 ## Diseño iOS 26/27 (Liquid Glass)
 
 - **Barra flotante y mini reproductor.** Clásico y Glass usan Liquid Glass desde iOS 26 y materiales alternativos desde iOS 17. Clay usa superficies opacas con relieve. Al avanzar por la lista de una pestaña, la barra se reduce al icono circular de la pestaña activa. Si hay una canción cargada, el mini reproductor se coloca a su derecha en la misma fila. Tocar el icono o desplazarse hacia arriba recupera las cuatro pestañas sin reiniciar la navegación. Durante la transición, las cuatro pestañas conservan su ancho y aparecen cuando el icono compacto ya se ha desvanecido.
@@ -124,7 +130,7 @@ Las pruebas de `MusicVideoContractTests.swift` usan AAC local y un MP4 mudo. La 
 | `ios/Openfy/Provider/ProviderHTTP.swift` | Reglas de hosts HTTPS, límite de 16 MiB y tiempos de espera |
 | `ios/Openfy/Provider/DecipherSandbox.swift` | Invocación de `__decipher` en QuickJS-ng con límite de 1 s |
 | `ios/third-party/quickjs-ng/` | Código fuente vendorizado de QuickJS-ng v0.18.0 (`LICENSE`, `VERSION`) |
-| `ios/Openfy/Library/LibraryDatabase.swift` | Base SQLite con GRDB (`Application Support/Openfy/library.sqlite`) y migraciones `v1-library`…`v8-mix-grids` |
+| `ios/Openfy/Library/LibraryDatabase.swift` | Base SQLite con GRDB (`Application Support/Openfy/library.sqlite`) y migraciones `v1-library`…`v9-sync-links`. La app de Mac usa la misma base |
 | `ios/Openfy/Downloads/DownloadManager.swift` | Cola de descargas M4A sin límite, verificación SHA-256 y borrado masivo |
 | `ios/Openfy/Lyrics/LyricsRepository.swift` | Resolución de letras (caché, incrustadas, LRCLIB directo y YouTube) |
 | `ios/Openfy/Theme/ThemeStore.swift` | Estado de tema, modo y color propio (`ThemesGenerated.swift`, `Palette.swift`, `ClayTint.swift`) |

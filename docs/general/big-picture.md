@@ -1,6 +1,6 @@
 # Big Picture
 
-> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android e iOS | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Cruce desde 1 s. Nueve escenas con 22 variantes en 2D y 3D en las cuatro plataformas | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
+> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android, iOS y macOS (beta) | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Cruce desde 1 s. Nueve escenas con 22 variantes en 2D y 3D en las cuatro plataformas | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
 
 Windows aplica estas funciones en su ventana `fullscreen`. En escritorio web se activan en una pestaña con puntero preciso y hover. El contexto instalado se captura antes de entrar en pantalla completa, para distinguir la PWA de una pestaña en fullscreen.
 

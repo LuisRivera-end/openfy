@@ -1,10 +1,12 @@
 # Openfy
 
-Biblioteca musical personal para Windows, Android e iPhone. Windows dispone de una aplicación nativa .NET 10/WinUI 3 con audio WASAPI y fondos Direct3D. Android tiene una aplicación Kotlin/Compose autónoma distribuida por APK. Node/Nitro y SQLite sirven la biblioteca del PC y la PWA del iPhone.
+Biblioteca musical personal para Windows, Android, iPhone y Mac. Windows dispone de una aplicación nativa .NET 10/WinUI 3 con audio WASAPI y fondos Direct3D. Android tiene una aplicación Kotlin/Compose autónoma distribuida por APK. Node/Nitro y SQLite sirven la biblioteca del PC y la PWA del iPhone.
 
 **Android nativo:** abre `android/` en Android Studio. `scripts/package-android.ps1` genera el APK firmado y el manifiesto para actualizar desde GitHub. El teléfono reproduce archivos locales y YouTube Music, conserva descargas y sincroniza opcionalmente favoritos/playlists de YouTube con Windows. Consulta [arquitectura, compilación e instalación Android](docs/platforms/android/android-native.md) y [resultados de validación Android](docs/platforms/android/android-validation.md).
 
 **Escritorio nativo:** ejecuta `scripts/package-desktop.ps1` para generar el instalador indicado en `output/desktop/openfy-update.json`. Node arranca con la aplicación; cerrar la ventana la envía a la bandeja. Consulta [instalación, desarrollo y arquitectura nativa](docs/platforms/windows/windows-native.md) y [resultados de validación](docs/platforms/windows/windows-validation.md). Para desarrollar: `scripts/setup-desktop.ps1`, `scripts/start-desktop.ps1` y `scripts/package-desktop.ps1`.
+
+**macOS nativo (beta):** aplicación para macOS 14 o posterior, en Apple Silicon e Intel. Reproduce YouTube Music y tus archivos sin PC, y comparte biblioteca y música con el iPhone en la red local. Todavía no está publicada ni probada en una Mac física. Consulta [arquitectura, instalación y límites](docs/platforms/macos/macos-native.md).
 
 **Linux:** cada release incluye un paquete `.tar.gz` (x64 y arm64) con el servidor y la PWA, Node y FFmpeg incluidos, que se instala como servicio de systemd del usuario. No hay aplicación nativa para Linux. Consulta [instalación y publicación en Linux](docs/platforms/linux/linux.md).
 

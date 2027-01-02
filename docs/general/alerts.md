@@ -1,6 +1,6 @@
 # Alertas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y referencia | **Estado:** Implementado. iOS está sin compilar ni probar | **Código:** `shared/utils/alerts.ts`, `desktop/Openfy.Core/Alerts.cs`, `android/.../ui/Alerts.kt`, `ios/Openfy/Shared/Alerts.swift` | **Contrato:** `tests/fixtures/alerts-contract.json`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS, macOS (beta) | **Tipo:** Regla y referencia | **Estado:** Implementado. iOS está sin compilar ni probar | **Código:** `shared/utils/alerts.ts`, `desktop/Openfy.Core/Alerts.cs`, `android/.../ui/Alerts.kt`, `ios/Openfy/Shared/Alerts.swift` | **Contrato:** `tests/fixtures/alerts-contract.json`
 
 Cuando algo falla, Openfy dice qué no se pudo hacer, por qué y qué puede hacer la persona. El texto nunca incluye códigos HTTP, nombres de excepciones ni mensajes del proveedor. Ese detalle queda solo en los registros locales.
 
@@ -43,6 +43,7 @@ El detalle técnico que la alerta oculta queda en los registros del dispositivo,
 | Web/PWA | `AlertNotice.vue`, también dentro del reproductor ampliado. Se detiene el tiempo al pasar el puntero o enfocarla |
 | Windows | `InfoBar` (`Views/AlertBar.cs`) en la ventana principal, pantalla completa, minirreproductor y widget |
 | Android | Tarjeta de `RecoveryPanel` para los errores y `Snackbar` para las confirmaciones. Los tiempos se alargan según los ajustes de accesibilidad |
+| macOS | Avisos sobre el reproductor con «Reintentar» cuando repetir puede ayudar, y alerta del sistema para importar y crear playlists desde los menús |
 | iOS | `PlaybackFailureCard` para la reproducción, avisos breves para las confirmaciones y `.alert` del sistema para los demás errores |
 
 ## Diferencias pendientes

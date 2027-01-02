@@ -1,6 +1,6 @@
 # Openfy nativo para macOS · diseño
 
-> **Categoría:** Plataforma · macOS | **Plataformas:** macOS (con cambios en iOS, Windows, Android, servidor y sitio) | **Tipo:** Diseño | **Estado:** Aprobado el 2026-12-26, sin implementar | **Plan:** [`2026-12-25-macos-1.0.0-beta.md`](../plans/2026-12-25-macos-1.0.0-beta.md) | **Relacionado:** [Openfy Link](2026-12-25-openfy-link-design.md)
+> **Categoría:** Plataforma · macOS | **Plataformas:** macOS (con cambios en iOS, Windows, Android, servidor y sitio) | **Tipo:** Diseño | **Estado:** Implementado para la 1.0.0 beta. Lo vigente está en la [guía de macOS](../../platforms/macos/macos-native.md) | **Plan:** [`2026-12-25-macos-1.0.0-beta.md`](../plans/2026-12-25-macos-1.0.0-beta.md) | **Relacionado:** [Openfy Link](2026-12-25-openfy-link-design.md)
 
 ## Objetivo
 

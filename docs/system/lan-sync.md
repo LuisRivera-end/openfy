@@ -1,6 +1,6 @@
 # Sincronización LAN (Android–PC sin Tailscale)
 
-> **Categoría:** Sistema general · Sincronización | **Plataformas:** Windows, Android, iOS, Servidor/Navegador | **Tipo:** Arquitectura, protocolo y seguridad | **Estado:** Protocolo LAN vigente, separado de Amigos en 1.0.0 | **Código:** `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `shared/utils/lan-sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/`
+> **Categoría:** Sistema general · Sincronización | **Plataformas:** Windows, macOS (beta), Android, iOS, Servidor/Navegador | **Tipo:** Arquitectura, protocolo y seguridad | **Estado:** Protocolo LAN vigente, separado de Amigos en 1.0.0 | **Código:** `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `shared/utils/lan-sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/`
 
 Android se vincula con el PC que está en la misma red Wi-Fi, sin Tailscale. Cuando ambos están en la misma red, la biblioteca y la telemetría se sincronizan en vivo. Diseño completo en `docs/superpowers/specs/2026-12-07-android-lan-sync-design.md`; contrato y reparto en `docs/superpowers/plans/2026-12-07-android-lan-sync-plan.md`.
 
@@ -14,9 +14,11 @@ La vinculación LAN mantiene su propio protocolo. Los QR de [Amigos](social.md) 
   - Sin escritorio (`npm start`, Linux), lo abre el propio Node.
 - El listener reenvía a `http://127.0.0.1:<puerto de Nitro>` copiando solo `Authorization`, `Content-Type`, `Content-Length` y `Accept`. Nunca añade cabeceras `X-Forwarded-*`. Si Nitro no responde, devuelve `503`.
 
+- **En la Mac no hay Node.** La app abre el mismo servicio con SwiftNIO (`macos/Openfy/Link/`) y responde a estas rutas igual que el PC. Android se vincula con ella sin cambios. El iPhone usa además las rutas de [Openfy Link](openfy-link.md). La Mac también puede vincularse como cliente con un PC.
+
 ## Rutas LAN
 
-Solo tres rutas; cualquier otra devuelve `404`:
+En el PC, solo tres rutas; cualquier otra devuelve `404`:
 
 - `POST /api/sync/v1/pair`: vinculación con el código.
 - `POST /api/sync/v1/exchange` (Bearer): biblioteca, preferencias y telemetría.
@@ -48,6 +50,7 @@ El `pin` es `base64(sha256(DER del SubjectPublicKeyInfo))`: 44 caracteres en Bas
 
 - **Windows:** anuncia `Openfy <equipo>._openfy._tcp.local` con `DnsServiceRegister` de `dnsapi.dll`, en el puerto real, con TXT `v=1`, `id=<serviceId>` y `name=<equipo>`.
 - **Android:** busca con `NsdManager`. No necesita permisos de ubicación.
+- **macOS:** se anuncia con `NetService` y los mismos datos. Necesita el permiso de red local; sin él, «Tus equipos» lo avisa.
 - El modo independiente no anuncia mDNS.
 
 ## Vinculación
@@ -90,7 +93,8 @@ Las reglas están fijadas por `tests/fixtures/saved-albums-contract.json`.
 
 - SQLite pasa al **esquema 10** (`PRAGMA user_version`). Añade a `sync_devices` las columnas de preferencias, `telemetry_cursor` y `listening_device_id`, y crea `listening_changes`, que registra cada versión nueva de una sesión. La migración rellena una fila por sesión existente.
 - El **esquema 12** añade la tabla `saved_albums`. En Android equivale a Room 8 y en iOS a la migración `v7-saved-albums`.
-- `maxLibrarySchema` y `maxSchema` valen 12 en `scripts/package-desktop.ps1`, `server/utils/update-maintenance.ts`, `server/utils/desktop-bridge.ts` y `desktop/Openfy.Setup/Transaction.cs`.
+- El **esquema 14** añade `stamp` a favoritas y playlists, un [reloj por dispositivo](openfy-link.md#cambios-y-conflictos) opcional. En iOS y Mac equivale a la migración `v9-sync-links`.
+- `maxLibrarySchema` y `maxSchema` valen 14 en `scripts/package-desktop.ps1`, `server/utils/update-maintenance.ts`, `server/utils/desktop-bridge.ts` y `desktop/Openfy.Setup/Transaction.cs`.
 
 ## Variables de entorno
 

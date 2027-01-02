@@ -1,6 +1,6 @@
 # Openfy Link: iPhone y Mac como un solo Openfy · diseño
 
-> **Categoría:** Sistema general · Sincronización | **Plataformas:** macOS, iOS; Windows y servidor (reloj por entidad); Android (compatible sin cambios) | **Tipo:** Diseño y protocolo | **Estado:** Aprobado el 2026-12-26, sin implementar | **Plan:** [`2026-12-25-macos-1.0.0-beta.md`](../plans/2026-12-25-macos-1.0.0-beta.md) | **Base:** [Sincronización LAN](../../system/lan-sync.md)
+> **Categoría:** Sistema general · Sincronización | **Plataformas:** macOS, iOS; Windows y servidor (reloj por entidad); Android (compatible sin cambios) | **Tipo:** Diseño y protocolo | **Estado:** Implementado para la 1.0.0 beta. Lo vigente está en [Openfy Link](../../system/openfy-link.md) | **Plan:** [`2026-12-25-macos-1.0.0-beta.md`](../plans/2026-12-25-macos-1.0.0-beta.md) | **Base:** [Sincronización LAN](../../system/lan-sync.md)
 
 ## Objetivo
 

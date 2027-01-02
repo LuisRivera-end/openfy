@@ -63,6 +63,12 @@ Varios algoritmos y reglas críticas están implementados en paralelo y fijados 
 |---|---|---|
 | [social.md](social.md) | Arquitectura, operación y validación | Privacidad, sesiones, editor de perfil, enlaces, WebSocket, caché por versión, catálogo común, recuperación, BLE, moderación y mediciones del Worker gratuito |
 
+### iPhone y Mac
+
+| Documento | Tipo | Qué explica |
+|---|---|---|
+| [openfy-link.md](openfy-link.md) | Protocolo y reglas | Vincular, sincronizar, continuar, controlar y copiar archivos entre iPhone y Mac |
+
 ### Arranque y diagnóstico
 
 | Documento | Tipo | Qué explica |

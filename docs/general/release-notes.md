@@ -1,10 +1,10 @@
 # Novedades
 
-> **Categoría:** General · Lanzamientos y Novedades | **Plataformas:** Windows, Web/PWA, Linux, Android, iOS, sitio público | **Tipo:** Guía de contrato y formato | **Estado:** Vigente | **Código:** `shared/release-notes.json`, `shared/utils/release-notes.ts`, `desktop/Openfy.Core/ReleaseNotes.cs`
+> **Categoría:** General · Lanzamientos y Novedades | **Plataformas:** Windows, Web/PWA, Linux, Android, iOS, macOS (beta), sitio público | **Tipo:** Guía de contrato y formato | **Estado:** Vigente | **Código:** `shared/release-notes.json`, `shared/utils/release-notes.ts`, `desktop/Openfy.Core/ReleaseNotes.cs`
 
 Después de una actualización, Openfy muestra una sola vez el cuadro **Novedades**. Contiene una sección por cada versión instalada desde la última que vio ese dispositivo, de la más reciente a la más antigua. Si alguien pasa de la 1.1 a la 1.7, ve las secciones de la 1.7 a la 1.2. Las versiones anteriores a la que tenía no aparecen. **Ajustes → Novedades** abre el historial completo hasta la versión instalada.
 
-Los cuatro clientes leen el mismo archivo, `shared/release-notes.json`. Va dentro de cada compilación, así que funciona sin conexión.
+Todos los clientes leen el mismo archivo, `shared/release-notes.json`. Va dentro de cada compilación, así que funciona sin conexión.
 
 En los [canales de actualización](../system/release-channels.md), solo la entrada de la versión instalada muestra el sufijo «pre-release» cuando `openfyStage` lo indica. macOS muestra «beta» por su canal independiente. La final con igual versión y mayor compilación no vuelve a abrir el cuadro.
 
