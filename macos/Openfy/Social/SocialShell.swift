@@ -112,6 +112,9 @@ struct SocialSheetLayer: View {
     let reduceMotion: Bool
     @Environment(\.openfyColors) private var base
 
+    /// The sheet is as tall as what it shows, up to the height of the window.
+    @State private var content: CGFloat = 240
+
     var body: some View {
         GeometryReader { space in
             let limit = min(max(space.size.height - 48, 240), 740)
@@ -123,8 +126,12 @@ struct SocialSheetLayer: View {
                     Color(openfyHex: "#090B1280").ignoresSafeArea()
                         .onTapGesture { model.command("back") }
                         .accessibilityHidden(true)
-                    ScrollView(.vertical) { SocialNativeForm(model: model, view: view, route: "share").padding(24) }
-                        .frame(width: min(620, space.size.width - 48), height: limit)
+                    ScrollView(.vertical) {
+                        SocialNativeForm(model: model, view: view, route: "share").padding(24)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { content = $0 }
+                    }
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(width: min(620, space.size.width - 48), height: min(max(content, 240), limit))
                         .background(colors.surface)
                         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                         .shadow(color: .black.opacity(0.35), radius: 32, y: 14)
