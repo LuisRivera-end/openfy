@@ -360,6 +360,7 @@ struct PlaylistPage: View {
 
                     if stage >= 4 {
                         PlaylistHeaderMenu(
+                            playlistId: playlistId,
                             colors: colors,
                             isKeepDownloaded: isKeepDownloaded,
                             hasPlayableRows: hasPlayableRows,
@@ -709,6 +710,7 @@ struct PlaylistPage: View {
 }
 
 private struct PlaylistHeaderMenu: View {
+    let playlistId: String
     let colors: OpenfyColors
     let isKeepDownloaded: Bool
     let hasPlayableRows: Bool
@@ -722,6 +724,7 @@ private struct PlaylistHeaderMenu: View {
         Menu {
             MacOnDemandMenu {
                 Button("Cambiar nombre", systemImage: "pencil", action: onRename)
+                Button("Compartir playlist", systemImage: "person.2") { MacServices.shared.social.open(source: playlistId) }
                 Button(action: onToggleKeepDownloaded) {
                     Label(
                         isKeepDownloaded

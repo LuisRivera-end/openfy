@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { clayTint, type ClayTint } from '../../shared/utils/clay-tint'
+import social from '../fixtures/social-contract.json'
+import { clayTint, profileClayTint, type ClayTint } from '../../shared/utils/clay-tint'
 import contract from '../fixtures/clay-tint-contract.json'
 
 const linear = (byte: number) => {
@@ -34,6 +35,30 @@ function assertContrastFloors(tint: ClayTint, label: string) {
   expect(contrast(tint.accent, tint.raised), `${label} accent on raised`).toBeGreaterThanOrEqual(3)
   expect(contrast(tint.onAccent, tint.accent), `${label} onAccent on accent`).toBeGreaterThanOrEqual(4.5)
 }
+
+describe('social profile contrast', () => {
+  const rule = social.friendsPanel.contrast
+  it('preserves the banner and switches ink at the contrast crossover', () => {
+    expect(profileClayTint('#757575').text).toBe(rule.darkInk)
+    expect(profileClayTint('#767676').text).toBe(rule.lightInk)
+    expect(profileClayTint('#F8ECB6').text).toBe(rule.lightInk)
+    expect(profileClayTint('#4F2917').text).toBe(rule.darkInk)
+  })
+  it('keeps readable controls across greys, saturated colours and actual banners', () => {
+    const colors = ['#F8ECB6', '#F6D8B3', '#4F2917', '#FF0000', '#00FF00', '#0000FF', '#00FFFF', '#FF00FF', '#FFFF00']
+    for (let n = 0; n <= 255; n++) colors.push('#' + n.toString(16).padStart(2, '0').repeat(3))
+    for (const color of colors) {
+      const tint = profileClayTint(color)
+      expect(tint.slab).toBe(color.toUpperCase())
+      for (const surface of [tint.slab, tint.raised, tint.surface, tint.well]) {
+        for (const ink of [tint.text, tint.textMuted, tint.accent])
+          expect(contrast(surface, ink), color + ' ' + ink).toBeGreaterThanOrEqual(rule.text)
+        expect(contrast(surface, tint.boundary)).toBeGreaterThanOrEqual(rule.boundary)
+      }
+      expect(contrast(tint.accent, tint.onAccent)).toBeGreaterThanOrEqual(rule.text)
+    }
+  })
+})
 
 describe('clay tint contract', () => {
   it.each(contract.tints)('derives $name ($input)', ({ name, input, expected }) => {

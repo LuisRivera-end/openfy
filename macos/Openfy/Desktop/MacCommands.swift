@@ -9,6 +9,7 @@ private struct MacCommandLabels: Equatable {
     let search: String
     let back: String
     let forward: String
+    let friends: String
     let expandedPlayer: String
     let queue: String
     let lyrics: String
@@ -59,6 +60,7 @@ private struct MacCommandLabels: Equatable {
         search = l("Buscar")
         back = l("Atrás")
         forward = l("Adelante")
+        friends = l("Amigos")
         expandedPlayer = l("Reproductor ampliado")
         queue = l("Cola de reproducción")
         lyrics = l("Letras")
@@ -200,6 +202,13 @@ private struct MacNavigationCommands: View {
             .disabled(!mac.navigation.canGoBack && !mac.navigation.expanded)
         Button { ShortcutRouter.shared.perform("forward") } label: { Text(verbatim: labels.forward) }
             .disabled(!mac.navigation.canGoForward || mac.navigation.expanded)
+        Button {
+            mac.windows?.showMain()
+            mac.navigation.expanded = false
+            mac.social.toggle()
+        } label: {
+            Text(verbatim: labels.friends)
+        }
         Divider()
         Button {
             mac.windows?.showMain()

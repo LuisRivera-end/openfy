@@ -5,6 +5,7 @@ import SwiftUI
 /// empty playlist guidance, and Openfy Link peer status footer.
 struct Sidebar: View {
     let navigation: MacNavigation
+    let social: SocialModel
     let link: LinkModel
     let windows: (any MacWindows)?
     let detailSurface: MacDetailSurface?
@@ -129,6 +130,10 @@ struct Sidebar: View {
                 }
                 .scrollIndicators(.automatic)
             }
+
+            SidebarSocialIdentity(model: social)
+                .padding(.horizontal, isNarrow ? 8 : 10)
+                .padding(.bottom, primaryPeer == nil ? (isNarrow ? 8 : 10) : 6)
 
             if let peer = primaryPeer {
                 SidebarPeerFooter(

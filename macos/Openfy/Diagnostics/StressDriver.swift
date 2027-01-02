@@ -121,6 +121,7 @@ final class StressDriver {
         case "bigpicture": try await bigPicture(index)
         case "recap": try await recap()
         case "mezcla": try await mix()
+        case "amigos": try await friends()
         case "enlace": try await link()
         case "biblioteca": try await importAndDelete(index)
         case "bloqueos":
@@ -286,6 +287,44 @@ final class StressDriver {
         mac.windows?.openRecap(String(year))
         try await pause(2_000)
         try await closeWindows(since: baseline, kind: "recap")
+    }
+
+    /// Needs `scripts/social-local.mjs` running. The first round creates the account.
+    private func friends() async throws {
+        let social = mac.social
+        let rehearsal = SocialRehearsal(model: social)
+        do {
+            if !social.signed {
+                try await rehearsal.signUp(handle: "ensayo_\(Int.random(in: 1000...999_999))", name: "Aurora Ríos")
+                try await rehearsal.addBanner()
+                social.close()
+            }
+            social.open()
+            try await rehearsal.route("friends")
+            for target in ["followers", "friends", "search"] {
+                social.command(target)
+                try await rehearsal.route(target)
+            }
+            social.command("mine")
+            try await rehearsal.wait("Falta el banner") { social.view?.route == "mine" && social.banner != nil }
+            try await pause(700)
+            for (target, text) in [("edit", "Guardar perfil"), ("privacy", "Guardar privacidad")] {
+                social.command(target)
+                try await rehearsal.page("button('\(text)')")
+                social.command("back")
+                try await rehearsal.route("mine")
+            }
+            social.command("share")
+            try await rehearsal.wait("No se abrió la hoja") { social.panelForm?.height != nil }
+            try await pause(300)
+            social.command("back")
+            try await rehearsal.route("mine")
+            social.command("friends")
+            try await rehearsal.route("friends")
+            try await pause(300)
+        } catch let error as SocialRehearsal.Failure { notes.append(error.description) }
+        social.close()
+        try await pause(300)
     }
 
     private func mix() async throws {

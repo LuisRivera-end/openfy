@@ -233,6 +233,8 @@ final class DiscordPresence {
     private let lifetime = PresenceLifetime()
     private var enabled = true
     private var last: DiscordSample?
+    private var selection = SocialSelection()
+    private var lease: Task<Void, Never>?
 
     func start(services: MacServices) {
         guard worker == nil, !ScreenshotFixtures.active, NSClassFromString("XCTestCase") == nil else { return }
@@ -308,11 +310,39 @@ final class DiscordPresence {
         sample.waiting = DesktopText.localized("Cargando…")
         sample.untitled = DesktopText.localized("Canción sin título")
         last = sample
-        worker.submit(sample, enabled: enabled)
+        let index = player.index
+        selection.select(track?.songId, entry: player.queueEntryKeys.indices.contains(index) ? player.queueEntryKeys[index] : "")
+        let social = mac.social.status
+        let allowed = SocialSelection.discordAllowed(preference: enabled, status: social, now: now.timeIntervalSince1970 * 1000,
+                                                     source: track?.source)
+        worker.submit(sample, enabled: allowed && !selection.withheld)
+        expire(social, now: now)
+    }
+
+    /// A private session hides what plays at once, and the song stays hidden when the session ends.
+    func privacyChanged() {
+        guard let mac else { return }
+        selection.privacy(mac.social.status.signed && mac.social.status.hidden, epoch: mac.social.status.epoch)
+        capture()
+    }
+
+    /// The permission to share lasts about a minute. If nobody renews it, the activity leaves Discord.
+    private func expire(_ status: SocialStatus, now: Date) {
+        lease?.cancel()
+        lease = nil
+        let left = status.expires / 1000 - now.timeIntervalSince1970
+        guard enabled, status.signed, !status.hidden, status.enabled, left > 0 else { return }
+        lease = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(min(left, 65) + 0.1))
+            guard !Task.isCancelled else { return }
+            self?.capture()
+        }
     }
 
     func stop() {
         lifetime.generation &+= 1
+        lease?.cancel()
+        lease = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers.removeAll()
         observation?.invalidate()

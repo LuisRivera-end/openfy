@@ -49,7 +49,11 @@ extension EnvironmentValues {
 @MainActor
 @Observable
 final class MacNavigation {
-    var section: SidebarItem = .home
+    var section: SidebarItem = .home {
+        didSet { if section != oldValue { social?.close() } }
+    }
+    /// Amigos covers the page: while it is open, going back and forward belongs to it.
+    @ObservationIgnored weak var social: SocialModel?
     var expanded = false
     var panel: PlayerPanel?
     /// The expanded player closes its own panel before closing itself.
@@ -67,11 +71,15 @@ final class MacNavigation {
     var path: [MacRoute] { stacks[section] ?? [] }
     var stackEntries: [MacPageEntry] { stackEntriesBySection[section] ?? [] }
     var currentRoute: MacRoute? { path.last }
-    var canGoBack: Bool { !path.isEmpty }
-    var canGoForward: Bool { !(undone[section] ?? []).isEmpty }
+    var canGoBack: Bool { social?.isOpen == true || !path.isEmpty }
+    var canGoForward: Bool {
+        if let social, social.isOpen { return social.forwardSteps > 0 }
+        return !(undone[section] ?? []).isEmpty
+    }
     var isShowingHistory: Bool { section == .library && path.last == .history }
 
     func open(_ route: MacRoute) {
+        social?.close()
         guard path.last != route else { return }
         stacks[section, default: []].append(route)
         stackEntriesBySection[section, default: []].append(MacPageEntry(route: route))
@@ -79,6 +87,7 @@ final class MacNavigation {
     }
 
     func back() {
+        if let social, social.isOpen { social.back(); return }
         guard let route = stacks[section]?.popLast() else { return }
         _ = stackEntriesBySection[section]?.popLast()
         if stacks[section]?.isEmpty == true {
@@ -89,6 +98,7 @@ final class MacNavigation {
     }
 
     func forward() {
+        if let social, social.isOpen { social.forward(); return }
         guard let route = undone[section]?.popLast() else { return }
         stacks[section, default: []].append(route)
         stackEntriesBySection[section, default: []].append(MacPageEntry(route: route))
@@ -96,6 +106,7 @@ final class MacNavigation {
 
     func focusSearch() {
         expanded = false
+        social?.close()
         section = .search
         searchFocus &+= 1
     }
@@ -103,6 +114,7 @@ final class MacNavigation {
     /// Selects a sidebar section. Reselecting the active section returns to its root.
     func select(_ item: SidebarItem) {
         expanded = false
+        social?.close()
         if section == item {
             popToRoot()
         } else {
@@ -113,6 +125,7 @@ final class MacNavigation {
     /// Opens the listening history route inside the Library stack so Back returns to Library.
     func openHistory() {
         expanded = false
+        social?.close()
         section = .library
         if path.last != .history {
             open(.history)
@@ -142,10 +155,12 @@ final class MacNavigation {
             if let escapeExpanded { escapeExpanded() } else { expanded = false }
             return true
         }
+        if let social, social.showsSheet { social.back(); return true }
         if panel != nil {
             panel = nil
             return true
         }
+        if let social, social.isOpen { social.back(); return true }
         return false
     }
 

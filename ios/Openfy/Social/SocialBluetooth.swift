@@ -1,4 +1,4 @@
-#if os(iOS)
+#if os(iOS) || os(macOS)
 @preconcurrency import CoreBluetooth
 import Foundation
 

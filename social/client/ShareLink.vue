@@ -11,7 +11,7 @@ const title = computed(() => props.kind === 'profile' ? 'Compartir perfil' : 'Co
 const text = computed(() => shareText(props.client.transport.origin, props.kind, props.item.id))
 const open = ref(false), status = ref<'idle'|'copying'|'copied'|'manual'|'system'>('idle')
 const input = ref<HTMLInputElement>()
-const canShare = props.client.host.platform !== 'Windows' && typeof navigator.share === 'function'
+const canShare = !['Windows', 'Mac'].includes(props.client.host.platform) && typeof navigator.share === 'function'
 let revision = 0, reset: ReturnType<typeof setTimeout> | undefined
 function close() {
   revision++

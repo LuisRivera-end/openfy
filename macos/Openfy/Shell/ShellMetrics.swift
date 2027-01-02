@@ -155,6 +155,7 @@ enum MacShellIdentifiers {
     static func playlistRow(_ id: String) -> String { "openfy.mac.sidebar.playlist.\(id)" }
 
     static let toolbar = "openfy.mac.toolbar"
+    static let socialButton = "openfy.mac.toolbar.social"
     static let backButton = "openfy.mac.toolbar.back"
     static let forwardButton = "openfy.mac.toolbar.forward"
     static let searchField = "openfy.mac.toolbar.search"
@@ -207,6 +208,7 @@ struct MacDetailSurface: Equatable, Sendable {
         case album
         case artist
         case favorites
+        case profile
     }
 
     let id: UUID

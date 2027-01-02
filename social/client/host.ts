@@ -5,7 +5,7 @@ export type Playback = { position?: number, song?: YouTubeSong | null, playing: 
 export type NativeStatus = { private: boolean, epoch: number, enabled: boolean, ready: boolean, expires: number, summary: string[], signed: boolean }
 export type PreviewControl = (() => void) & { scrub?: (start?: number) => void }
 export interface Host {
-  platform: 'Android'|'iPhone'|'Windows'|'Web'
+  platform: 'Android'|'iPhone'|'Windows'|'Mac'|'Web'
   export(): Promise<Catalog>
   save(c: Catalog): Promise<void>
   searchSongs?(query: string, cursor?: string): Promise<{ songs: YouTubeSong[], nextCursor?: string | null }>

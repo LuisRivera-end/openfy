@@ -72,6 +72,7 @@ final class ShellSearchDropdownState {
 /// ("¿Qué quieres escuchar?") backed directly by `SearchModel`, "+ Importar música", and "Ajustes".
 struct Toolbar: View {
     let navigation: MacNavigation
+    let social: SocialModel
     let search: SearchModel
     let dropdown: ShellSearchDropdownState
     let windows: (any MacWindows)?
@@ -157,6 +158,15 @@ struct Toolbar: View {
 
     private var trailingActions: some View {
         HStack(spacing: 8) {
+            ToolbarIconButton(
+                systemImage: "person.2",
+                label: AppearancePreferences.localized("Amigos", locale: locale),
+                isEnabled: true,
+                bordered: true,
+                identifier: MacShellIdentifiers.socialButton
+            ) {
+                social.toggle()
+            }
             ToolbarImportButton(isImporting: isImporting, onImportFiles: onImportFiles)
             settingsButton
         }

@@ -58,6 +58,11 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         coordinator?.launchesSilently = false
         MacAudioImport.open(urls.filter(\.isFileURL))
+        if let link = urls.map(\.absoluteString).first(where: SocialWire.socialLink) {
+            MacServices.shared.windows?.showMain()
+            MacServices.shared.navigation.expanded = false
+            MacServices.shared.social.open(source: link)
+        }
     }
 
     // Closing the window keeps the music playing. Only an explicit quit ends the process.

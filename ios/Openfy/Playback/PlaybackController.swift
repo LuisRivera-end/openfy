@@ -511,7 +511,6 @@ final class PlaybackController: ObservableObject {
 
     private var recognitionRevision: UInt64 = 0
 
-    #if os(iOS)
     func pauseForRecognition() -> (() -> Void)? {
         guard isPlaying, let id = current?.songId else { return nil }
         pause()
@@ -523,6 +522,7 @@ final class PlaybackController: ObservableObject {
         }
     }
 
+    #if os(iOS)
     func beginRecognition() throws { try audioSession.beginRecognition() }
     func endRecognition() { audioSession.endRecognition() }
     #endif

@@ -78,6 +78,7 @@ targets:
           - Recognize/Microphone.swift
           - Recognize/RecognitionClient.swift
           - Recognize/RecognitionModel.swift
+          - Social/SocialPanel.swift
           - UI/AccessSeriesView.swift
           - UI/AirPlayButton.swift
           - UI/BigPicture/BigPictureView.swift
@@ -123,6 +124,9 @@ targets:
       - path: build/scenes-player
         type: folder
         buildPhase: resources
+      - path: build/social
+        type: folder
+        buildPhase: resources
       - path: ../shared/release-notes.json
         buildPhase: resources
     dependencies:
@@ -159,6 +163,8 @@ targets:
         ATSApplicationFontsPath: "."
         NSLocalNetworkUsageDescription: Openfy busca tu iPhone y tu PC en la red local para sincronizar y continuar tu música.
         NSBonjourServices: [_openfy._tcp]
+        NSBluetoothAlwaysUsageDescription: Openfy usa Bluetooth para encontrar a una persona cercana cuando abres «Conectar cerca».
+        NSCameraUsageDescription: Openfy usa la cámara para leer la invitación de un amigo cuando abres el lector.
         CFBundleDocumentTypes:
           - CFBundleTypeName: Audio
             CFBundleTypeRole: Viewer
@@ -167,6 +173,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: app.openfy.macos
             CFBundleURLSchemes: [openfy]
+          - CFBundleURLName: app.openfy.social
+            CFBundleURLSchemes: [openfy-social]
         NSAppTransportSecurity:
           NSExceptionDomains:
             "127.0.0.1":

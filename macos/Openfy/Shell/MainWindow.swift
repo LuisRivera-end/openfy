@@ -49,7 +49,11 @@ struct SizedFillingLayout: Layout {
 @MainActor
 @Observable
 final class ShellDetailSurfaceStore {
+    /// What Amigos puts over the section.
+    enum Cover: Equatable { case none, plain, tinted(MacDetailSurface) }
+
     private(set) var reported: [SidebarItem: MacDetailSurface] = [:]
+    var cover = Cover.none
 
     func report(id: UUID, surface: MacDetailSurface?, section: SidebarItem) {
         if let surface {
@@ -63,6 +67,11 @@ final class ShellDetailSurfaceStore {
     }
 
     func activeSurface(navigation: MacNavigation, baseColors: OpenfyColors) -> MacDetailSurface? {
+        switch cover {
+        case .tinted(let surface): return surface
+        case .plain: return nil
+        case .none: break
+        }
         if let surface = reported[navigation.section] {
             return surface
         }
@@ -78,7 +87,21 @@ final class ShellDetailSurfaceStore {
         return nil
     }
 
+    /// The surface behind the page, without the one of Favorites.
+    func background(navigation: MacNavigation) -> MacDetailSurface? {
+        switch cover {
+        case .tinted(let surface): surface
+        case .plain: nil
+        case .none: reported[navigation.section]
+        }
+    }
+
     func isToolbarOverlay(navigation: MacNavigation) -> Bool {
+        switch cover {
+        case .tinted(let surface): return surface.toolbarOverlay
+        case .plain: return false
+        case .none: break
+        }
         guard !reported.isEmpty else { return false }
         return reported[navigation.section]?.toolbarOverlay == true
     }
@@ -257,6 +280,7 @@ struct MainWindow<SideContent: View>: View {
                 )
             }
             .background { PlaybackFailureAnnouncer() }
+            .background { SocialWindowDriver(model: mac.social) }
             .onAppear {
                 checkStartupNoticesIfNeeded()
             }
@@ -302,6 +326,7 @@ struct MainWindow<SideContent: View>: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             MainWindowSidebarSlot(
                 navigation: mac.navigation,
+                social: mac.social,
                 link: mac.link,
                 windows: mac.windows,
                 surfaceStore: surfaceStore,
@@ -324,6 +349,7 @@ struct MainWindow<SideContent: View>: View {
                 surfaceStore: surfaceStore
             )
         }
+        .overlay { SocialSheetLayer(model: mac.social, reduceMotion: reduceMotion) }
         .modifier(ExpandedBackgroundAccessibility(navigation: mac.navigation))
         .overlay {
             ExpandedPlayerOverlay(
@@ -345,6 +371,7 @@ struct MainWindow<SideContent: View>: View {
             ZStack(alignment: .top) {
                 MainWindowToolbarSlot(
                     navigation: mac.navigation,
+                    social: mac.social,
                     search: mac.services.search,
                     dropdown: searchDropdown,
                     windows: mac.windows,
@@ -396,6 +423,7 @@ struct MainWindow<SideContent: View>: View {
         FillingLayout {
             MainWindowContentArea(
                 navigation: mac.navigation,
+                social: mac.social,
                 surfaceStore: surfaceStore,
                 isNarrow: isNarrow,
                 reduceMotion: reduceMotion,
@@ -481,14 +509,14 @@ private struct MainWindowBackgroundSlot: View {
     let surfaceStore: ShellDetailSurfaceStore
 
     var body: some View {
-        if let surface = surfaceStore.reported[navigation.section] {
+        if let surface = surfaceStore.background(navigation: navigation) {
             LinearGradient(
                 colors: [surface.colors.bg, surface.bottomColor],
                 startPoint: .top,
                 endPoint: .bottom
             )
             .ignoresSafeArea()
-        } else if navigation.section == .favorites, navigation.path.isEmpty {
+        } else if surfaceStore.cover == .none, navigation.section == .favorites, navigation.path.isEmpty {
             MainWindowFavoritesBackground()
         } else {
             OpenfyScreenBackground()
@@ -555,6 +583,7 @@ private struct MainWindowReleaseNotesSheet: View {
 
 private struct MainWindowSidebarSlot: View {
     let navigation: MacNavigation
+    let social: SocialModel
     let link: LinkModel
     let windows: (any MacWindows)?
     let surfaceStore: ShellDetailSurfaceStore
@@ -566,6 +595,7 @@ private struct MainWindowSidebarSlot: View {
         let surface = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)
         Sidebar(
             navigation: navigation,
+            social: social,
             link: link,
             windows: windows,
             detailSurface: surface,
@@ -577,6 +607,7 @@ private struct MainWindowSidebarSlot: View {
 
 private struct MainWindowToolbarSlot: View {
     let navigation: MacNavigation
+    let social: SocialModel
     let search: SearchModel
     let dropdown: ShellSearchDropdownState
     let windows: (any MacWindows)?
@@ -591,6 +622,7 @@ private struct MainWindowToolbarSlot: View {
         let surface = surfaceStore.activeSurface(navigation: navigation, baseColors: baseColors)
         Toolbar(
             navigation: navigation,
+            social: social,
             search: search,
             dropdown: dropdown,
             windows: windows,
@@ -683,6 +715,7 @@ private struct MainWindowSearchDropdownCard: View {
 
 private struct MainWindowContentArea<SideContent: View>: View {
     let navigation: MacNavigation
+    let social: SocialModel
     let surfaceStore: ShellDetailSurfaceStore
     let isNarrow: Bool
     let reduceMotion: Bool
@@ -709,7 +742,11 @@ private struct MainWindowContentArea<SideContent: View>: View {
                         locale: locale,
                         onDismissLibraryWarning: onDismissLibraryWarning
                     )
-                    PageContent(navigation: navigation)
+                    ZStack {
+                        PageContent(navigation: navigation)
+                            .modifier(SocialCovered(model: social))
+                        SocialPageLayer(model: social, surfaceStore: surfaceStore)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -742,6 +779,15 @@ private struct MainWindowContentArea<SideContent: View>: View {
                 .zIndex(26)
                 .transition(panelTransition)
             }
+
+            SocialPanelLayer(
+                model: social,
+                surfaceStore: surfaceStore,
+                navigation: navigation,
+                isNarrow: isNarrow,
+                reduceMotion: reduceMotion
+            )
+            .zIndex(28)
         }
         .animation(
             reduceMotion
@@ -1157,6 +1203,9 @@ private struct ShellInputMonitor: NSViewRepresentable {
 
         private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+
+            // A form of Amigos closes its own dialogs first and says so itself.
+            if SocialWebView.owns(event.window?.firstResponder) { return event }
 
             // Escape with no modifiers closes dropdown -> side panel -> expanded player.
             if event.keyCode == 53, modifiers.isEmpty {
