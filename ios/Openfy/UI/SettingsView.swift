@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-private struct LibraryDocument: FileDocument {
+struct LibraryDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.json] }
     let data: Data
     init(data: Data) { self.data = data }

@@ -1,0 +1,232 @@
+/* The host supplies the active Openfy palette. Profile colours are scoped to the open profile. */
+.of-social {
+  color:var(--text,#f4f4f5); --of-muted:var(--text-muted,#a1a1aa); --of-pad:clamp(14px,3vw,36px);
+  --of-ink:var(--on-accent,#07160b); --of-hair:var(--line,#ffffff15); --of-bg:var(--bg,#09090b);
+  --of-surface:var(--surface,#151518); --of-lift:var(--raised,#202024); --of-accent:var(--accent,#1ed760);
+  position:relative; box-sizing:border-box; width:100%; max-width:1060px; margin:0 auto; padding:6px 0 45px;
+  font-size:15px; line-height:1.45; text-align:left; font-weight:400; isolation:isolate;
+}
+.of-social *, .of-social *::before, .of-social *::after {box-sizing:border-box}
+.of-native {padding:12px 14px 28px;padding:max(12px,env(safe-area-inset-top)) var(--of-pad) max(28px,env(safe-area-inset-bottom))}
+.of-social :is(button,input,select,textarea) {font:inherit;color:inherit;letter-spacing:inherit;line-height:1.3;max-width:100%}
+.of-social button {cursor:pointer;border:0;background:none;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:600;padding:0;text-align:left;min-height:36px;-webkit-tap-highlight-color:transparent}
+.of-social button:disabled {opacity:.52;cursor:default}
+.of-social :is(button,summary,textarea,select,input):focus-visible {outline:2px solid var(--of-accent);outline-offset:3px}
+.of-social :is(h1,h2,h3,p) {margin:0;text-wrap:pretty}
+.of-social h2,.of-social .of-title {font-weight:760;line-height:1.1;letter-spacing:-.034em;font-size:clamp(25px,3vw,31px);overflow-wrap:anywhere}
+.of-social h3 {font-size:19px;font-weight:690;line-height:1.25;letter-spacing:-.018em;margin:6px 0}
+.of-social :is(svg,img) {display:block;flex:none}
+.of-social p {max-width:68ch;overflow-wrap:anywhere}
+.of-social :is(.of-hint,small) {color:var(--of-muted);font-size:13.5px;font-weight:400;line-height:1.45}
+.of-social summary {cursor:pointer;font-weight:600}
+.of-social details p {margin-top:8px;color:var(--of-muted);font-size:14px}
+/* Chromium 74 drops nested selector lists in form controls, even after prefixing. */
+.of-social label:not([class]) {display:grid;gap:7px;font-weight:600;font-size:14px}
+.of-social input:not([type]),.of-social input[type=text],.of-social input[type=email],
+.of-social input[type=password],.of-social input[type=url],.of-social input[type=search],
+.of-social textarea,.of-social select {
+  min-width:0;background:var(--of-lift);border:1px solid transparent;border-radius:12px;font-weight:450;
+  padding:11px 13px;line-height:1.3;font-size:16px;min-height:44px;width:100%;box-shadow:none
+}
+.of-social input[hidden]{display:none}
+.of-social input::placeholder,.of-social textarea::placeholder {color:inherit;opacity:.74}
+.of-social textarea {resize:vertical}
+.of-social :is([type=checkbox],[type=range]){accent-color:var(--of-accent)}
+.of-social input[type=color]{width:58px;height:36px;border-radius:9px;border:0;padding:0;overflow:hidden}
+.of-social input[type=range]{width:45%;min-height:32px}
+.of-social .of-toggle {display:flex;align-items:center;gap:11px;cursor:pointer;font-weight:500;min-height:38px}
+.of-social input[type=checkbox]{appearance:auto;width:19px;height:19px;flex:none}
+.of-social .of-head,.of-social .of-line,.of-social .of-feed-head,.of-social .of-row,.of-social .of-actions,
+.of-social .of-person,.of-social .of-metrics,.of-social .of-choice,.of-social .of-tabs,.of-social .of-id,.of-social .of-message {display:flex;align-items:center;gap:12px}
+.of-social .of-head {margin-bottom:24px;min-height:44px}
+.of-social .of-head .of-actions {margin-left:auto;gap:8px;flex-wrap:nowrap}
+.of-social .of-actions {gap:9px;flex-wrap:wrap}
+.of-social .of-title {font-size:clamp(26px,3.15vw,35px)}
+.of-social .of-stack,.of-social .of-form {display:flex;flex-direction:column;gap:17px;min-width:0}
+.of-social .of-form {max-width:660px;margin:0 auto;width:100%;padding-bottom:20px}
+.of-social .of-login {max-width:452px}
+.of-social .of-form h2 {margin-bottom:5px}
+.of-social .of-line,.of-social .of-row {width:100%;justify-content:space-between;min-height:50px;padding:7px 0;text-align:left;font-size:15px;font-weight:500;gap:12px}
+.of-social .of-line {border-bottom:1px solid var(--of-hair);padding:11px 0}
+.of-social .of-line span {overflow-wrap:anywhere}
+.of-social .of-access {width:100%;padding:4px 12px;border:1px solid var(--of-hair);border-radius:15px}
+.of-social .of-access summary {display:flex;align-items:center;list-style:none;font-size:14px;font-weight:600;cursor:pointer;padding:10px 0}
+.of-social .of-access summary::-webkit-details-marker {display:none}
+.of-social .of-access summary::after {content:"";width:6px;height:6px;margin-left:auto;margin-right:4px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg)}
+.of-social .of-access[open] summary::after {transform:rotate(225deg)}
+.of-social .of-access summary svg {flex:none;vertical-align:middle;margin:0 7px 0 0}
+.of-social .of-access table {table-layout:fixed;border-collapse:collapse;width:100%;font-size:13px}
+.of-social .of-access th,.of-social .of-access td {text-align:center;border-top:1px solid var(--of-hair);padding:8px 0;overflow-wrap:anywhere;line-height:1.25}
+.of-social .of-access th:first-child {text-align:left;width:31%;font-weight:500}
+.of-social .of-access thead {font-size:clamp(10px,3.1vw,12px);color:var(--of-muted)}
+.of-social .of-access td svg {display:inline-block;vertical-align:middle;color:var(--of-muted)}
+.of-social .of-access [aria-label="Sí"] svg {color:var(--of-accent);stroke-width:3}
+.of-social .of-access .of-hint {font-size:13px;padding:6px 0 9px}
+.of-social .of-line select {width:auto;max-width:58%;font-size:14px}
+.of-social .of-row {gap:14px;min-height:62px}
+.of-social .of-grow {display:block;flex:1;min-width:0;text-align:left}
+.of-social .of-grow :is(strong,small){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.of-social .of-grow strong {font-size:15px;font-weight:650}
+.of-social .of-grow strong svg {display:inline;vertical-align:middle}
+.of-social .of-person {flex:1;min-width:0;justify-content:flex-start}
+.of-social .of-number {font-variant-numeric:tabular-nums;color:var(--of-muted);min-width:22px}
+.of-social .of-choice {background:var(--of-lift);border-radius:16px;padding:4px;gap:2px}
+.of-social .of-choice button {flex:1;border-radius:13px;min-height:40px;font-size:14px}
+.of-social .of-choice button[aria-pressed=true]{background:var(--of-accent);color:var(--of-ink)}
+.of-social :is(.of-primary,.of-chip,.of-outline,.of-icon,.of-white,.of-account) {border-radius:100px;white-space:normal;font-weight:650;line-height:1.2;font-size:14px;min-height:40px;padding:10px 17px;text-align:center}
+.of-social :is(.of-chip,.of-icon) {background:var(--of-lift)}
+.of-social .of-outline {border:1px solid var(--of-muted)}
+.of-social .of-icon,.of-social .of-account {width:40px;height:40px;flex:none;padding:0;position:relative}
+.of-social .of-account .of-avatar {width:40px;height:40px}
+.of-social :is(.of-primary,.of-chip[aria-pressed=true],.of-icon[aria-pressed=true]) {background:var(--of-accent);color:var(--of-ink)}
+.of-social :is(.of-primary,.of-white,.of-wide){min-height:45px}
+.of-social .of-primary:active,.of-social .of-icon:active {transform:scale(.97)}
+.of-social .of-white {background:white;color:#11352f}
+.of-social .of-link {justify-content:flex-start;align-self:flex-start;min-height:35px;font-size:14px;overflow-wrap:anywhere}
+.of-social .of-back {margin-bottom:8px}
+.of-social .of-danger {color:#ff807e}
+.of-social .of-signout {border-color:#e5484d;background:#e5484d24;color:#ff807e}
+.light .of-social .of-signout {color:#b4232a}
+.of-social .of-signout.of-solid {background:#c9353b;border-color:#c9353b;color:#fff}
+.of-social .of-confirm {justify-content:flex-end;margin-top:22px}
+.of-social .of-note,.of-social .of-message {font-size:14px;line-height:1.48;padding:13px 16px;background:var(--of-lift);border-radius:13px;overflow-wrap:anywhere}
+.of-social .of-note>svg {display:inline-block;vertical-align:middle;margin-right:6px}
+.of-social .of-message {margin-bottom:18px;justify-content:space-between;gap:10px;position:sticky;top:0;z-index:6}
+.of-social .of-message .of-icon {min-height:24px;width:24px;height:24px}
+.of-social .of-error {background:#512a31;color:#fff2f2}
+.of-social .of-progress {position:absolute;top:0;height:2px;width:32%;background:var(--of-accent);animation:of-progress 1s ease-in-out infinite alternate}
+@keyframes of-progress{from{left:0}to{left:68%}}
+.of-social .of-loading{padding:48px;text-align:center;color:var(--of-muted)}
+.of-social .of-welcome {width:100%;position:relative;isolation:isolate;overflow:hidden;display:flex;min-height:315px;border-radius:22px;color:#f3fcf7;background:#103b36;padding:clamp(26px,4.5vw,55px);align-items:center}
+.of-social .of-cover {position:absolute;right:0;top:0;width:100%;height:100%;z-index:-2}
+.of-social .of-welcome::before {content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(95deg,#0b3430 8%,#0b3430d9 34%,#0b343000 76%)}
+.of-social .of-welcome h2 {width:100%;white-space:nowrap;font-size:clamp(36px,4.5vw,60px);font-weight:790;line-height:1.02;letter-spacing:-.045em}
+.of-social .of-welcome-text {display:flex;flex-direction:column;gap:18px;max-width:50%;align-items:flex-start}
+.of-social .of-welcome-text p {color:#d7ede8;font-size:16px;max-width:36ch}
+.of-social .of-welcome-text .of-actions {gap:17px}
+.of-social .of-benefits {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px;margin:36px 0}
+.of-social .of-benefits svg {color:var(--of-accent);margin-bottom:13px}
+.of-social .of-benefits p {font-size:14px;color:var(--of-muted)}
+.of-social .of-feed-head {justify-content:space-between;margin:27px 0 23px;flex-wrap:wrap}
+.of-social .of-feed-head h2 {font-size:clamp(22px,2.4vw,29px);margin-bottom:6px}
+.of-social .of-tabs {border-bottom:1px solid var(--of-hair);gap:24px;margin:12px 0 15px;overflow-x:auto;scrollbar-width:none}
+.of-social .of-tabs button {font-size:14px;min-height:48px;border-radius:0;color:var(--of-muted);border-bottom:2px solid transparent;flex:none}
+.of-social .of-tabs button[aria-pressed=true] {color:inherit;border-color:var(--of-accent)}
+.of-social .of-tabs b {padding:1px 6px;font-size:11px;border-radius:15px;background:var(--of-accent);color:var(--of-ink)}
+.of-social .of-empty {min-height:245px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:30px 12px}
+.of-social .of-empty>svg {color:var(--of-accent);margin-bottom:10px}
+.of-social .of-empty p {color:var(--of-muted);font-size:14px}
+.of-social .of-empty .of-actions {margin-top:13px;justify-content:center}
+.of-social .of-search {background:var(--of-lift);border-radius:16px;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 16px;margin-bottom:18px}
+.of-social .of-search input[type=search] {padding:8px 3px;background:transparent;min-width:0;flex:1}
+.of-social .of-search .of-primary {min-height:38px}
+.of-social .of-avatar {width:48px;height:48px;border-radius:50%;color:white;display:flex;align-items:center;justify-content:center;font-size:1.12em;flex:none;font-weight:700;background:linear-gradient(140deg,#ffffff16,#0007),var(--of-color);position:relative;overflow:hidden}
+.of-social .of-avatar span {text-shadow:0 2px 10px #0009}
+.of-social .of-portrait img {position:absolute;width:100%;height:100%;inset:0;object-fit:cover}
+.of-social .of-presence {position:relative;flex:none}
+.of-social .of-presence i {position:absolute;bottom:1px;right:0;width:13px;height:13px;border:2px solid var(--of-bg);border-radius:50%;background:#27d374}
+.of-social .of-id {padding:0 18px;margin-top:-24px;position:relative;flex-wrap:wrap;gap:18px;align-items:flex-end}
+.of-social .of-id>.of-avatar,.of-social .of-edit-avatar .of-avatar{width:clamp(86px,12vw,130px);height:clamp(86px,12vw,130px);font-size:36px;box-shadow:0 0 0 5px var(--of-bg)}
+.of-social .of-id .of-grow {padding-top:32px;min-width:120px}
+.of-social .of-id h2 {font-size:clamp(23px,3vw,36px)}
+.of-social .of-id .of-grow p {color:var(--of-muted);margin:3px 0 0}
+.of-social .of-id .of-grow p svg {display:inline}
+.of-social .of-art {width:100%;border-radius:19px;overflow:hidden;position:relative;isolation:isolate;background:linear-gradient(120deg,#0b1825 6%,transparent 90%),var(--of-color)}
+.of-social .of-art::before {content:"";display:block;padding-top:33.333333%}
+.of-social .of-art-light {position:absolute;inset:-35%;background:radial-gradient(ellipse at 65% 48%,var(--of-color),transparent 53%),radial-gradient(ellipse at 42% 94%,#e4ccb4aa,transparent 39%);opacity:var(--of-intensity);pointer-events:none}
+.of-social .of-orbits {position:absolute;inset:0;width:100%;height:100%;stroke:#fff5;fill:none;stroke-width:1.2}
+.of-social .of-aurora .of-art-light {animation:of-glide var(--of-speed) ease-in-out infinite alternate}
+.of-social .of-waves .of-orbits {animation:of-orbit var(--of-speed) ease-in-out infinite alternate;opacity:calc(.25 + var(--of-intensity) * .75)}
+.of-social .of-pulse .of-art-light {animation:of-glow var(--of-speed) ease-in-out infinite alternate}
+.of-social .of-drift .of-orbits {animation:of-drift var(--of-speed) ease-in-out infinite alternate;opacity:calc(.25 + var(--of-intensity) * .75)}
+.of-social .of-paused * {animation-play-state:paused!important}
+.of-social .of-motion {position:absolute;right:12px;bottom:12px;background:#0008;color:white;width:34px;height:34px;min-height:34px}
+.of-social .of-bio {margin:18px 0 10px;line-height:1.55}
+.of-social .of-metrics {color:var(--of-muted);font-size:14px;flex-wrap:wrap;margin-bottom:20px}
+.of-social .of-metrics b {color:var(--text,#fff)}
+.of-social .of-friend {color:var(--of-accent);display:inline-flex;gap:6px;align-items:center}
+.of-social .of-options {margin:18px 0}
+.of-social .of-editor {position:relative;margin-bottom:40px}
+.of-social .of-edit-avatar {position:absolute;left:20px;bottom:-40px;border-radius:50%}
+.of-social .of-edit-avatar svg {position:absolute;bottom:2px;right:0;background:#000b;color:white;width:34px;height:34px;padding:8px;border-radius:50%}
+.of-social .of-edit-banner {position:absolute;right:10px;top:10px;background:#0009;color:white}
+.of-social .of-picker {margin-top:9px;padding:8px 12px;border-left:2px solid var(--of-accent)}
+.of-social .of-picker input {flex:1}
+.of-social .of-shade {position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0009;z-index:100;padding:18px}
+.of-social .of-modal {width:min(420px,100%);max-height:90%;overflow:auto;border-radius:20px;background:var(--of-surface);padding:24px;box-shadow:0 15px 55px #0004}
+.of-social .of-dialog[open] {display:flex;align-items:center;justify-content:center;position:fixed;margin:0;z-index:120;top:0;left:0;right:0;bottom:0;border:0;width:100%;height:100%;max-width:none;max-height:none;padding:clamp(12px,3vw,32px);background:#030306b8;color:inherit}
+.of-social .of-dialog::backdrop {background:transparent}
+.of-social .of-sheet {width:100%;max-width:420px;max-height:100%;padding:clamp(17px,3vw,26px);border:1px solid var(--of-hair);overscroll-behavior:contain;scrollbar-width:thin}
+.of-social .of-sheet-wide,.of-social .of-sheet-crop {max-width:680px}
+.of-social .of-dialog-head {display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}
+.of-social .of-dialog-head h3 {font-size:21px;font-weight:730;margin:0}
+.of-social .of-share-content {gap:12px;overflow-wrap:anywhere}
+.of-social .of-share-content input {user-select:all;-webkit-user-select:all}
+.of-social .of-link-confirm {position:absolute;bottom:105%;right:0;padding:5px 10px;border-radius:8px;font-size:12px;z-index:2;background:var(--of-accent);color:var(--of-ink)}
+.of-social .of-success {color:var(--of-accent)}
+.of-social .of-qr {display:grid;justify-items:center;gap:12px}
+.of-social .of-qr img {border-radius:15px}
+.of-social .of-camera {padding:16px;background:var(--of-surface);border:1px solid var(--of-hair);border-radius:18px}
+.of-social .of-camera video {background:#09090b;align-self:center;max-height:36vh;width:100%;object-fit:contain;border-radius:12px}
+.of-social .of-camera input[hidden] {display:none}
+.of-social .of-code {display:block;padding:14px;border:1px solid var(--of-hair);border-radius:14px;font:14px/1.7 monospace;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.of-social .of-radar {width:140px;height:140px;align-self:center;border-radius:50%;display:grid;place-items:center;color:var(--of-accent);background:repeating-radial-gradient(circle at center,transparent 0,transparent 16px,var(--of-hair) 17px,var(--of-hair) 19px)}
+.of-social .of-radar-on svg {animation:of-glow 1.75s ease-in-out infinite alternate}
+@keyframes of-glide{from{transform:translate(-24%,6%) scale(1.2) rotate(-18deg)}to{transform:translate(13%,-9%) scale(1.35) rotate(15deg)}}
+@keyframes of-glow{from{transform:scale(.61);opacity:calc(var(--of-intensity)*.24)}to{transform:scale(1.22);opacity:var(--of-intensity)}}
+@keyframes of-drift{from{transform:scale(1.12) translateX(-29%)}to{transform:scale(1.1) translateX(5%)}}
+@keyframes of-orbit{from{transform:scale(1.22) rotate(-22deg)}to{transform:scale(1.26) rotate(23deg)}}
+@media (hover:hover){.of-social button:not(:disabled):hover{filter:brightness(1.15)}.of-social button.of-link:hover{text-decoration:underline}.of-social button.of-row:hover,.of-social button.of-person:hover{color:var(--of-accent)}}
+@media(max-width:760px){
+  .of-social .of-welcome {min-height:360px;align-items:flex-end;padding:25px}
+  .of-social .of-cover {width:160%;height:83%;top:-15%;right:-12%}
+  .of-social .of-welcome::before {background:linear-gradient(15deg,#0b3430 25%,#0b3430bf 49%,#0b343000 80%)}
+  .of-social .of-welcome-text {max-width:100%;gap:15px}
+  .of-social .of-welcome-text p {font-size:15px}
+  .of-social .of-benefits {grid-template-columns:1fr;gap:24px;margin:27px 0}
+  .of-social .of-benefits>div {display:grid;grid-template-columns:30px 1fr;align-items:center;gap:5px 12px}
+  .of-social .of-benefits svg {grid-row:1/3;margin:0;align-self:start}
+  .of-social .of-benefits h3 {margin:0;font-size:16px}
+  .of-social .of-id {padding:0 5px;gap:12px}
+  .of-social .of-id>.of-actions {width:100%;justify-content:flex-start}
+  .of-social .of-head {gap:7px;margin-bottom:17px}
+  .of-social .of-head .of-actions{gap:5px}
+  .of-social .of-head :is(.of-icon,.of-account,.of-avatar) {width:36px;height:36px;min-height:36px}
+  .of-social .of-tabs {gap:18px}
+  .of-social .of-row {gap:10px}
+  .of-social .of-feed-head {margin-top:20px}
+  .of-social label.of-line {flex-wrap:wrap}
+  .of-social .of-line select {max-width:100%;flex:1 1 205px}
+}
+@media(max-width:520px){
+  .of-social .of-welcome h2 {font-size:clamp(26px,8.6vw,34px);max-width:100%}
+  .of-social .of-line select {width:100%;flex-basis:100%}
+  .of-social .of-id .of-grow {min-width:0}
+}
+@media(max-width:370px){.of-social .of-head .of-title{font-size:22px}.of-social .of-head .of-actions{gap:3px}.of-social .of-head .of-icon{width:33px}.of-social .of-chip{padding:9px 12px;font-size:13px}}
+/* The Android 10 system WebView predates flex gaps, clamp() and selector lists in :is(). */
+@supports not (aspect-ratio:1) {
+  .of-social {--of-pad:14px;word-break:break-word}
+  .of-social.of-native {padding:12px 14px 28px}
+  .of-social h2,.of-social button.of-title {font-size:24px}
+  .of-social .of-id h2,.of-social .of-feed-head h2 {font-size:22px}
+  .of-social .of-welcome h2 {font-size:8.5vw}
+  .of-social .of-welcome {padding:24px}
+  .of-social .of-id>.of-avatar,.of-social .of-edit-avatar .of-avatar {width:86px;height:86px}
+  .of-social .of-head>.of-icon {margin-right:7px}
+  .of-social .of-actions>* {margin:4px 7px 4px 0}
+  .of-social .of-head .of-actions>* {margin:0}
+  .of-social .of-head .of-actions>*+* {margin-left:4px}
+  .of-social .of-feed-head>button {margin-top:10px}
+  .of-social .of-stack>*+*,.of-social .of-form>*+*,.of-social .of-welcome-text>*+* {margin-top:15px}
+  .of-social .of-empty>*+*,.of-social .of-id>.of-actions {margin-top:10px}
+  .of-social .of-tabs>*+* {margin-left:17px}
+  .of-social .of-id>.of-avatar {margin-right:14px}
+  .of-social .of-metrics>*+*,.of-social .of-row>*+*,.of-social .of-person>*+*,.of-social .of-line>*+* {margin-left:10px}
+  .of-social button.of-primary>svg:first-child,.of-social button.of-chip>svg:first-child,.of-social .of-toggle>input {margin-right:7px}
+  .of-social button>svg:not(:only-child):last-child {margin-left:7px}
+  .of-social .of-shade,.of-social .of-portrait img,.of-social .of-cover {left:0;right:0;top:0;bottom:0}
+  .of-social .of-modal {width:100%;max-width:420px}
+}
+@media(prefers-reduced-motion:reduce){.of-social * {animation:none!important;transition:none!important}}
+.reduce-motion .of-social * {animation:none!important;transition:none!important}

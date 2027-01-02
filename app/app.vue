@@ -34,6 +34,20 @@ watch(() => library.connected, (connected) => {
   void $fetch('/api/lyrics/backfill', { method: 'POST', retry: 0 }).catch(() => {})
 })
 const route = useRoute()
+const friendsOpen = useState('friends-open', () => false)
+const friendsDrawer = ref(true)
+const friendsSurface = ref<{ friends(): void }>()
+const friendsVisible = computed(() => friendsOpen.value || route.path === '/friends')
+watch(() => route.fullPath, () => { friendsOpen.value = false; friendsDrawer.value = true })
+function closeFriends() {
+  friendsOpen.value = false
+  if (route.path === '/friends') void navigateTo('/', { replace: true })
+}
+function toggleFriends() {
+  if (!friendsVisible.value) { friendsDrawer.value = true; friendsOpen.value = true }
+  else if (!friendsDrawer.value) friendsSurface.value?.friends()
+  else closeFriends()
+}
 const artistPalette = useArtistShellPalette()
 const artistChrome = computed(() => artistPalette.value?.path === route.path ? artistPalette.value.theme : undefined)
 const artistHeaderState = useArtistHeaderState()
@@ -89,6 +103,7 @@ const fileInput = ref<HTMLInputElement>()
 const folderInput = ref<HTMLInputElement>()
 const startup = useStartupStore()
 const ready = computed(() => startup.coreReady)
+useSocial().observe()
 const hidden = ref(false)
 const updates = useUpdatesStore()
 const releaseNotes = useReleaseNotesStore()
@@ -225,7 +240,8 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
     <div class="status-backdrop" aria-hidden="true" />
     <aside class="sidebar glass" :aria-label="t('nav.mainLabel')">
       <NuxtLink to="/" class="brand" :aria-label="t('nav.brandHome')"><img :src="chromeLogo.logoUrl" :class="{ 'is-custom': chromeLogo.isCustom }" alt="" width="34" height="34"><span>openfy<span class="brand-dot">.</span></span></NuxtLink>
-      <nav ref="sidebarNavRef"><NuxtLink v-for="item in nav.filter(item => item.to !== '/search')" :key="item.to" :to="item.to" :class="{ current: currentNav(item.to) }"><OIcon :name="item.icon" />{{ item.label }}</NuxtLink></nav>
+      <nav ref="sidebarNavRef"><NuxtLink v-for="item in nav.filter(item => item.to !== '/search')" :key="item.to" :to="item.to" :class="{ current: currentNav(item.to) }"><OIcon :name="item.icon" />{{ item.label }}</NuxtLink>
+      </nav>
       <div class="sidebar-library"><header><span>{{ t('nav.yourCollection') }}</span><button class="icon-button" :disabled="!library.connected" :aria-label="t('collection.createPlaylist')" @click="playlistOpen = true"><OIcon name="plus" :size="19" /></button></header>
         <NuxtLink to="/most-played" class="collection-link" :class="{ current: route.path === '/most-played' || route.path === '/recap' || route.path.startsWith('/recap/') }"><span class="download-cover"><OIcon name="headphones" :size="23" /></span><span class="track-copy"><strong>{{ t('nav.mostPlayed') }}</strong><span>{{ t('nav.historySubtitle') }}</span></span></NuxtLink>
         <NuxtLink to="/favorites" class="collection-link" :class="{ current: route.path === '/favorites' }"><AlbumCover favorite /><span class="track-copy"><strong>{{ t('nav.favorites') }}</strong><span>{{ tp('counts.song', [...library.collectionMap.values()].filter(t => t.favorite).length) }}</span></span></NuxtLink>
@@ -236,14 +252,16 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
       <footer><NuxtLink to="/settings" :class="{ current: route.path === '/settings' || route.path.startsWith('/settings/') }"><OIcon name="settings" />{{ t('nav.settings') }}</NuxtLink><span class="connection" :class="{ connected: library.connected }"><i></i>{{ library.connected ? t('connection.pcConnected') : t('connection.pcDisconnected') }}</span></footer>
     </aside>
 
-    <div class="main-column" :class="{ 'search-active': route.path === '/search' }">
+    <div class="main-column" :class="{ 'search-active': route.path === '/search', 'artist-tinted': artistChrome && route.path.startsWith('/music/artist/') }">
       <header class="topbar" :class="{ 'topbar-scrolled': artistHeader?.scrolled }">
         <div class="topbar-left">
-          <DetailBar v-if="route.path.startsWith('/music/artist/')" variant="icon" fallback="/search" />
+          <button v-if="artistHeader?.back" class="topbar-back" aria-label="Volver" @click="artistHeader.back()"><OIcon name="back" :size="20" /></button>
+          <DetailBar v-else-if="route.path.startsWith('/music/artist/')" variant="icon" fallback="/search" />
           <NuxtLink v-else to="/" class="mobile-brand" :aria-label="t('nav.brandHome')" @click="tabClick('/')">openfy<span class="brand-dot">.</span></NuxtLink>
           <div v-if="artistHeader" class="topbar-artist-mini" :class="{ visible: artistHeader.scrolled }" :aria-hidden="!artistHeader.scrolled">
             <button
               type="button"
+              v-if="!artistHeader.back || artistHeader.canPlay"
               class="topbar-artist-play"
               :disabled="!artistHeader.canPlay || !artistHeader.scrolled"
               :tabindex="artistHeader.scrolled ? 0 : -1"
@@ -256,13 +274,16 @@ onBeforeUnmount(() => { window.removeEventListener('scroll', trackScroll); cance
           </div>
         </div>
         <GlobalSearchField />
-        <div class="topbar-actions"><button class="button subtle import-top" :disabled="!library.connected || library.importing" @click="importOpen = true"><OIcon :name="library.importing ? 'loading' : 'plus'" :size="18" :class="{ spin: library.importing }" />{{ library.importing ? t('import.importingButton') : t('home.importMusic') }}</button><NuxtLink class="avatar" to="/settings" :aria-label="t('nav.openSettings')" :title="t('nav.settings')"><OIcon name="settings" :size="18" /></NuxtLink></div>
+        <div class="topbar-actions"><button class="button subtle import-top" :disabled="!library.connected || library.importing" @click="importOpen = true"><OIcon :name="library.importing ? 'loading' : 'plus'" :size="18" :class="{ spin: library.importing }" />{{ library.importing ? t('import.importingButton') : t('home.importMusic') }}</button>
+          <button class="icon-button open-friends" aria-label="Amigos" title="Amigos" :aria-expanded="friendsVisible && friendsDrawer" @click="toggleFriends"><OIcon name="friends" :size="21"/></button>
+          <NuxtLink class="avatar" to="/settings" :aria-label="t('nav.openSettings')" :title="t('nav.settings')"><OIcon name="settings" :size="18" /></NuxtLink></div>
       </header>
       <main id="main" ref="mainRef" tabindex="-1" @click="onMainClick">
         <Transition name="notice"><div v-if="ready && !library.connected" class="notice offline-notice"><OIcon name="offline" :size="18" /><span>{{ t('connection.pcOfflineNotice') }}</span><button @click="library.refresh">{{ t('common.retry') }}</button></div></Transition>
         <Transition name="notice"><div v-if="library.importing" class="notice" role="status"><OIcon name="loading" class="spin" :size="18" /><span>{{ t('import.importingLabel', { label: library.importLabel }) }}</span></div></Transition>
         <Transition name="notice"><div v-if="updates.available && route.path !== '/settings'" class="notice" role="status"><span>{{ updates.status }}</span><button @click="updates.apply(true)">{{ t('settings.updates.applyAndRestart') }}</button><button @click="updates.postpone">{{ t('settings.updates.postpone') }}</button></div></Transition>
         <NuxtPage v-if="ready" />
+        <LazyFriendsSurface v-if="ready && friendsVisible" ref="friendsSurface" :key="route.fullPath" @drawer="friendsDrawer = $event" @close="closeFriends" />
       </main>
     </div>
     <PlayerBar />

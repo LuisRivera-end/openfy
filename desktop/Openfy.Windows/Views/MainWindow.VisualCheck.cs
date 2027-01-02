@@ -23,6 +23,39 @@ namespace Openfy.Windows.Views;
 
 public sealed partial class MainWindow
 {
+    private async Task<global::Windows.Graphics.SizeInt32?> SaveWindowFrameAsync(string path)
+    {
+        root.UpdateLayout();
+        var hwnd = WindowsIntegration.Handle(this);
+        if (!GraphicsCaptureSession.IsSupported() || hwnd == IntPtr.Zero) return null;
+        try
+        {
+            var item = CaptureItemForWindow(hwnd);
+            if (item.Size.Width <= 0 || item.Size.Height <= 0) return null;
+            var device = CanvasDevice.GetSharedDevice();
+            using var frames = Direct3D11CaptureFramePool.CreateFreeThreaded(device,
+                DirectXPixelFormat.B8G8R8A8UIntNormalized, 1, item.Size);
+            using var session = frames.CreateCaptureSession(item);
+            session.IsCursorCaptureEnabled = false;
+            session.StartCapture();
+            var deadline = Environment.TickCount64 + 5000;
+            while (Environment.TickCount64 < deadline)
+            {
+                using var frame = frames.TryGetNextFrame();
+                if (frame != null)
+                {
+                    using var bitmap = CanvasBitmap.CreateFromDirect3D11Surface(device, frame.Surface);
+                    await bitmap.SaveAsync(path, CanvasBitmapFileFormat.Png);
+                    return frame.ContentSize;
+                }
+                await Task.Delay(50);
+            }
+            throw new TimeoutException("No se recibió un fotograma de la ventana compuesta.");
+        }
+        catch (Exception ex) when (ex is ArgumentException or COMException or InvalidOperationException) { }
+        return null;
+    }
+
     private static readonly int? VisualCheckGreetingHour = Environment.GetCommandLineArgs().Contains("--visual-check") ? 9 : null;
 
     // Opt-in component rendering for isolated desktop QA; never reads the desktop.
@@ -190,51 +223,14 @@ public sealed partial class MainWindow
         async Task CaptureComposedWindow(string name, int settleDelayMs = 450)
         {
             if (settleDelayMs > 0) await Task.Delay(settleDelayMs);
-            root.UpdateLayout();
-            var hwnd = WindowsIntegration.Handle(this);
-            if (!GraphicsCaptureSession.IsSupported() || hwnd == IntPtr.Zero)
-            {
-                await CaptureElement(name, root);
-                return;
-            }
-            try
-            {
-                // RenderTargetBitmap omits backdrop effects. Capture only this window after composition.
-                var item = CaptureItemForWindow(hwnd);
-                if (item.Size.Width <= 0 || item.Size.Height <= 0)
-                {
-                    await CaptureElement(name, root);
-                    return;
-                }
-                var device = CanvasDevice.GetSharedDevice();
-                using var frames = Direct3D11CaptureFramePool.CreateFreeThreaded(device,
-                    DirectXPixelFormat.B8G8R8A8UIntNormalized, 1, item.Size);
-                using var session = frames.CreateCaptureSession(item);
-                session.IsCursorCaptureEnabled = false;
-                session.StartCapture();
-                var deadline = Environment.TickCount64 + 5000;
-                while (Environment.TickCount64 < deadline)
-                {
-                    using var frame = frames.TryGetNextFrame();
-                    if (frame != null)
-                    {
-                        using var bitmap = CanvasBitmap.CreateFromDirect3D11Surface(device, frame.Surface);
-                        await bitmap.SaveAsync(Path.Combine(directory, name + ".png"), CanvasBitmapFileFormat.Png);
-                        steps[name] = new { width = frame.ContentSize.Width, height = frame.ContentSize.Height,
-                            page = model.Page, mode = model.Settings.Transparency, transparencySettings.AdvancedEffectsEnabled,
-                            tint = playbackFallback.Color.ToString() };
-                        return;
-                    }
-                    await Task.Delay(50);
-                }
-            }
-            catch (Exception ex) when (ex is ArgumentException or COMException or InvalidOperationException)
-            {
-                await CaptureElement(name, root);
-                return;
-            }
-            throw new TimeoutException("No se recibió un fotograma de la ventana compuesta.");
+            // RenderTargetBitmap omits backdrop effects. Capture only this window after composition.
+            if (await SaveWindowFrameAsync(Path.Combine(directory, name + ".png")) is { } size)
+                steps[name] = new { width = size.Width, height = size.Height,
+                    page = model.Page, mode = model.Settings.Transparency, transparencySettings.AdvancedEffectsEnabled,
+                    tint = playbackFallback.Color.ToString() };
+            else await CaptureElement(name, root);
         }
+
         static IEnumerable<FrameworkElement> Elements(DependencyObject element)
         {
             if (element is FrameworkElement view) yield return view;
@@ -244,13 +240,24 @@ public sealed partial class MainWindow
         static void Invoke(Button button) => ((IInvokeProvider)new ButtonAutomationPeer(button)
             .GetPattern(PatternInterface.Invoke)).Invoke();
 
+        void CheckArtistBackdrop()
+        {
+            var stops = (pageWash?.Background as LinearGradientBrush)?.GradientStops;
+            Require(CurrentArtistTheme is { } palette && stops != null
+                && stops.Count == 4 && stops[0].Offset == 0 && stops[0].Color == ArtistThemes.Color(palette.Base)
+                && Math.Abs(stops[1].Offset - ArtistTheme.BaseEnd) < 1e-6 && stops[1].Color == stops[0].Color
+                && Math.Abs(stops[2].Offset - ArtistTheme.SecondaryPosition) < 1e-6 && stops[2].Color == ArtistThemes.Color(palette.Secondary)
+                && stops[3].Offset == 1 && stops[3].Color == ArtistThemes.Color(palette.Deep),
+                "El degradado del artista no conserva los tres tonos en el área visible.");
+        }
+
         async Task CheckArtistLayout(string slug)
         {
             var buttons = Elements(catalog).OfType<Button>();
             var info = buttons.FirstOrDefault(button => AutomationProperties.GetName(button) == $"Acerca de {model.Heading}");
             Require((info != null) == !string.IsNullOrWhiteSpace(model.Description), "El botón de información no coincide con la biografía.");
             Require(!Elements(catalogTail).OfType<TextBlock>().Any(text => text.Text == "Acerca de"), "La biografía sigue en la página.");
-            Require((artistDeepAnchor != null) == (model.SimilarArtists.Count > 0), "El lavado profundo no sigue a los artistas similares.");
+            CheckArtistBackdrop();
             if (info != null)
             {
                 Invoke(info);
@@ -342,7 +349,7 @@ public sealed partial class MainWindow
             int artistsArg = Array.IndexOf(arguments, "--visual-artists");
             if (artistsArg >= 0 && artistsArg + 1 < arguments.Length)
             {
-                // Opt-in artist identity review with real search results: featured result, header and the section tones.
+                // Opt-in artist identity review with real search results: featured result, header and the viewport gradient.
                 AppWindow.Resize(WindowsIntegration.Scaled(this, 1360, 940));
                 var artistStates = new List<object>(); int index = 0;
                 foreach (var name in arguments[artistsArg + 1].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -360,8 +367,8 @@ public sealed partial class MainWindow
                     if (arguments.Contains("--visual-composed")) await CaptureComposedWindow(slug + "-hero");
                     else await Capture(slug + "-hero");
                     await CheckArtistLayout(slug);
-                    pageScroll.ChangeView(null, pageScroll.ScrollableHeight * .5, null, true); await Task.Delay(700); await Capture(slug + "-middle");
-                    pageScroll.ChangeView(null, pageScroll.ScrollableHeight, null, true); await Task.Delay(700); await Capture(slug + "-end");
+                    pageScroll.ChangeView(null, pageScroll.ScrollableHeight * .5, null, true); await Task.Delay(700); await Capture(slug + "-middle"); CheckArtistBackdrop();
+                    pageScroll.ChangeView(null, pageScroll.ScrollableHeight, null, true); await Task.Delay(700); await Capture(slug + "-end"); CheckArtistBackdrop();
                     pageScroll.ChangeView(null, 0, null, true);
                     var theme = CurrentArtistTheme;
                     artistStates.Add(new { name, artist = found.Name, banner = model.CatalogBanner != null, theme, video = ArtistVideoVisible });

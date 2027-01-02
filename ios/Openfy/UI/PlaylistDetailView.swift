@@ -1,5 +1,16 @@
 import SwiftUI
 
+private struct OpenSocialPlaylistKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (String) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var openSocialPlaylist: (@MainActor (String) -> Void)? {
+        get { self[OpenSocialPlaylistKey.self] }
+        set { self[OpenSocialPlaylistKey.self] = newValue }
+    }
+}
+
 /// Playlist detail screen with `CollectionHeader` (2x2 cover mosaic, consistent play/shuffle/download/more
 /// controls), in-collection search & filter, native swipe actions, and an explicit
 /// drag-to-reorder editing mode triggered from the ⋯ sheet menu.
@@ -13,6 +24,7 @@ struct PlaylistDetailView: View {
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openSocialPlaylist) private var openSocialPlaylist
 
     @State private var entries: [PlaylistEntry] = []
     @State private var filterState = CollectionFilterState()
@@ -378,6 +390,14 @@ struct PlaylistDetailView: View {
                 isReordering = true
             },
         ]
+
+        if let openSocialPlaylist {
+            items.append(OpenfySheetMenuItem(
+                id: "playlist.share",
+                title: "Compartir playlist",
+                systemImage: "square.and.arrow.up"
+            ) { openSocialPlaylist(playlistId) })
+        }
 
         let visibleTracks = filteredEntries.compactMap(\.song.track)
         if !visibleTracks.isEmpty {

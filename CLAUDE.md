@@ -4,10 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Openfy is a single-user personal music library. One Node/Nitro server owns a SQLite library and serves two clients:
+Openfy is a local personal music library with optional, separately hosted social accounts. One Node/Nitro server owns a SQLite library and serves two clients:
 
 - a Nuxt 4 PWA (`app/`), used mainly from an iPhone over Tailscale, with offline downloads;
-- a native Windows app (`desktop/`, .NET 10 / WinUI 3; bounded local `WebView2` surfaces for the annual Recap story and Big Picture Scenes) that launches and supervises that same Node server.
+- a native Windows app (`desktop/`, .NET 10 / WinUI 3; bounded local `WebView2` surfaces for the annual Recap story, Big Picture Scenes and Friends) that launches and supervises that same Node server.
 
 Two standalone mobile clients search, stream and download YouTube Music on the phone without the PC, and optionally sync with Windows over the LAN:
 
@@ -19,6 +19,26 @@ Shared pieces live in `shared/` (types, rules, themes, locales), `recap-player/`
 Spanish is the source language for UI strings, error messages and everything in `docs/`; code and code comments are English. The clients are also localized to English: web, Windows and Android share `shared/locales/{es-MX,en-US}.json` (add every key to both), while iOS has its own `ios/Openfy/Resources/{es,en}.lproj/Localizable.strings`.
 
 [AGENTS.md](AGENTS.md) holds the mandatory test matrix per area and what a delivery must report; follow it for every change.
+
+## Openfy Social
+
+In `scripts/configure-social.mjs`, `--check` and `--write` run offline. Only `--verify` calls a configured instance. Run `scripts/test-social-d1.mjs <miniflare> --browser` with Node to exercise the local Worker and simulated identity providers. Also run with `--firebase-google --browser` for the pilot's managed flow (`GOOGLE_AUTH_MODE = "firebase"`). Keep the public support email separate from the verified moderator UID. Keep local tests off the public service.
+
+On Windows, run `--social-check --social-test-port 4188` with isolated directories and the local test service to check the sidebar profile actions and sign-out. Add `--social-capture` to save both views in the test state directory. Choose a free backend `--port` when the installed app is running.
+
+After building the web app, run `node scripts/preview-social.mjs --test --check` to verify access and a playlist rename across two temporary libraries. Drop `--check` for an interactive preview with two fictitious accounts.
+
+Share the event protocol in `social/client/live.ts`, `social/service/live.ts` and the `events` fixture. Keep the SQLite migration and LIVE binding. Run `node scripts/test-social-d1.mjs <miniflare> --firebase-google --events --playlists` and `--events --day --media --hours=1` locally. Add `--previous-client` to check older apps against the current service and `--extended` to measure app returns, library changes and photos. Keep the session in the `text/plain` body to avoid preflights and never log bodies. Apply `schema.sql` before deploying a Worker that reads `social_usage`. Do not add HTTP polling as fallback or send credentials in URLs or cross-tab messages.
+
+Run `node scripts/bench-social.mjs --test` for a synthetic registration, profile and publishing measurement. Use `node scripts/test-social-d1.mjs <miniflare> --playlists` for requests, JSON bytes, storage and D1 rows. Keep the `sharing` and `playlistCache` contract in sync across all four clients. Revalidate on open, resume, play and copy. Cache only metadata and limit the shared catalog to songs in published lists.
+
+Preserve the shared `friendsPanel` contract. The toolbar opens a right drawer over the current view. Sharing a playlist from a profile opens a dialog and restores focus on close.
+
+Keep `profileSong` catalog-only and tap-to-play. Preserve integer `anthem.start`, the 30-second cap, the main queue and manual overrides. Check native `searchSongs`, `preview`, `scrubPreview`, `previewProgress` and `stopPreview`. Test profile colors across the entire shell and their removal on exit in `tests/e2e/social.spec.ts` and Windows `--social-check --social-capture`.
+
+See [Amigos](docs/system/social.md) and `tests/fixtures/social-contract.json`. All four clients use `social/client/` and `social/shared/`. The Worker and D1 database in `social/service/` remain separate from the player's SQLite database. Keep the account optional, exclude imported files, enforce audiences server-side and use free plans without billing. Only use fictitious identities with `node scripts/social-local.mjs --test --memory`.
+
+Run `vue-tsc -p social --noEmit`, the Social tests and `tests/e2e/social.spec.ts`. Also run `node scripts/build-social.mjs desktop/Openfy.Windows/Assets/Social` before a direct .NET build and `node scripts/build-social.mjs ios/build/social` before XcodeGen. Android uses `:app:buildSocial`. The public HTTPS origin is `OPENFY_SOCIAL_ORIGIN` for native bundles and `NUXT_PUBLIC_SOCIAL_ORIGIN` for Nitro. Keep provider credentials outside the repository and client bundles.
 
 ## Mandatory rules
 
@@ -136,7 +156,7 @@ The real library lives in `%LOCALAPPDATA%\Openfy\data` (or `OPENFY_DATA_DIR`). A
 - Kotlin/Compose with Room, DataStore and Media3. `android/provider-js` bundles YouTube.js plus the server's adapters and runs in QuickJS-KT, so changes to `server/utils/youtube-*` or `music-*` can affect both phones. Kotlin supplies HTTP, and audio bytes never cross JavaScript.
 - `playback/PlaybackService.kt` is a `MediaLibraryService` whose single session serves the phone, system controls, Bluetooth and Android Auto (`CarMediaLibrary.kt`, `CarCatalog.kt`).
 - Streaming may read the download cache but never writes to it; only explicit downloads do.
-- Screens are `ui/*Screen.kt` files feeding the single `LazyColumn` in `OpenfyApp.kt`. Recap and the local Scenes studio use separate WebViews. Media3 owns playback and the scene spectrum.
+- Screens are `ui/*Screen.kt` files feeding the single `LazyColumn` in `OpenfyApp.kt`. Recap, Friends and the local Scenes studio use separate WebViews. Media3 owns playback and the scene spectrum.
 
 ### Song recognition (Android and iOS)
 
@@ -166,6 +186,7 @@ Several rules are implemented once per platform and pinned by fixtures in `tests
 | Colorful palette | `palette-contract` | `palette.ts` | `Palette.cs` | `ui/Palette.kt` | `Theme/Palette.swift` |
 | theme preference migration | `theme-migration-contract` | `theme-colors.ts` | `ThemeColors.cs` | `ui/ThemeColors.kt` | `Theme/ThemeStore.swift` |
 | album, artist and Clay tints | `album-tint-`, `artist-theme-`, `clay-tint-contract` | `album-tint.ts`, `artist-theme.ts`, `clay-tint.ts` | `AlbumTint.cs`, `ArtistTheme.cs`, `ClayTint.cs` | `ui/` same names | `UI/Detail/DetailTint.swift`, `Theme/ClayTint.swift` |
+| catalog artist viewport (presentation) | `artist-viewport-contract` | `app/assets/main.css`, `artist-identity.spec.ts` | `ArtistTheme.cs`, `MainWindow.Artist.cs` | section-based | `UI/Detail/ArtistPage.swift` (visual reference) |
 | artwork URLs | `artwork-contract` | `artwork.ts` | — | `ui/ArtworkUrls.kt` | `Shared/ArtworkUrls.swift` |
 | equalizer and loudness | `audio-effects-contract` | `equalizer.ts`, `loudness.ts` | `Equalizer.cs`, `Loudness.cs` | `playback/` same names | `Playback/` same names |
 | Mixup analysis | `mix-contract` | `mix-analysis.ts` | `MixAnalysis.cs` | `playback/MixAnalysis.kt` | `Mix/MixAnalysis.swift` |
@@ -224,3 +245,7 @@ Logging must never include signed stream URLs, tokens, query strings or request/
 ## Android emulators
 
 Before using an Android emulator, or reporting that one could not connect, follow `docs/platforms/android/android-emulators.md` (SDK at `D:\SDK`, AVDs `Openfy_API29`, `Medium_Phone_API_37.0`, `Pixel_7_Pro`; launch detached, wait for `sys.boot_completed`, step-by-step diagnosis).
+
+## Cruce de Mixup
+
+El umbral visual de 1 s y las fases proporcionales se comprueban en `tests/fixtures/mix-scene-contract.json`. Regenera el contrato con `OPENFY_WRITE_MIX_SCENE_FIXTURE=1` al ejecutar `MixSceneContractTests` en .NET.

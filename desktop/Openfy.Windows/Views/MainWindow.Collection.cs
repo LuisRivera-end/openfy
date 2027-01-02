@@ -374,8 +374,10 @@ public sealed partial class MainWindow
         }
         if (model.CurrentOfflineKey != null)
             actions.Children.Add(WrapActionButton(Ui.AsyncButton(model.CollectionDownloadLabel, model, model.ToggleCollectionDownloadAsync), artist));
-        if (model.CurrentPlaylist is { } playlist)
+        if (model.CurrentPlaylist is { } playlist) {
             actions.Children.Add(WrapActionButton(Ui.Button("Editar nombre", () => _ = model.RunAsync(async () => { var name = await AskAsync("Editar playlist", playlist.Name); if (name != null) await model.EditPlaylistAsync(playlist, name); })), artist));
+            actions.Children.Add(WrapActionButton(Ui.Button("Compartir playlist", () => OpenFriends(playlist.Id)), artist));
+        }
         Grid.SetColumn(actions, 1); Grid.SetRow(actions, 1); hero.Children.Add(actions);
         SizeChangedEventHandler resize = (_, args) => {
             bool narrow = args.NewSize.Width < 650; double size = args.NewSize.Width < 420 ? 88 : narrow ? 112 : 160;

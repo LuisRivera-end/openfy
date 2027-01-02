@@ -111,6 +111,42 @@ function parseHex(input?: string | null): Rgb {
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
 }
 
+/** Choose ink by relative luminance, including the crossover between #757575 and #767676. */
+export function contrastInk(background: string): string {
+  const rgb = parseHex(background)
+  return contrast(rgb, BLACK) >= contrast(rgb, WHITE) ? '#000000' : '#FFFFFF'
+}
+
+// Profile colours are already derived from the banner. Keep the background, then constrain
+// each relief surface and each secondary colour against the same foreground.
+export function profileClayTint(background: string): ClayTint {
+  const slab = parseHex(background)
+  const light = contrastInk(background) === '#000000'
+  const ink = light ? BLACK : WHITE
+  const paper = light ? WHITE : BLACK
+  function readable(start: Rgb, toward: Rgb, against: Rgb[], floor: number): Rgb {
+    for (let step = 0; step <= 100; step++) {
+      const color = mix(start, toward, step)
+      if (against.every(other => contrast(color, other) >= floor)) return color
+    }
+    return toward
+  }
+  const relief = (weight: number) => readable(mix(slab, weight < 0 ? BLACK : WHITE, Math.abs(weight)), paper, [ink], 4.5)
+  const surface = relief(light ? 16 : 10)
+  const raised = relief(light ? 36 : 16)
+  const well = relief(light ? -8 : -34)
+  const surfaces = [slab, surface, raised, well]
+  const accent = readable(light ? mix(slab, BLACK, 65) : parseHex(clayTint(background).accent), ink, surfaces, 4.5)
+  return {
+    slab: hex(slab), surface: hex(surface), raised: hex(raised), well: hex(well),
+    boundary: hex(readable(slab, ink, surfaces, 3)), text: hex(ink),
+    textMuted: hex(readable(mix(slab, ink, light ? 56 : 62), ink, surfaces, 4.5)),
+    accent: hex(accent), onAccent: contrastInk(hex(accent)),
+    dropContact: light ? '#00000028' : DROP_CONTACT, dropAmbient: light ? '#00000018' : DROP_AMBIENT,
+    highlight: light ? '#FFFFFFA6' : HIGHLIGHT, shade: light ? '#00000024' : SHADE,
+  }
+}
+
 export function clayTint(tintHex?: string | null): ClayTint {
   const src = parseHex(tintHex)
 

@@ -29,9 +29,33 @@ Web/PWA, Windows, Android e iOS deben comportarse igual: reglas, orden, límites
 - Actualiza [CLAUDE.md](CLAUDE.md) y este archivo si cambian los comandos, la arquitectura o los contratos.
 - En la entrega, indica qué documentos actualizaste o que no hacía falta ninguno.
 
+# Perfiles de artista
+
+Conserva la paleta compartida en `tests/fixtures/artist-theme-contract.json`. El degradado de los perfiles del catálogo en Windows y web/PWA sigue la referencia de iOS en `ArtistPage.swift`. Verifica las posiciones de `tests/fixtures/artist-viewport-contract.json` con `ArtistThemeTests`, `tests/e2e/artist-identity.spec.ts` y el [recorrido nativo](docs/platforms/windows/native-design-parity.md). La longitud de la discografía y la presencia de artistas similares no determinan los colores visibles.
+
 # Canales de actualización
 
 Usa `version` numérica y `openfyChannel` en `package.json` (estable si falta). Conserva `tests/fixtures/update-channel-contract.json` en TypeScript, C#, Kotlin y Swift. La final requiere una compilación mayor. La etapa `openfyStage` solo afecta al nombre. Publica 1.0.0 pre-release como estable y reserva la beta para macOS. Comprueba la Source estable de AltStore con `tests/unit/altstore-source.test.ts` y consulta [canales de actualización](docs/system/release-channels.md).
+
+# Openfy Social
+
+En `scripts/configure-social.mjs`, `--check` y `--write` son locales. Solo `--verify` consulta una instancia ya configurada. La variante de prueba `scripts/test-social-d1.mjs <miniflare> --browser` simula a los proveedores de identidad. Prueba también con `--firebase-google --browser` para el modo gestionado del piloto (`GOOGLE_AUTH_MODE = "firebase"`). Conserva el correo público de asistencia separado del UID verificado de moderación. No uses el servicio público en las pruebas locales.
+
+En Windows, `--social-check --social-test-port 4188` con directorios aislados y el servidor local de pruebas comprueba también los accesos del perfil lateral y el cierre de sesión. Añade `--social-capture` para guardar las dos vistas en el directorio de estado de prueba. Usa un `--port` libre para el backend si la app instalada está abierta.
+
+Después de compilar la web, `node scripts/preview-social.mjs --test --check` comprueba dos bibliotecas temporales y la actualización de una lista seguida. Sin `--check` abre el recorrido interactivo con dos cuentas ficticias.
+
+El canal de eventos comparte `social/client/live.ts`, `social/service/live.ts` y el contrato `events`. No añadas sondeo HTTP de respaldo. Verifica `node scripts/test-social-d1.mjs <miniflare> --firebase-google --events --playlists` y `--events --day --media --hours=1` con D1 y SocialLive SQLite locales. Añade `--previous-client` para comprobar las aplicaciones anteriores y `--extended` para medir vueltas a la aplicación, biblioteca y fotos. Mantén `text/plain` con la sesión en el cuerpo para evitar OPTIONS y no registres cuerpos. Aplica `schema.sql` antes de desplegar un Worker que use `social_usage`. Conserva la migración SQLite y el enlace LIVE de Wrangler. No expongas credenciales en URLs ni en mensajes entre pestañas.
+
+`node scripts/bench-social.mjs --test` mide el recorrido de alta, edición y publicación con datos ficticios. `node scripts/test-social-d1.mjs <miniflare> --playlists` mide las solicitudes, los cuerpos JSON, el espacio y las filas D1 de las playlists. Conserva `sharing` y `playlistCache` en el contrato de las cuatro plataformas. Revalida el acceso al abrir, volver, reproducir y copiar. La caché solo contiene metadatos y el catálogo común solo admite canciones de listas publicadas.
+
+Conserva `friendsPanel` del contrato social en los cuatro clientes. El acceso a Amigos muestra el panel derecho y **Compartir playlist** abre un diálogo sobre el perfil. Comprueba que al cerrar se conserva la vista inicial.
+
+En el contrato social, `profileSong` solo admite canciones de catálogo y fragmentos manuales de hasta 30 s. Conserva el inicio entero `anthem.start`, la cola de la píldora y la prioridad del control manual. Prueba `searchSongs`, `preview`, `scrubPreview`, `previewProgress` y `stopPreview` en los puentes nativos. Al modificar el perfil comprueba los colores del marco completo y su restauración al salir con `tests/e2e/social.spec.ts` y `--social-check --social-capture` en Windows.
+
+Consulta [Amigos](docs/system/social.md) y `tests/fixtures/social-contract.json`. Las cuatro plataformas usan `social/client/` y `social/shared/`. El Worker de `social/service/` y su D1 son independientes de la biblioteca de reproducción. Preserva el modo local sin cuenta, el filtrado de archivos importados, las comprobaciones de audiencia en servidor y los planes gratuitos sin facturación. Usa solo identidades ficticias en `node scripts/social-local.mjs --test --memory`.
+
+Verifica `vue-tsc -p social --noEmit`, los tests de Social y `tests/e2e/social.spec.ts`. Antes de una compilación .NET directa ejecuta también `node scripts/build-social.mjs desktop/Openfy.Windows/Assets/Social` y antes de XcodeGen `node scripts/build-social.mjs ios/build/social`. Gradle prepara `:app:buildSocial`. `OPENFY_SOCIAL_ORIGIN` y `NUXT_PUBLIC_SOCIAL_ORIGIN` son direcciones HTTPS públicas. No incluyas credenciales ni configuraciones privadas en los paquetes. La [guía de operación](docs/system/social.md#desarrollo-y-verificación) incluye las pruebas del Worker y el ensayo de carga.
 
 # Escenas de Big Picture
 
@@ -102,3 +126,7 @@ Los textos de interfaz, mensajes y `docs/` están en español; el código y sus 
 - **`.ps1`: UTF-8 con BOM y CRLF** (`.editorconfig` y `.gitattributes`). Windows PowerShell 5.1 lee un `.ps1` sin BOM como ANSI y rompe las cadenas con acentos (`válida` → `vÃ¡lida`). Al crear un `.ps1`, o al reescribirlo con una herramienta que pierda el BOM (`sed`, `cat >`, un editor de agente), vuelve a ponerlo y compruébalo: `head -c3 archivo.ps1 | xxd -p` debe dar `efbbbf`. Valida la sintaxis con `[System.Management.Automation.Language.Parser]::ParseFile`.
 - El resto de archivos de texto va en UTF-8 sin BOM. Después de editar texto en español, busca mojibake (`grep -rn "Ã\|Â\|â€"`) y corrígelo antes de entregar.
 - No cambies la codificación ni los finales de línea de archivos que no forman parte de tu tarea.
+
+## Cruce de Mixup
+
+El umbral visual de 1 s y las fases proporcionales se comprueban en `tests/fixtures/mix-scene-contract.json`. Regenera el contrato con `OPENFY_WRITE_MIX_SCENE_FIXTURE=1` al ejecutar `MixSceneContractTests` en .NET.

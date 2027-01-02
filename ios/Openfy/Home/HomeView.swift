@@ -20,6 +20,8 @@ struct HomeView: View {
 
     let onOpenSearch: () -> Void
     let onOpenSettings: () -> Void
+    let socialSummary: [String]
+    let onOpenFriends: () -> Void
 
     @EnvironmentObject private var home: HomeModel
     @EnvironmentObject private var library: LibraryRepository
@@ -45,10 +47,14 @@ struct HomeView: View {
 
     init(
         onOpenSearch: @escaping () -> Void = {},
-        onOpenSettings: @escaping () -> Void = {}
+        onOpenSettings: @escaping () -> Void = {},
+        socialSummary: [String] = [],
+        onOpenFriends: @escaping () -> Void = {}
     ) {
         self.onOpenSearch = onOpenSearch
         self.onOpenSettings = onOpenSettings
+        self.socialSummary = socialSummary
+        self.onOpenFriends = onOpenFriends
     }
 
     private var horizontalPadding: CGFloat {
@@ -190,6 +196,22 @@ struct HomeView: View {
         let _ = MixStallTrace.shared.redraw("home")
         ScrollView {
             LazyVStack(alignment: .leading, spacing: OpenfyLayout.sectionGap) {
+                if !socialSummary.isEmpty {
+                    Button(action: onOpenFriends) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                            Label("Amigos", systemImage: "person.2").appFont(.sectionTitle).foregroundStyle(colors.text)
+                            ForEach(socialSummary.indices, id: \.self) { index in
+                                Text(verbatim: socialSummary[index])
+                                    .appFont(.rowSubtitle).foregroundStyle(colors.textMuted).lineLimit(2)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, horizontalPadding)
+                        .padding(.vertical, Theme.Spacing.sm)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
                 if shouldShowQuickAccess {
                     quickAccessSection
                 }

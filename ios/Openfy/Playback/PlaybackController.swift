@@ -215,6 +215,12 @@ final class PlaybackController: ObservableObject {
     }
     /// Fires on subscription and after the queue, the index or a playback mode changes, for observers outside SwiftUI.
     let queueChanges = CurrentValueSubject<Void, Never>(())
+    let socialChanges = PassthroughSubject<Void, Never>()
+    private(set) var socialManual: UInt64 = 0
+    private func manualControl() {
+        socialManual &+= 1
+        socialChanges.send(())
+    }
     private var markers: [String: SongMarker] = [:]
     private var markedSongId: String?
 
@@ -256,6 +262,7 @@ final class PlaybackController: ObservableObject {
         set {
             guard clock.status != newValue else { return }
             clock.status = newValue
+            socialChanges.send(())
             #if os(macOS)
             updateActivity()
             nowPlaying.setPlaybackState(newValue)
@@ -1137,6 +1144,7 @@ final class PlaybackController: ObservableObject {
     func play(_ tracks: [Track], startAt: Int = 0, context: String?, origin: RecentContext? = nil) {
         guard tracks.indices.contains(startAt) else { return }
         if forwards(tracks, startAt: startAt) { return }
+        manualControl()
         flushListening()
         self.origin = origin?.listening
         queueContext = context
@@ -1147,6 +1155,7 @@ final class PlaybackController: ObservableObject {
     func playVideos(_ tracks: [Track], startAt: Int) {
         guard tracks.indices.contains(startAt) else { return }
         if forwards(tracks, startAt: startAt, then: [.video(true)]) { return }
+        manualControl()
         flushListening()
         origin = nil
         queueContext = "Vídeos"
@@ -1161,6 +1170,7 @@ final class PlaybackController: ObservableObject {
     func playShuffled(_ tracks: [Track], context: String?, origin: RecentContext? = nil) {
         guard !tracks.isEmpty else { return }
         if forwards(tracks, startAt: Int.random(in: tracks.indices), then: [.shuffle(.shuffle)]) { return }
+        manualControl()
         flushListening()
         self.origin = origin?.listening
         queueContext = context
@@ -1258,6 +1268,7 @@ final class PlaybackController: ObservableObject {
 
     func jump(toEntry id: String) {
         guard let target = queueEntryKeys.firstIndex(of: id) else { return }
+        manualControl()
         shuffleTask?.cancel()
         load(index: target, from: 0, autoplay: true)
     }
@@ -1492,16 +1503,19 @@ final class PlaybackController: ObservableObject {
     }
 
     func togglePlayPause() {
+        manualControl()
         isPlaying ? pause() : play()
     }
 
     func next() {
         guard let nextIndex else { return }
+        manualControl()
         load(index: nextIndex, from: 0, autoplay: true, adopting: wrapRound(for: nextIndex))
     }
 
     /// Restarts the song after 3 s, otherwise goes to the previous one.
     func previous() {
+        manualControl()
         cancelTransitionAndPreload()
         if position > 3 || !hasPrevious {
             seek(to: 0)
@@ -1524,6 +1538,7 @@ final class PlaybackController: ObservableObject {
         listeningClock.rebase()
         let target = max(0, duration > 0 ? min(seconds, duration) : seconds)
         position = target
+        manualControl()
         if needsItem || activeDeck.currentItem == nil {
             save(force: true)
             refreshNowPlaying()
@@ -1661,6 +1676,10 @@ final class PlaybackController: ObservableObject {
     }
 
     // MARK: - Items & Asset Resolution
+
+    func downloadedPreviewURL(_ videoID: String) -> URL? {
+        downloads?.readyURL(forSongId: "youtube:" + videoID)
+    }
 
     private func localAudioURL(for track: Track) -> URL? {
         if track.isLocal {

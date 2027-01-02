@@ -94,8 +94,17 @@ import java.util.Collections
                     vm.removeFromPlaylist(row, song)
                     dismissSheet()
                 }
-                if(index>0) SheetAction(Icons.Default.ArrowUpward,strings.t("android.playlist.moveUp")) { val next=ids.toMutableList(); Collections.swap(next,index,index-1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
-                if(index<ids.lastIndex) SheetAction(Icons.Default.ArrowDownward,strings.t("android.playlist.moveDown")) { val next=ids.toMutableList(); Collections.swap(next,index,index+1); vm.run { vm.app.repository.savePlaylist(row.copy(entries=CollectionRules.encode(next))) }; dismissSheet() }
+                fun moveEntry(target: Int) {
+                    val next = ids.toMutableList()
+                    Collections.swap(next, index, target)
+                    vm.run {
+                        vm.app.repository.savePlaylist(row.copy(entries = CollectionRules.encode(next)))
+                        vm.socialPlaylistEdits.emit(row.id)
+                    }
+                    dismissSheet()
+                }
+                if(index>0) SheetAction(Icons.Default.ArrowUpward,strings.t("android.playlist.moveUp")) { moveEntry(index - 1) }
+                if(index<ids.lastIndex) SheetAction(Icons.Default.ArrowDownward,strings.t("android.playlist.moveDown")) { moveEntry(index + 1) }
             }
         }
     }

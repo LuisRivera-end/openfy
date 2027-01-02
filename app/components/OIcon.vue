@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { House, Search, Library, Heart, Download, Settings, Plus,
+import { House, UsersRound, Search, Library, Heart, Download, Settings, Plus,
   Shuffle, Repeat, Repeat1, Volume1, Volume2, VolumeX, ListMusic, Maximize2, Minimize2, ChevronDown, ChevronUp, ChevronLeft, X, Check,
   MoreHorizontal, Disc3, Music2, Wifi, WifiOff, LoaderCircle, RefreshCw, Trash2, ArrowUp, ArrowDown,
   Headphones, FolderPlus, Upload, ArrowRight, MicVocal, CircleArrowDown, Pencil, ChevronRight, ArrowUpDown, Sparkles, Captions, Timer, Bookmark, BookmarkCheck,
@@ -22,7 +22,7 @@ const stroked: Record<string, string[]> = {
 const solid: Record<string, string[]> = transport
 const icons: Record<string, typeof House> = {
   alert: TriangleAlert, info: Info, home: House, search: Search, library: Library, heart: Heart, download: Download, settings: Settings,
-  plus: Plus, shuffle: Shuffle,
+  plus: Plus, shuffle: Shuffle, friends: UsersRound,
   repeat: Repeat, repeatOne: Repeat1, volume: Volume2, volumeLow: Volume1, volumeMute: VolumeX, queue: ListMusic, expand: Maximize2, minimize: Minimize2,
   down: ChevronDown, chevronUp: ChevronUp, back: ChevronLeft, close: X, check: Check, more: MoreHorizontal, disc: Disc3,
   music: Music2, online: Wifi, offline: WifiOff, loading: LoaderCircle, refresh: RefreshCw,

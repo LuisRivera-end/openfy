@@ -22,9 +22,14 @@ internal static partial class Program
     private static readonly string Destination = Path.Combine(Programs, "Openfy");
     private static readonly string Shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs", "Openfy.lnk");
     private static readonly string Maintenance = Path.Combine(Local, "Openfy", "installer", "Openfy.Setup.exe");
+    private const string SocialScheme = @"Software\Classes\openfy-social";
+    private static string SocialCommand => '"' + Maintenance + "\" --open-social \"%1\"";
     [STAThread]
     private static int Main(string[] args)
     {
+        // A protocol activation must never fall through to installation, update or removal.
+        bool social = args.FirstOrDefault() == "--open-social";
+        if (social && (args.Length != 2 || !SocialContract.Link(args[1]))) return 1;
         bool silent = args.Contains("--silent");
         try
         {
@@ -34,6 +39,7 @@ internal static partial class Program
             Directory.SetCurrentDirectory(Control);
             using var gate = new FileStream(Path.Combine(Control, "setup.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             Recover();
+            if (social) { Launch(link: args[1]); return 0; }
             if (args.Contains("--recover") && Isolated) return 0;
             if (args.Contains("--launch")) { Launch(background: args.Contains(LaunchAtLogin.BackgroundFlag)); return 0; }
             if (args.Contains("--uninstall")) Uninstall(); else InstallTransaction(args);
@@ -58,6 +64,12 @@ internal static partial class Program
             key.SetValue("InstallLocation", Destination); key.SetValue("DisplayIcon", Path.Combine(Destination, "Openfy.exe"));
             key.SetValue("UninstallString", '"' + Maintenance + "\" --uninstall"); key.SetValue("QuietUninstallString", '"' + Maintenance + "\" --uninstall --silent");
             key.SetValue("NoModify", 1); key.SetValue("NoRepair", 1);
+            using var scheme = Registry.CurrentUser.CreateSubKey(SocialScheme);
+            using var command = scheme.CreateSubKey(@"shell\open\command");
+            if (command.GetValue(null) is string prior && !StringComparer.OrdinalIgnoreCase.Equals(prior, SocialCommand)) return;
+            scheme.SetValue("", "URL:Openfy Amigos");
+            scheme.SetValue("URL Protocol", "");
+            command.SetValue("", SocialCommand);
     }
     private static void Uninstall()
     {
@@ -73,6 +85,10 @@ internal static partial class Program
         string desktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Openfy.lnk");
         if (File.Exists(desktop)) File.Delete(desktop);
         Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Openfy", false);
+        bool owned;
+        using (var command = Registry.CurrentUser.OpenSubKey(SocialScheme + @"\shell\open\command"))
+            owned = StringComparer.OrdinalIgnoreCase.Equals(command?.GetValue(null) as string, SocialCommand);
+        if (owned) Registry.CurrentUser.DeleteSubKeyTree(SocialScheme, false);
         // "Start with Windows" entry and its Task Manager approval.
         using (var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true)) run?.DeleteValue(LaunchAtLogin.EntryName, false);
         using (var approval = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", true)) approval?.DeleteValue(LaunchAtLogin.EntryName, false);

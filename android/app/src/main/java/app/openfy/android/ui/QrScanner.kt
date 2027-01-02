@@ -76,6 +76,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal fun QrScannerOverlay(
     onScanned: (PairingPayload) -> Unit,
     onDismiss: () -> Unit,
+    onInvitation: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val strings = LocalStrings.current
@@ -137,7 +138,7 @@ internal fun QrScannerOverlay(
                     ActionIcon(Icons.AutoMirrored.Filled.ArrowBack, strings.t("common.back"), action = onDismiss)
                 }
                 Text(
-                    text = strings.t("lanSync.scanQr"),
+                    text = if (onInvitation != null) "Escanear invitación" else strings.t("lanSync.scanQr"),
                     style = typography.headlineMedium,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
@@ -162,7 +163,7 @@ internal fun QrScannerOverlay(
                                 modifier = Modifier.size(28.dp),
                             )
                             Text(
-                                text = strings.t("lanSync.cameraDenied"),
+                                text = if (onInvitation != null) "Permite el acceso a la cámara o vuelve y pega la invitación." else strings.t("lanSync.cameraDenied"),
                                 style = typography.bodyMedium,
                                 color = colors.text,
                             )
@@ -214,6 +215,7 @@ internal fun QrScannerOverlay(
                     ) {
                         QrCameraPreview(
                             modifier = Modifier.fillMaxSize(),
+                            onInvitation = onInvitation,
                             onPayloadScanned = { payload ->
                                 invalidQr = false
                                 onScanned(payload)
@@ -255,7 +257,7 @@ internal fun QrScannerOverlay(
                                     tint = if (material) MaterialTheme.colorScheme.error else colors.accent,
                                 )
                                 Text(
-                                    text = strings.t("lanSync.qrInvalid"),
+                                    text = if (onInvitation != null) "Escanea una invitación de Amigos." else strings.t("lanSync.qrInvalid"),
                                     style = typography.bodyMedium,
                                     color = contentColor,
                                 )
@@ -264,7 +266,7 @@ internal fun QrScannerOverlay(
                     }
 
                     Text(
-                        text = strings.t("lanSync.scanHint"),
+                        text = if (onInvitation != null) "Apunta al código de la otra persona en Conectar cerca." else strings.t("lanSync.scanHint"),
                         style = typography.bodyMedium,
                         color = colors.textMuted,
                         textAlign = TextAlign.Center,
@@ -280,6 +282,7 @@ internal fun QrScannerOverlay(
 @Composable
 private fun QrCameraPreview(
     modifier: Modifier = Modifier,
+    onInvitation: ((String) -> Unit)?,
     onPayloadScanned: (PairingPayload) -> Unit,
     onInvalidQr: () -> Unit,
 ) {
@@ -322,6 +325,12 @@ private fun QrCameraPreview(
                 val analyzer = QrCodeAnalyzer(
                     onRawText = { text ->
                         if (handled.get()) return@QrCodeAnalyzer
+                        if (onInvitation != null) {
+                            if (SocialWire.invitation(text)) {
+                                if (handled.compareAndSet(false, true)) mainExecutor.execute { onInvitation(text) }
+                            } else mainExecutor.execute { onInvalidQr() }
+                            return@QrCodeAnalyzer
+                        }
                         val parsed = parsePairingPayload(text)
                         if (parsed != null) {
                             if (handled.compareAndSet(false, true)) {
@@ -387,7 +396,7 @@ private class QrCodeAnalyzer(
 
             val text = result?.text ?: return
             val parsed = parsePairingPayload(text)
-            if (parsed != null) {
+            if (parsed != null || SocialWire.invitation(text)) {
                 onRawText(text)
             } else {
                 val now = System.currentTimeMillis()

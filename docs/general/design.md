@@ -1,6 +1,6 @@
 # Dirección visual
 
-> **Categoría:** General · Dirección visual | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Referencia de diseño | **Estado:** Vigente | **Código:** `app/assets/main.css`, `shared/utils/ambient.ts`, `shared/utils/artist-theme.ts`
+> **Categoría:** General · Dirección visual | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Referencia de diseño | **Estado:** Vigente para perfiles del catálogo | **Código:** `app/assets/main.css`, `shared/utils/ambient.ts`, `shared/utils/artist-theme.ts`
 
 La búsqueda actual se describe en [Búsqueda integrada](search-design.md): campo superior editable, categorías y continuaciones por scroll, conservando las cards y perfiles.
 
@@ -16,7 +16,9 @@ Openfy es un reproductor personal para Luis, con una biblioteca local en Windows
 
 ## Identidad de artista (2026-11-20)
 
-Cada página de artista toma su paleta de la imagen que dibuja (banner o retrato) y pinta con ella todo el panel de contenido, incluida la barra superior: `base` en la cabecera y las canciones, `secondary` en la discografía y `deep` en «Fans también escuchan», hasta fundirse con el fondo. La biografía solo se abre desde el botón de información de la cabecera. El tono sigue al desplazamiento. La cabecera ocupa todo el ancho y su imagen o vídeo se funde con `base`. El botón de reproducir es un disco blanco con el icono en `deep`, y los secundarios son de cristal. La regla (`shared/utils/artist-theme.ts` ↔ `Openfy.Core/ArtistTheme.cs` ↔ `ui/ArtistTheme.kt`, fijada por `tests/fixtures/artist-theme-contract.json`) limita la luminancia a 0,14 para que el texto principal y secundario cumplan AA. Las fotos casi grises dan un pizarra neutro. Detalles: [Identidad visual de artista](../superpowers/specs/2026-11-19-artist-identity-design.md); vídeo: [Portadas animadas](../system/motion-art.md#vídeo-de-cabecera-del-artista).
+Los perfiles del catálogo extraen la paleta del banner o del retrato. En Windows y web/PWA, el contenido se desplaza sobre un degradado fijo como el de iOS en Clásico y Glass. El color `base` ocupa el primer 42 % de la altura visible, se mezcla con `secondary` hasta el 72 % y llega a `deep` en el borde inferior. La foto o el vídeo se funde con el tono que tiene debajo. La transición se mantiene al expandir canciones, incluso en perfiles sin discografía o sin artistas similares. Android reparte los tonos por secciones. La ficha local de la biblioteca conserva su propio fondo.
+
+La biografía se abre desde el botón de información. El botón de reproducción es un disco blanco con el icono en `deep`. El contrato `tests/fixtures/artist-theme-contract.json` comprueba la paleta oscura y el fondo neutro para fotos casi grises. Las posiciones de Windows y web se comprueban en `tests/fixtures/artist-viewport-contract.json`. Consulta [Identidad visual de artista](../superpowers/specs/2026-11-19-artist-identity-design.md) y [Portadas animadas](../system/motion-art.md#vídeo-de-cabecera-del-artista).
 
 ## Iluminación de portada (2026-11-14)
 

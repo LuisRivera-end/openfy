@@ -144,6 +144,9 @@ public sealed partial class MainWindow
             var rename = new MenuFlyoutItem { Text = "Renombrar" };
             RoutedEventHandler renameClick = async (_, _) => { var name = await AskAsync("Renombrar playlist", playlist.Name); if (name != null) await model.RunAsync(() => model.EditPlaylistAsync(playlist, name)); };
             rename.Click += renameClick; menu.Items.Add(rename);
+            var share = new MenuFlyoutItem { Text = "Compartir playlist" };
+            RoutedEventHandler shareClick = (_, _) => OpenFriends(playlist.Id);
+            share.Click += shareClick; menu.Items.Add(share);
             var delete = new MenuFlyoutItem { Text = "Eliminar playlist" };
             RoutedEventHandler deleteClick = async (_, _) => {
                 var confirm = new ContentDialog { XamlRoot = root.XamlRoot, RequestedTheme = ThemeStartup.ElementTheme, Title = "Eliminar «" + playlist.Name + "»", Content = "Las canciones de tu biblioteca se conservan.", PrimaryButtonText = "Eliminar", CloseButtonText = "Cancelar" };
@@ -151,7 +154,7 @@ public sealed partial class MainWindow
                 if (await confirm.ShowAsync() == ContentDialogResult.Primary) await model.RunAsync(() => model.DeletePlaylistAsync(playlist));
             };
             delete.Click += deleteClick; menu.Items.Add(delete); button.ContextFlyout = menu;
-            Ui.OnRelease(button, () => { rename.Click -= renameClick; delete.Click -= deleteClick; button.ContextFlyout = null; menu.Items.Clear(); });
+            Ui.OnRelease(button, () => { rename.Click -= renameClick; share.Click -= shareClick; delete.Click -= deleteClick; button.ContextFlyout = null; menu.Items.Clear(); });
             playlists.Children.Add(button);
         }
     }

@@ -1,6 +1,6 @@
 # Big Picture
 
-> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android e iOS | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Nueve escenas con 22 variantes en 2D y 3D en las cuatro plataformas | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
+> **Categoría:** General · Reproductor Big Picture | **Plataformas:** Windows, Web/PWA, Android e iOS | **Tipo:** Diseño, interacción y verificación | **Estado:** Vigente. Cruce desde 1 s. Nueve escenas con 22 variantes en 2D y 3D en las cuatro plataformas | **Código:** `app/components/ScenesStudio.vue`, `shared/utils/immersive.ts`, `desktop/Openfy.Core/Immersive.cs`, `android/.../MobileBigPicture.kt`
 
 Windows aplica estas funciones en su ventana `fullscreen`. En escritorio web se activan en una pestaña con puntero preciso y hover. El contexto instalado se captura antes de entrar en pantalla completa, para distinguir la PWA de una pestaña en fullscreen.
 
@@ -75,7 +75,7 @@ Entrada y salida duran el 30 % de la mezcla, con un máximo de 1 s cada una. Un 
 
 Durante la mezcla la tarjeta «A continuación» permanece oculta mientras `mixesTransitions` está activo. El progreso mostrado queda congelado hasta que vuelve la información de la canción entrante (`InfoLands`, 0,98 del crecimiento) y la letra regresa poco después (`LyricsLand`, 0,997). El aterrizaje normal se completa sin fundido; una interrupción (pausa, salto o desactivar efectos) desvanece la escena en 240 ms, o de forma instantánea si no hay movimiento activo.
 
-**Excepciones.** Las mezclas de menos de 1,5 s, el estilo Escenas, el escenario de vídeo, el movimiento reducido y los efectos desactivados no muestran la escena; usan el fundido de escena de 160 + 240 ms (o el cambio directo sin efectos). La tarjeta «A continuación» tampoco aparece en esos casos, porque sigue habiendo mezcla.
+**Excepciones.** Las mezclas de menos de 1 s, el estilo Escenas, el escenario de vídeo, el movimiento reducido y los efectos desactivados no muestran la escena; usan el fundido de escena de 160 + 240 ms (o el cambio directo sin efectos). La tarjeta «A continuación» tampoco aparece en esos casos, porque sigue habiendo mezcla.
 
 **Contrato compartido.** La geometría y los tiempos viven en `desktop/Openfy.Core/MixScene.cs` con gemelos exactos en `shared/utils/mix-scene.ts`, `android/app/src/main/java/app/openfy/android/ui/MixScene.kt` e `ios/Openfy/Mix/MixScene.swift`, fijados por `tests/fixtures/mix-scene-contract.json` (no forma parte de `Immersive`, que coincide con `BIG_PICTURE`). Incluye `Arrangement`, `Arrange`, `FrameFor`, `IncomingInFront`, `ParseArrangement` y las cajas/alineación de títulos en `Layout`. El fixture se regenera exclusivamente con xUnit `MixSceneContractTests` y `OPENFY_WRITE_MIX_SCENE_FIXTURE=1` —nunca a mano— y lo verifican Vitest (`tests/unit/mix-scene.test.ts`), xUnit, Android (`MixSceneContractTest`) e iOS (`MixSceneContractTests`). La regla de texto del crossfader queda fijada por `tests/fixtures/mix-describe-contract.json` (`mixDescribe` en TypeScript, `MixScene.describe` en Kotlin, `DescribeMix` en Windows y `MixScene.mixDescribe` en Swift), con las claves de idioma `player.mix.*` en `shared/locales`.
 

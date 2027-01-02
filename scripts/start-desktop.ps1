@@ -10,6 +10,8 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del reproductor de Tu resumen.' }
   & $openfyNode scripts/build-scenes-player.mjs (Join-Path (Split-Path -Parent $executable) 'Assets\ScenesPlayer')
   if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del estudio de escenas.' }
+  & $openfyNode scripts/build-social.mjs (Join-Path (Split-Path -Parent $executable) 'Assets\Social')
+  if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación de Amigos.' }
 } finally { Pop-Location }
 Start-Process -FilePath $executable -ArgumentList @('--workspace', "`"$projectRoot`"") -WindowStyle Hidden
 Write-Host 'Abriendo Openfy nativo. Cerrar la ventana lo mantiene en la bandeja; Salir detiene también el servidor del iPhone.'

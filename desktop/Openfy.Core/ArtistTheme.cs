@@ -9,6 +9,9 @@ public sealed record ArtistThemeColors(string Base, string Secondary, string Dee
 public static class ArtistTheme
 {
     public const int Sample = 16;
+    // Remote profiles use the iOS viewport stops, independent of catalog sections.
+    public const double BaseEnd = 0.42;
+    public const double SecondaryPosition = 0.72;
     private const int PixelCount = Sample * Sample;
     private const int BucketCount = 12;
     private const double MaxLuminance = 0.040;

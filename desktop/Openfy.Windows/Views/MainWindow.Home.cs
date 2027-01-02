@@ -16,6 +16,7 @@ public sealed partial class MainWindow
     private string cachedHomeKey = "";
     private readonly Dictionary<string, double> homeOffsets = [];
     private string HomeContentKey() => string.Join('|',
+        string.Join(';', socialSummary),
         model.InternetAvailable, model.RecommendationsBusy, model.Recommendations.Error,
         string.Join(';', model.Recommendations.Songs.Select(song => song.VideoId + song.Artwork + song.Title + string.Join(',', song.Artists))),
         string.Join(';', (model.Recommendations.Releases ?? []).Select(release => release.Id + release.Year)),
@@ -57,6 +58,24 @@ public sealed partial class MainWindow
             titleCopy = (VisualCheckGreetingHour ?? DateTime.Now.Hour) switch { < 12 => "Buenos días", < 19 => "Buenas tardes", _ => "Buenas noches" };
         var title = Ui.Heading(titleCopy, 34); title.Margin = new(0, 0, 0, 8); title.CharacterSpacing = -25;
         catalog.Children.Add(title);
+        if (socialSummary.Length > 0)
+        {
+            var friends = Ui.Button("Amigos", () => OpenFriends());
+            var lines = new StackPanel { Spacing = 6 };
+            lines.Children.Add(Ui.Text("Amigos", 18, true));
+            foreach (var item in socialSummary)
+            {
+                var row = Ui.Text(item, 14);
+                row.TextTrimming = TextTrimming.CharacterEllipsis;
+                lines.Children.Add(row);
+            }
+            friends.Content = lines;
+            friends.HorizontalAlignment = HorizontalAlignment.Stretch;
+            friends.HorizontalContentAlignment = HorizontalAlignment.Left;
+            friends.Padding = new(18, 12, 18, 12);
+            friends.Margin = new(0, 0, 0, 16);
+            catalog.Children.Add(friends);
+        }
         if (!model.InternetAvailable)
         {
             var local = HomeLibrarySongs().Where(row => model.IsDownloaded(row.Entry)).OrderByDescending(row => row.AddedAt).ToArray();

@@ -1,6 +1,6 @@
 # Paridad entre plataformas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Vigente (auditoría de iOS del 2026-12-24 y estudio de Escenas compartido en las cuatro plataformas) | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Regla y registro | **Estado:** Panel lateral de Amigos · Vigente para 1.0.0 pre-release con perfiles de artista, eventos, fragmentos de perfil, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
 
 Los [canales de actualización](../system/release-channels.md) comparten la selección de versiones. Windows, Android, iPhone y web/PWA en Windows o Linux muestran «1.0.0 pre-release» en el canal estable. Solo macOS usa el canal beta y una publicación separada. El instalador de Android exige además un código creciente. Windows admite un feed local explícito. La PWA sigue al servidor, también en Linux, y no consulta GitHub para instalar paquetes.
 
@@ -11,10 +11,36 @@ Todas las plataformas deben usar la misma lógica funcional. La regla completa e
 
 La presentación con controles nativos no cuenta como diferencia si las reglas y los resultados coinciden.
 
+## Perfiles del catálogo
+
+Las cuatro plataformas calculan los tonos de la imagen con `artist-theme-contract.json`. La presentación de Windows y web/PWA usa las posiciones de iOS Clásico y Glass en el área visible (`artist-viewport-contract.json`). Android interpola los mismos tonos entre secciones visibles. En iOS, Clay y Minimal conservan su fondo liso. Estas diferencias visuales mantienen las mismas reglas de selección de imagen, catálogo y reproducción.
+
+## Amigos
+
+`friendsPanel` define la apertura a la derecha con un máximo de 408 unidades, sin acceso directo a «Tu música». Compartir una playlist desde el perfil abre el mismo diálogo en las cuatro plataformas. El ancho se adapta al espacio seguro del dispositivo. En Windows se reserva espacio para la píldora y en móviles se aprovecha la pantalla estrecha. Los enlaces directos siguen abriendo el destino completo.
+
+[Openfy Social](../system/social.md) aplica las mismas reglas de cuentas, privacidad, presencia, bloqueo, permisos de playlist, protección de biblioteca y conservación de archivos locales. `tests/fixtures/social-contract.json` comprueba las audiencias, las caducidades, la exclusión de pistas locales, las invitaciones y los destinos de enlaces. Se ejecuta con Vitest, `SocialTests.cs`, `SocialTest.kt` y `SocialTests.swift`. El cliente de las cuatro plataformas comparte `social/client/` y `social/shared/`. La cuenta es opcional y el servicio se resuelve automáticamente. `sharing` fija el origen oficial, la audiencia inicial, los límites de espera y el encuadre. `playlistCache` fija el orden de las referencias, los límites de memoria y la revalidación en primer plano. Una respuesta sin cambios solo reutiliza canciones después de verificar la audiencia. Los archivos importados se excluyen antes de elaborar la lista.
+
+Los cuatro clientes publican la actividad por el canal abierto, agrupan la copia de la biblioteca con los plazos de `BACKUP` y reutilizan las fotos autorizadas en la visita actual. Son reglas del código compartido, sin diferencias por plataforma.
+
+El contrato `events` fija el protocolo de WebSocket, las caducidades por duración y el margen de reconexión. `playlistCache.accessCheckMs` vale cero. Web/PWA, Windows, Android e iOS comunican la posición en segundos al cargar, reproducir, pausar, reanudar, saltar de posición y terminar. Los cuatro clientes comparten invalidación, reconexión y recuperación sin sondeo social. La vista móvil puede quedar suspendida por el sistema, por lo que una desconexión silenciosa se detecta al vencer el plazo o al volver. La integración con Discord corresponde a Windows. En la web hay una conexión por dispositivo entre pestañas con Web Locks y BroadcastChannel. Los entornos sin esas API mantienen una por contexto. El canal está activo en el piloto de Cloudflare desde el 31 de diciembre de 2026. Las instalaciones anteriores mantienen su comportamiento hasta que reciban el cliente con eventos.
+
+El contrato `profileSong` comprueba la reproducción manual, el inicio en segundos enteros, el límite de 30 s y las referencias de portada. El selector ofrece primero favoritas, playlists y álbumes. La búsqueda también consulta el catálogo general desde dos caracteres. Cuando se conoce la duración se elige el inicio hasta el último tramo completo. Una canción más corta termina al agotarse. La línea de avance y el contador siguen la posición del audio. El arrastre mantiene en pausa la píldora y solo reanuda al soltar un fragmento que se estuviera escuchando. Con teclado se conserva el foco visible. El fragmento pausa la píldora y conserva su cola. Solo reanuda la reproducción anterior si seguía correspondiendo y no intervino el usuario. Las cuatro plataformas comparten el selector de canciones, el control de audiencia, la paleta del banner y las colecciones con búsqueda y duración. La web aplica el tinte a la barra superior, la barra lateral, el reproductor y la navegación móvil. Windows lo aplica al marco nativo. Android e iOS mantienen su presentación sobre la biblioteca y tiñen el panel y sus márgenes seguros.
+
+En Windows, la [barra lateral](../platforms/windows/windows-native.md) ofrece una tarjeta de acceso al perfil propio debajo de Ajustes. Es una diferencia de presentación. En web, Android e iOS, **Amigos → Mi perfil** ofrece los mismos destinos de edición, privacidad y cuenta. **Cerrar sesión** es un botón rojo visible en **Mi perfil** y en **Cuenta**, y pide la misma confirmación en los cuatro clientes. En Windows también está en la tarjeta, con un cuadro nativo. La tarjeta no publica presencia ni altera las reglas sociales.
+
+El resumen opcional de Inicio abre Amigos en los cuatro clientes. Muestra hasta cuatro amistades con actividad autorizada. Se retira la marca de presencia cuando vence y se deja de mostrar la última canción al cumplir 24 horas. La ausencia de conexión impide publicar un cambio de privacidad o cancelar una invitación a distancia hasta que el servidor confirme la operación.
+
+La beta separada de macOS compila las reglas de intercambio y de almacenamiento del llavero que comparte con iOS. Quedan pendientes el panel Amigos y su integración con la interfaz de Mac. La comprobación de su motor compartido no cubre esas vistas.
+
 ## Excepciones
 
 | Función | Dónde está | Motivo |
 |---|---|---|
+| Sesión privada y Discord | Windows | La presencia de Discord está integrada en el cliente de escritorio. El resto de plataformas también puede iniciar la sesión privada para toda la cuenta |
+| Conectar cerca con Bluetooth en el navegador | Android, iOS y Windows nativos | La web no dispone de anuncio BLE interoperable y lectura GATT en todos los navegadores compatibles. Las cuatro plataformas permiten mostrar, escanear y pegar una invitación |
+| Compartir perfil o playlist | Web/PWA, Windows, Android, iOS | El enlace se puede seleccionar y copiar en todos. Se ofrece la hoja del sistema cuando está disponible fuera de WebView2 de Windows, donde una llamada pendiente podía bloquear el resto del panel |
+| Apertura del protocolo `openfy-social://` | Android, iOS y Windows instalado | El registro depende del SO y del instalador. La PWA y Windows de desarrollo admiten pegar la referencia en Amigos |
 | Android Auto | Android | Integración del sistema. Ver [Android Auto y CarPlay](../platforms/car-audio.md) |
 | CarPlay Audio | iOS | Integración del sistema. Requiere una firma autorizada por Apple |
 | Material 3 y «Colores del sistema» | Android | Estilo propio de Android. Ver [Temas](themes.md) |

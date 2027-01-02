@@ -19,6 +19,7 @@ import app.openfy.android.ui.LauncherIcon
 import app.openfy.android.ui.LogoPref
 import app.openfy.android.ui.OpenfyApp
 import app.openfy.android.ui.OpenfyViewModel
+import app.openfy.android.ui.SocialWire
 import app.openfy.android.ui.ThemeColorsPref
 import app.openfy.android.ui.ThemeDynamicPref
 import app.openfy.android.ui.ThemeModePref
@@ -59,15 +60,20 @@ class MainActivity : ComponentActivity() {
         window.decorView.setBackgroundColor(theme.colors.bg.toArgb())
         applyEdgeToEdgeBars(theme.dark)
         setContent { OpenfyApp(model, initial) }
-        if (savedInstanceState == null) handleMediaSearch(intent)
+        if (savedInstanceState == null) handleIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleMediaSearch(intent)
+        handleIntent(intent)
     }
 
-    private fun handleMediaSearch(intent: Intent) {
+    private fun handleIntent(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) {
+            val link = intent.dataString ?: return
+            if (SocialWire.socialLink(link)) model.socialLink.value = link
+            return
+        }
         if (intent.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return
         val query = intent.getStringExtra(SearchManager.QUERY)
             ?: intent.getStringExtra(MediaStore.EXTRA_MEDIA_TITLE)

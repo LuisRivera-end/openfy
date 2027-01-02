@@ -1,6 +1,6 @@
 # Fidelidad visual de Openfy nativo
 
-> **Categoría:** Plataforma · Windows | **Tipo:** Fidelidad visual y QA | **Estado:** Vigente (actualizado 2026-12-24) | **Código:** `desktop/Openfy.Windows/Views/`, `desktop/Openfy.Windows/Views/Motion/`, `app/assets/main.css`
+> **Categoría:** Plataforma · Windows | **Plataformas:** Windows, Web/PWA | **Tipo:** Fidelidad visual y QA | **Estado:** Vigente para el degradado de artista | **Código:** `desktop/Openfy.Windows/Views/`, `desktop/Openfy.Windows/Views/Motion/`, `app/assets/main.css`
 
 La búsqueda del 16 de noviembre de 2026 sigue [Búsqueda integrada](../../general/search-design.md): campo superior editable, cuatro categorías y un viewport virtualizado por vista. Los avisos generales se comparten con el resto de las páginas para permanecer visibles al buscar.
 
@@ -98,7 +98,7 @@ Pendiente: revisión en iPhone físico; las ejecuciones WebKit emuladas no la su
 
 ## Identidad de artista (20 de noviembre de 2026)
 
-El lavado del artista sigue al desplazamiento y acaba en el fondo de la aplicación. El tono profundo empieza en «Fans también escuchan» cuando hay artistas similares. El banner y el vídeo de cabecera se extienden detrás de la barra lateral. La paleta de `ArtistThemes.cs` también llega a la barra superior y al reproductor, y se reutiliza en «Resultado más relevante». La comprobación `--visual-check <dir> --visual-artists-only --visual-artists "Bad Bunny;Lady Gaga;Rauw Alejandro"` captura la cabecera y el recorrido con datos reales, además del diálogo y el lanzamiento compacto cuando están disponibles. Las comprobaciones apagan el vídeo.
+En las fichas del catálogo, el fondo de la ventana conserva los tres tonos de la imagen durante todo el desplazamiento. El pincel va de `base` (0–42 %) a `secondary` (72 %) y a `deep` (100 %). La cabecera móvil ajusta su fundido al color de la pantalla en cada posición. El recorrido nativo comprueba el pincel al inicio, a mitad de página y al final, con o sin «Fans también escuchan». El banner y el vídeo de cabecera se extienden detrás de la barra lateral. La paleta de `ArtistThemes.cs` también llega a la barra superior y al reproductor, y se reutiliza en «Resultado más relevante». La comprobación `--visual-check <dir> --visual-artists-only --visual-artists "Bad Bunny;Lady Gaga;Rauw Alejandro"` captura la cabecera y el recorrido con datos reales, además del diálogo y el lanzamiento compacto cuando están disponibles. Las comprobaciones apagan el vídeo.
 
 ## Páginas de álbum (20 de noviembre de 2026)
 

@@ -1,0 +1,32 @@
+name = "openfy-social"
+main = "service/worker.ts"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[vars]
+SOCIAL_ORIGIN = "https://openfy-social.REPLACE.workers.dev"
+FIREBASE_PROJECT_ID = "REPLACE_WITH_SPARK_PROJECT_ID"
+# Enable only after Google sign-in and the HTTPS callback have been provisioned in Firebase.
+# GOOGLE_AUTH_MODE = "firebase"
+SOCIAL_TRANSFER_BYTES = "20000000000"
+SOCIAL_STORAGE_BYTES = "350000000"
+
+[[d1_databases]]
+binding = "SOCIAL"
+database_name = "openfy-social"
+database_id = "REPLACE_WITH_D1_ID"
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+[[durable_objects.bindings]]
+name = "LIVE"
+class_name = "SocialLive"
+
+[[migrations]]
+tag = "social-live-v1"
+new_sqlite_classes = ["SocialLive"]

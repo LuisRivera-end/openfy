@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "friendsPanel": {"width":408,"side":"right","keepsPage":true,"profilePalette":true,"contrast":{"text":4.5,"boundary":3,"lightInk":"#000000","darkInk":"#FFFFFF"},"styles":["classic","glass","clay","minimal"],"profilePlaylistDialog":true,"musicShortcut":false},
+  "profileSong": {"autoplay":false,"clipSeconds":30,"resumeOnRelease":true,"progressMs":125,"start":42,"maxCue":86370,"replaceQueue":false,"videoId":"cat11111111","cover":"https://i.ytimg.com/vi/cat11111111/hqdefault.jpg","blocked":"https://i.ytimg.com.example.org/photo.jpg"},
+  "sharing": {
+    "origin": "https://openfy-social.openfy.workers.dev",
+    "copyTimeoutMs": 1500,
+    "shareTimeoutMs": 5000,
+    "defaultAudience": "onlyMe",
+    "maxZoom": 3,
+    "bannerRatio": 3,
+    "examples": [
+      { "reference": "openfy-profile:v1:0123456789abcdef0123456789abcdef", "native": "openfy-social://profile/0123456789abcdef0123456789abcdef" },
+      { "reference": "openfy-playlist:v1:fedcba9876543210fedcba9876543210", "native": "openfy-social://playlist/fedcba9876543210fedcba9876543210" }
+    ]
+  },
+  "privacy": {
+    "viewers": ["guest", "member", "follower", "friend", "selected", "blocked", "self"],
+    "everyone": [true, true, true, true, true, false, true],
+    "members": [false, true, true, true, true, false, true],
+    "followers": [false, false, true, true, false, false, true],
+    "friends": [false, false, false, true, false, false, true],
+    "selected": [false, false, false, false, true, false, true],
+    "onlyMe": [false, false, false, false, false, false, true],
+    "privateEveryone": [false, false, true, true, false, false, true]
+  },
+  "events": {"protocol":1,"pingMs":50000,"graceMs":12000,"maxRetryMs":60000,"maxTrackMs":3600000,"unknownMs":300000},
+  "timers": {"privateMs": 21600000, "lastMs": 86400000, "presenceMs": 125000, "encounterMs": 90000},
+  "library": {
+    "favorites": ["youtube:cat11111111", "00000000-0000-4000-9000-000000000001"],
+    "songs": [
+      {"videoId":"cat11111111","title":"Río","artists":["Eva"],"duration":194,"localAudio":{"path":"PERSONAL"},"album":null,"artwork":null},
+      {"videoId":"cat22222222","title":"Sur","artists":["José"],"duration":213,"album":"Sol","artwork":"https://example.invalid/PERSONAL"},
+      {"videoId":"cat33333333","title":"PERSONAL","source":"local","path":"PERSONAL"}
+    ],
+    "playlists": [
+      {"id":"11111111-2222-4333-8444-555555555555","name":"Viaje","trackIds":["youtube:cat22222222","00000000-0000-4000-9000-000000000001","youtube:cat11111111","youtube:cat33333333"]},
+      {"id":"bbbbbbbb-cccc-4ddd-8eee-ffffffffffff","name":"PERSONAL","trackIds":["00000000-0000-4000-9000-000000000001"]}
+    ],
+    "savedAlbums": []
+  },
+  "expectedTrackIds": ["youtube:cat22222222","youtube:cat11111111"],
+  "playlistCache": {
+    "order": ["cat22222222","cat11111111"],
+    "maxEntries": 6,
+    "maxTracks": 10000,
+    "accessCheckMs": 0,
+    "visibility": "foreground",
+    "revalidate": ["open","resume","play","copy"]
+  },
+  "invite": "openfy-social:v1:0123456789abcdef0123456789abcdef",
+  "links": [
+    "openfy-social://profile/0123456789abcdef0123456789abcdef",
+    "openfy-social://playlist/fedcba9876543210fedcba9876543210"
+  ],
+  "invalidLinks": [
+    "openfy-social://profile/fedcba9876543210fedcba9876543210?server=https://example.org",
+    "openfy-social://profile/0123456789abcdef0123456789abcdef#ignored",
+    "openfy-social://profile/0123456789abcdef0123456789abcde",
+    "openfy-social://profile/0123456789abcdef0123456789abcdeg",
+    "openfy-social://login/0123456789abcdef0123456789abcdef",
+    "openfy-social:v1:0123456789abcdef0123456789abcdef",
+    "openfy://pair/0123456789abcdef0123456789abcdef"
+  ],
+  "bluetooth": {
+    "service": "e8c70319-bc3b-458c-bfc8-1d580e7ffa14",
+    "value": "f56f102a-de51-4d88-9746-3b2fba8729f0",
+    "bytes": 16,
+    "rotationMs": 75000
+  },
+  "reject": ["openfy://link/private", "openfy-social:v1:invalid", "https://example.com/openfy-social:v1:0123456789abcdef0123456789abcdef"],
+  "availability": ["full","light","tap","poster","none"]
+}

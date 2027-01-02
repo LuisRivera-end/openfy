@@ -219,6 +219,7 @@ export const useLibraryStore = defineStore('library', () => {
     try {
       const updated = await $fetch<Playlist>(`/api/playlists/${playlist.id}`, { method: 'PUT', body: { ...playlist, ...changes } })
       Object.assign(playlist, updated)
+      if (import.meta.client) window.dispatchEvent(new CustomEvent('openfy-playlist-edited', { detail: playlist.id }))
       await cache()
       void useDownloadsStore().reconcile()
       return true
@@ -227,7 +228,11 @@ export const useLibraryStore = defineStore('library', () => {
 
   async function deletePlaylist(id: string) {
     if (!connected.value) return
-    try { await $fetch(`/api/playlists/${id}`, { method: 'DELETE' }); await refresh() }
+    try {
+      await $fetch(`/api/playlists/${id}`, { method: 'DELETE' })
+      await refresh()
+      if (import.meta.client) window.dispatchEvent(new CustomEvent('openfy-playlist-edited', { detail: id }))
+    }
     catch (failure) { useAlertsStore().fail(failure, 'deletePlaylist', () => deletePlaylist(id)) }
   }
 

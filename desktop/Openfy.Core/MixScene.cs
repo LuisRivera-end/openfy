@@ -17,7 +17,7 @@ namespace Openfy.Core;
 public static class MixScene
 {
     /// <summary>Shorter mixes keep the existing scene fade.</summary>
-    public const double MinPresentSeconds = 1.5;
+    public const double MinPresentSeconds = 1.0;
     /// <summary>Enter and exit last min(cap, share of the mix) each.</summary>
     public const double MaxPhaseSeconds = 1.0, PhaseShare = 0.3;
     /// <summary>The pair is centred on the viewport, keeping at least 6 % of its width on each side.</summary>

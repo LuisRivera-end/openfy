@@ -29,6 +29,7 @@ public partial class App : Application
     private RegisteredWaitHandle? quitRegistration;
     private EventWaitHandle? activationEvent;
     private RegisteredWaitHandle? activationRegistration;
+    private string? pendingSocialLink;
     // Started by the "Start with Windows" entry (--background); still reveals the splash and main window like Discord.
     private bool background;
     public App()
@@ -64,7 +65,15 @@ public partial class App : Application
         if (!created && RestartedFrom() != null)
             try { created = instance.WaitOne(30000); } catch (AbandonedMutexException) { created = true; }
         // A late sign-in entry (Windows delays Run entries) must not reopen a window the user already closed.
-        if (!created) { if (!LaunchAtLogin.StartedAtLogin(Environment.GetCommandLineArgs())) activationEvent.Set(); activationEvent.Dispose(); Exit(); return; }
+        pendingSocialLink = SocialActivation.Parse(Environment.GetCommandLineArgs());
+        var pipeName = "Openfy.Social." + profile;
+        if (!created) {
+            if (pendingSocialLink == null || !await SocialActivation.SendAsync(pipeName, pendingSocialLink))
+                if (!LaunchAtLogin.StartedAtLogin(Environment.GetCommandLineArgs())) activationEvent.Set();
+            activationEvent.Dispose();
+            Exit();
+            return;
+        }
         SessionLog.Begin(Path.Combine(MainViewModel.StateDirectory(), "session-logs"));
         if (Views.ThemeStartup.LoadError is { } themeError) SessionLog.Write("theme.load", "failed", error: themeError);
         Views.ThemeResources.Snapshot(Resources);
@@ -80,6 +89,11 @@ public partial class App : Application
             catch (Exception error) { SessionLog.Write("startup.entry", "failed", error: error); }
         }
         var dispatch = appDispatch = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        _ = SocialActivation.ListenAsync(pipeName, link => dispatch.TryEnqueue(() => {
+            if (exiting) return;
+            if (main == null || startup.Phase != StartupPhase.Ready) pendingSocialLink = link;
+            else { _ = ShowMainAsync(); main.OpenSocialLink(link); }
+        }), applicationLifetime.Token);
         systemColors.ColorValuesChanged += SystemColorsChanged;
         activationRegistration = ThreadPool.RegisterWaitForSingleObject(activationEvent, (sender, timedOut) => dispatch.TryEnqueue(() => _ = ShowMainAsync()), null, Timeout.Infinite, false);
         quitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, quitName);
@@ -136,6 +150,7 @@ public partial class App : Application
         Graphics.ShaderCache.Warm();
         await main.RevealStartupAsync(placement, () => { splash?.Finish(); splash = null; }, applicationLifetime.Token);
         startup.Complete();
+        if (pendingSocialLink is { } link) { pendingSocialLink = null; main.OpenSocialLink(link); }
         SessionLog.Write("startup.window", "revealed", background ? "sign-in" : null);
         tray = CreateTray(main.Host);
         media = new(main.Host, model);
@@ -160,6 +175,15 @@ public partial class App : Application
                 return;
             }
             var arguments = Environment.GetCommandLineArgs();
+            if (arguments.Contains("--social-check")) {
+                try {
+                    if (!arguments.Contains("--state-dir") || !arguments.Contains("--data-dir") || model.SocialSigned)
+                        throw new IOException("La prueba de Amigos requiere directorios de prueba sin cuenta.");
+                    await model.Store.WriteAsync("social-check", await main.CheckFriendsAsync());
+                } catch (Exception error) { await model.Store.WriteAsync("social-check", new { passed = false, error = error.Message }); }
+                finally { await ShutdownAsync(); }
+                return;
+            }
             if (arguments.Contains("--sections-check")) {
                 try {
                     if (!arguments.Contains("--state-dir") || !arguments.Contains("--data-dir")) throw new IOException("La prueba de secciones requiere directorios separados.");
@@ -253,7 +277,7 @@ public partial class App : Application
         finally { launching = false; }
     }
     /// <summary>Self-exiting checks and benchmarks: no update driver and no "Novedades" dialog in front of them.</summary>
-    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--recap-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--discord-test", "--discord-live-test", "--video-check"];
+    private static readonly string[] CheckModes = ["--startup-check", "--verify-update", "--smoke-test", "--benchmark-mode", "--visual-check", "--recap-check", "--visual-players", "--listening-test", "--youtube-test", "--offline-test", "--navigation-check", "--downloads-check", "--sections-check", "--social-check", "--discord-test", "--discord-live-test", "--video-check"];
     internal static bool CheckRun => VideoBenchmark || Environment.GetCommandLineArgs().Any(CheckModes.Contains);
     private long? trimAfter;
     private Task? restorePaint;

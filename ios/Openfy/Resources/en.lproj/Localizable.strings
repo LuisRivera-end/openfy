@@ -47,7 +47,7 @@
 "Abre las opciones de una canción y añádela a esta lista." = "Open a song’s options and add it to this playlist.";
 "Abre las opciones para vincular por código QR, red local o dirección IP." = "Opens pairing options for a QR code, local network, or IP address.";
 "Abre más opciones" = "Opens more options";
-"Abre Openfy en Windows, entra en Ajustes → Vincular dispositivo y escanea el código QR." = "Open Openfy on Windows, go to Settings → Link device, and scan the QR code.";
+"Abre Openfy en Windows, entra en Ajustes → Sincronización local y escanea el código QR." = "Open Openfy on Windows, go to Settings → Local sync, and scan the QR code.";
 "Abre spotify.com en el navegador" = "Opens spotify.com in your browser";
 "Abre tu historial de canciones más reproducidas" = "Opens your most played songs history";
 "Abre tus canciones favoritas" = "Opens your favorite songs";

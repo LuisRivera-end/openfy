@@ -382,6 +382,58 @@ public sealed class RecapAudioPlayer : IAsyncDisposable
         }
     }
 
+    // Independent session. Never touch the queue, Recap's mute preference, or the main deck's decoder.
+    internal async Task PlayProfileClipAsync(string video, int start, CancellationToken cancellation, Action<double>? report = null)
+    {
+        if (!SocialContract.Video(video) || !SocialContract.ValidCue(start)) throw new ArgumentException();
+        var (source, stream) = await Task.Run(() => OpenDecoderForTrackKeyAsync("youtube:" + video, cancellation), cancellation);
+        using var network = stream;
+        using var reader = source;
+        using var registration = cancellation.Register(() => network?.Cancel());
+        cancellation.ThrowIfCancellationRequested();
+        await Task.Run(() => reader.CurrentTime = TimeSpan.FromSeconds(start), cancellation);
+        var duration = reader.TotalTime.TotalSeconds - start;
+        if (!double.IsFinite(duration) || duration <= 0) throw new IOException("Duración no disponible.");
+        await using var device = await new WasapiPlayerBuilder()
+            .WithSharedMode().WithDefaultDeviceStreamRouting().WithLatency(80).WithMmcssThreadPriority("Audio").BuildAsync();
+        cancellation.ThrowIfCancellationRequested();
+        int rate = device.DeviceMixFormat is { SampleRate: >= 8000 } mix ? mix.SampleRate : 48000;
+        var gain = new GainWaveProvider(rate);
+        var window = new ProfileWindow(reader);
+        gain.SetSource(window);
+        gain.SetImmediateGain(1);
+        device.Init(gain);
+        device.Volume = (float)Math.Clamp(mainEngine.Volume, 0, 1);
+        device.Play();
+        try
+        {
+            double length = Math.Min(SocialContract.ClipSeconds, duration);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (length - clock.Elapsed.TotalSeconds > 0)
+            {
+                var delay = Math.Clamp((length - clock.Elapsed.TotalSeconds) * 1000, 1, SocialContract.ProgressMs);
+                await Task.Delay(TimeSpan.FromMilliseconds(delay), cancellation);
+                report?.Invoke(Math.Min(window.SecondsRead, clock.Elapsed.TotalSeconds));
+            }
+        }
+        finally { gain.SetSource(null); }
+    }
+
+    private sealed class ProfileWindow(IWaveProvider source) : IWaveProvider
+    {
+        private int remaining = source.WaveFormat.AverageBytesPerSecond * SocialContract.ClipSeconds;
+        internal double SecondsRead => SocialContract.ClipSeconds - (double)Volatile.Read(ref remaining) / WaveFormat.AverageBytesPerSecond;
+        public WaveFormat WaveFormat => source.WaveFormat;
+        public int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public int Read(Span<byte> buffer)
+        {
+            if (remaining <= 0) return 0;
+            int size = source.Read(buffer[..Math.Min(buffer.Length, remaining)]);
+            remaining -= size;
+            return size;
+        }
+    }
+
     internal async Task<byte[]> ExportClipAsync(string key, int cue, int durationMs, CancellationToken cancellation)
     {
         var (reader, network) = await OpenDecoderForTrackKeyAsync(key, cancellation);

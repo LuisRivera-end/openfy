@@ -15,6 +15,13 @@
   /* Device geometry. Tests override these to simulate a Dynamic Island, which emulators report as 0. */
   --safe-top: env(safe-area-inset-top, 0px); --safe-right: env(safe-area-inset-right, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px); }
 .catalog-back { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); min-height: 44px; margin-bottom: 20px; }
+.social-home { display: block; margin: 20px 0; border-radius: 14px; }
+.social-home-title, .social-home-rows { display: flex; align-items: center; gap: 12px; font-weight: 650; font-size: 19px; }
+.social-home-rows { margin-top: 12px; overflow-x: auto; }
+.social-home-rows > div { flex: 0 0 172px; width: 172px; padding: 14px; border-radius: 14px; background: var(--raised); font-size: 15px; }
+.social-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.social-home strong, .social-home span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.social-home span { color: var(--text-muted); font-size: 13px; font-weight: 450; }
 @media (hover: hover) { .catalog-back:hover { color: var(--text); } }
 /* Artist profile: the hero is the one expressive surface; everything below stays in the quiet catalogue language. */
 .catalog-artist-hero { padding: 4px 0 6px; }
@@ -1474,17 +1481,18 @@ h1, h2 { text-wrap: balance; }
   :root .page-content .search-rail { margin-inline: calc(-1 * (var(--gutter, 20px) + var(--safe-left))) calc(-1 * (var(--gutter, 20px) + var(--safe-right))); padding-inline: calc(var(--gutter, 20px) + var(--safe-left)) calc(var(--gutter, 20px) + var(--safe-right)); scroll-padding-inline: calc(var(--gutter, 20px) + var(--safe-left)) calc(var(--gutter, 20px) + var(--safe-right)); }
 }
 
-/* Artist identity */
+/* The catalog moves over the same viewport gradient as iOS, including behind the sidebar. */
 :root .main-column.artist-tinted {
-  background: linear-gradient(
-    180deg,
-    var(--artist-base, #3f4a5a) 0%,
-    var(--artist-base, #3f4a5a) var(--artist-stop-popular, 450px),
-    var(--artist-secondary, #3a3f4f) var(--artist-stop-releases, 900px),
-    var(--artist-deep, #1c2129) var(--artist-stop-about, 1400px),
-    #09090b var(--artist-stop-end, 1800px),
-    #09090b 100%
-  );
+  isolation: isolate;
+  background: transparent;
+}
+:root .main-column.artist-tinted::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--artist-base) 0% 42%, var(--artist-secondary) 72%, var(--artist-deep) 100%);
 }
 :root .artist-page { padding-top: 0; min-height: 100vh; container: artist-content / inline-size; }
 .main-column.artist-tinted #main:focus-visible { outline: none; }
