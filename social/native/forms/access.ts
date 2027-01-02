@@ -7,6 +7,8 @@ export interface FormContext {
   client: SocialController
   go(command: string, value?: string): void
   external(url: string): void
+  /** Opens the picker of the system. The app answers with the event 'picked'. */
+  pick?(kind: 'avatar'|'banner'): void
 }
 export const rules = 'Respeta a los demás. No publiques acoso, amenazas, suplantaciones, datos ajenos ni contenido ilegal o sexual explícito. Sube solo material que tengas derecho a usar. Puedes denunciar o bloquear desde cada perfil. El propietario de Openfy revisa las denuncias y puede retirar publicaciones o suspender cuentas.'
 

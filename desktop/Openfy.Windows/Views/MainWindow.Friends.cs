@@ -219,6 +219,7 @@ public sealed partial class MainWindow
         else friendFaces.Clear();
         friendsSearch = null;
         friendsScroll = null;
+        nativeForm?.Close();
         nativeForm = null;
         if (socialLayer == null) return;
         foreach (var item in socialLayer.Children) Ui.ReleaseTree(item, permanent: true);

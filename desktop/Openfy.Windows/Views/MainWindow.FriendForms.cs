@@ -12,13 +12,17 @@ namespace Openfy.Windows.Views;
 public sealed partial class MainWindow
 {
     /// <summary>The rest still open a temporary page.</summary>
-    private static readonly string[] NativeForms = ["auth"];
-    private sealed record FormView(string Route, int Visit, string Title, string Back, bool Busy, FormNode[] Nodes);
+    private static readonly string[] NativeForms = ["auth", "edit"];
+    private sealed record FormView(string Route, int Visit, string Title, string Back, bool Busy, FormNode[] Nodes, FormSheet? Sheet);
+    private sealed record FormSheet(string Key, string Title, bool Locked, FormNode[] Nodes);
     private sealed record FormOption(string Value, string Label, string? Icon);
     private sealed record FormNode(string Kind, string Key, string? Label, string? Text, string? Style, string? Tone, string? Icon,
-        bool Disabled, bool Live, bool Submit, JsonElement Value, int Seq, string? Input, string? Placeholder, int? Max,
-        string? Complete, FormOption[]? Options, bool Segmented)
+        bool Disabled, bool Live, bool Submit, JsonElement Value, int Seq, string? Input, string? Placeholder, double? Max,
+        string? Complete, FormOption[]? Options, bool Segmented, string? Owner, string? Name, string? Avatar, string? Banner, string? Color,
+        string? Only, string? Media, string? Detail, string[]? Art, string? End, bool Fixed, double Min, double Step, double Length,
+        double Duration, double? Elapsed, string? Shown)
     {
+        internal double Number => Value.ValueKind == JsonValueKind.Number ? Value.GetDouble() : 0;
         internal string Written => Value.ValueKind == JsonValueKind.String ? Value.GetString()! : "";
     }
     private readonly Dictionary<string, FormView> friendsForms = [];
@@ -38,10 +42,11 @@ public sealed partial class MainWindow
     {
         "back" => "\uE72B", "next" => "\uE72A", "retry" => "\uE72C", "lock" => "\uE72E", "globe" => "\uE774", "mail" => "\uE715",
         "check" => "\uE73E", "close" => "\uE711", "search" => "\uE721", "share" => "\uE72D", "copy" => "\uE8C8", "play" => "\uE768",
-        "trash" => "\uE74D", _ => null
+        "trash" => "\uE74D", "stop" => "\uE71A", "camera" => "\uE722", "image" => "\uE91B", "eye" => "\uE7B3", "heart" => "\uEB52",
+        "music" => "\uE8D6", "plus" => "\uE710", "reset" => "\uE7A7", _ => null
     };
 
-    private sealed class NativeForm
+    private sealed partial class NativeForm
     {
         private sealed record Part(string Kind, FrameworkElement View, Action<FormNode> Update);
         internal string Route { get; }
@@ -86,6 +91,12 @@ public sealed partial class MainWindow
             title.Text = form.Title;
             busy.Visibility = form.Busy ? Visibility.Visible : Visibility.Collapsed;
             nodes = form.Nodes;
+            Arrange(body, parts, nodes);
+            ShowSheet(form.Sheet);
+        }
+
+        private void Arrange(StackPanel body, Dictionary<string, Part> parts, FormNode[] nodes)
+        {
             foreach (var (key, part) in parts.ToArray())
             {
                 if (nodes.Any(n => n.Key == key && n.Kind == part.Kind)) continue;
@@ -134,6 +145,12 @@ public sealed partial class MainWindow
             "select" => node.Segmented ? CreateSegments(node) : CreateSelect(node),
             "details" => CreateDetails(node),
             "progress" => CreateProgress(node),
+            "portrait" => CreatePortrait(node),
+            "crop" => CreateCrop(node),
+            "row" => CreateRow(node),
+            "slider" => CreateSlider(node),
+            "color" => CreateColor(node),
+            "clip" => CreateClip(node),
             _ => CreateText(node)
         };
 
@@ -194,7 +211,7 @@ public sealed partial class MainWindow
             }
             if (node.Input == "password")
             {
-                var secret = new PasswordBox { MaxLength = node.Max ?? 0, Padding = new(12, 10, 12, 10), CornerRadius = new(Ui.IsMinimal ? 4 : 12),
+                var secret = new PasswordBox { MaxLength = (int)(node.Max ?? 0), Padding = new(12, 10, 12, 10), CornerRadius = new(Ui.IsMinimal ? 4 : 12),
                     PasswordRevealMode = PasswordRevealMode.Peek };
                 Paint(secret);
                 secret.PasswordChanged += (_, _) => Typed(secret.Password);
@@ -210,7 +227,7 @@ public sealed partial class MainWindow
                 });
             }
             bool many = node.Input == "multiline";
-            var box = new TextBox { MaxLength = node.Max ?? 0, MinHeight = many ? 92 : 0, Padding = new(12, 10, 12, 10), CornerRadius = new(Ui.IsMinimal ? 4 : 12),
+            var box = new TextBox { MaxLength = (int)(node.Max ?? 0), MinHeight = many ? 92 : 0, Padding = new(12, 10, 12, 10), CornerRadius = new(Ui.IsMinimal ? 4 : 12),
                 AcceptsReturn = many, TextWrapping = many ? TextWrapping.Wrap : TextWrapping.NoWrap,
                 IsSpellCheckEnabled = many || node.Input == "text", PlaceholderText = node.Placeholder ?? "",
                 PlaceholderForeground = Colors?.Muted ?? Ui.Brush(Ui.P.TextMuted) };

@@ -43,12 +43,13 @@ internal fun FriendsNativeForm(social: SocialState, view: FriendsView, route: St
             FriendsNotices(view, colors, social)
             form.nodes.forEach { node -> key(node.key) { FormControl(social, route, node, form, colors) } }
         }
+        form.sheet?.let { FormDialog(social, route, form, it) }
         if (form.busy) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Actualizando" }, colors.accent, colors.lift)
     }
 }
 
 @Composable
-private fun FormControl(social: SocialState, route: String, node: FormNode, form: FriendsFormView, colors: FriendsColors) {
+internal fun FormControl(social: SocialState, route: String, node: FormNode, form: FriendsFormView, colors: FriendsColors) {
     val tag = Modifier.testTag("form-" + node.key)
     when (node.kind) {
         "text" -> {
@@ -103,6 +104,12 @@ private fun FormControl(social: SocialState, route: String, node: FormNode, form
                 if (open) FriendsText(node.text, colors.muted, 14)
             }
         }
+        "portrait" -> FormPortrait(social, route, node, tag)
+        "crop" -> FormCrop(social, route, node, colors, tag)
+        "row" -> FormRow(social, route, node, colors, tag)
+        "slider" -> FormSlider(social, route, node, colors, tag)
+        "color" -> FormColor(social, route, node, colors, tag)
+        "clip" -> FormClip(social, route, node, colors, tag)
         "progress" -> LinearProgressIndicator(tag.fillMaxWidth().semantics { contentDescription = node.label }, colors.accent, colors.lift)
     }
 }
@@ -122,7 +129,7 @@ private fun FormField(social: SocialState, route: String, node: FormNode, form: 
     val submit = form.nodes.firstOrNull { it.submit && !it.disabled }
     val keyboard = LocalSoftwareKeyboardController.current
     OutlinedTextField(text, { next ->
-        text = node.max?.let(next::take) ?: next
+        text = node.max?.toInt()?.let(next::take) ?: next
         social.input(route, node.key, JsonPrimitive(text), ++seq)
     }, modifier.fillMaxWidth().semantics {
         when (node.complete) {
@@ -175,7 +182,7 @@ private fun FormSelect(social: SocialState, route: String, node: FormNode, color
     }
 }
 
-private fun formIcon(name: String?): ImageVector? = when (name) {
+internal fun formIcon(name: String?): ImageVector? = when (name) {
     "back" -> Icons.AutoMirrored.Filled.ArrowBack
     "next" -> Icons.AutoMirrored.Filled.ArrowForward
     "retry" -> Icons.Default.Refresh
@@ -189,5 +196,13 @@ private fun formIcon(name: String?): ImageVector? = when (name) {
     "copy" -> Icons.Default.ContentCopy
     "play" -> Icons.Default.PlayArrow
     "trash" -> Icons.Default.Delete
+    "stop" -> Icons.Default.Stop
+    "camera" -> Icons.Default.PhotoCamera
+    "image" -> Icons.Default.AddPhotoAlternate
+    "eye" -> Icons.Default.Visibility
+    "heart" -> Icons.Default.Favorite
+    "music" -> Icons.Default.MusicNote
+    "plus" -> Icons.Default.Add
+    "reset" -> Icons.Default.RestartAlt
     else -> null
 }

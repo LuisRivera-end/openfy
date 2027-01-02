@@ -75,6 +75,11 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
             page.reply(id, error = if (saved) null else "No se guardó la copia. Tu cuenta se conserva.")
         }
     }
+    var picking by rememberSaveable { mutableStateOf("") }
+    val choose = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri?.scheme == "content") social.pick("edit", uri, picking == "banner")
+        picking = ""
+    }
     DisposableEffect(social) {
         social.screen = object : FriendsScreen {
             override fun export(page: FriendsPage, id: String, text: String) {
@@ -89,6 +94,11 @@ internal fun SocialPanel(vm: OpenfyViewModel, social: SocialState, current: Song
                 else { asked = true; permit.launch(SocialBluetooth.permissions) }
             }
             override fun external(url: String) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            override fun pick(banner: Boolean) {
+                if (picking.isNotEmpty()) return
+                picking = if (banner) "banner" else "avatar"
+                choose.launch(if (banner) arrayOf("image/*", "video/*") else arrayOf("image/*"))
+            }
             override fun scan() { if (canFind) { radio.stop(); scanning = true } }
         }
         onDispose { radio.stop(); social.screen = null }

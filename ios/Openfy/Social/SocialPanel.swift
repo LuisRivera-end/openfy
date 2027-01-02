@@ -1,4 +1,5 @@
 #if os(iOS)
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
@@ -110,6 +111,16 @@ private struct FriendsDrawer: View {
 private struct FriendsNativeForm: View {
     let session: SocialSession, view: FriendsView, route: String, colors: FriendsColors
     @Environment(\.openfyColors) private var app
+    @State private var picking = false
+    @State private var busy = false
+    @State private var chosen: PhotosPickerItem?
+
+    /// The picker waits for the dialog that asked for it to close.
+    private func choose() {
+        guard session.pick != nil, !picking, session.forms[route]?.sheet == nil else { return }
+        busy = true
+        picking = true
+    }
 
     var body: some View {
         ScrollView {
@@ -117,8 +128,9 @@ private struct FriendsNativeForm: View {
                 if let form = session.forms[route] {
                     FriendsButton(label: form.back, colors: colors, icon: "chevron.left") { session.back() }
                     FriendsText(form.title, colors.text, 24, bold: true).accessibilityAddTraits(.isHeader)
-                    FriendsNotices(view: view, colors: colors, social: session)
-                    FriendsFormNodes(form: form, ink: ink) { key, value, seq in session.input(route, key, value, seq) }
+                    FriendsNotices(social: session, view: view, colors: colors)
+                    FriendsFormNodes(form: form, ink: ink, host: session, waiting: busy, input: { key, value, seq in session.input(route, key, value, seq) },
+                                     closed: { choose() })
                 } else { ProgressView().tint(colors.accent).frame(maxWidth: .infinity).padding(.top, 60) }
             }
             .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 28)
@@ -131,11 +143,49 @@ private struct FriendsNativeForm: View {
             }
         }
         .accessibilityIdentifier("friends.form.native")
+        .photosPicker(isPresented: $picking, selection: $chosen, matching: session.pick == "banner" ? .any(of: [.images, .videos]) : .images)
+        .onChange(of: session.pick) { _, next in
+            guard next != nil else { return }
+            Task {
+                // Long enough for a dialog that is closing, which calls `choose` by itself when it ends.
+                try? await Task.sleep(for: .milliseconds(700))
+                choose()
+            }
+        }
+        .onChange(of: picking) { _, open in
+            guard !open else { return }
+            let banner = session.pick == "banner"
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                let item = chosen
+                chosen = nil
+                session.pick = nil
+                busy = false
+                guard let item else { return }
+                let file = try? await item.loadTransferable(type: PickedFile.self)
+                await session.openPicked(route, file?.url, banner: banner)
+            }
+        }
     }
 
     private var ink: FormInk {
         FormInk(text: colors.text, muted: colors.muted, lift: colors.lift, hair: colors.hair, accent: colors.accent,
-                onAccent: colors.onAccent, danger: colors.danger, minimal: app.style == .minimal)
+                onAccent: colors.onAccent, danger: colors.danger, surface: colors.surface, minimal: app.style == .minimal)
+    }
+}
+
+/// The system deletes its copy when the transfer ends, so the form keeps its own until it has been encoded.
+private struct PickedFile: Transferable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { try copy($0) }
+        FileRepresentation(importedContentType: .image) { try copy($0) }
+    }
+    private static func copy(_ file: ReceivedTransferredFile) throws -> PickedFile {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("friends-" + UUID().uuidString)
+            .appendingPathExtension(file.file.pathExtension)
+        try FileManager.default.copyItem(at: file.file, to: url)
+        return PickedFile(url: url)
     }
 }
 

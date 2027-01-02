@@ -14,6 +14,7 @@ import { fetchFrames } from '../client/media'
 import { windowsProfile } from '../native/windows-profile'
 import { openForm, type OpenForm } from '../native/forms/model'
 import { accessForm } from '../native/forms/access'
+import { editForm } from '../native/forms/edit'
 import { attachStore, readSecure, writeSecure, erase } from './records'
 
 // Send the exact same material colours as the web shell, including light profiles.
@@ -27,25 +28,43 @@ type Group = 'friends'|'incoming'|'followers'|'following'
 type Message = { action: string, id: string, method: string, args: unknown[], data: unknown, error?: string,
   visit: number, foreground: boolean, process: string, reduced: boolean, origin?: string, owner: string,
   target: string, value: string, visible: boolean, expanded: boolean, edited?: string, kind: 'avatar'|'banner', pixels: number[],
-  forms?: string[], key: string, seq?: number }
+  forms?: string[], key: string, seq?: number, token: string, start: number, elapsed: number }
 type Send = (message: object) => void
 // The phones run this same session inside their JavaScript engine, without the Windows sidebar card.
 export function start(post: Send, platform: 'Windows'|'Android'|'iPhone' = 'Windows') {
-  const pending = new Map<string, { resolve: (value: unknown) => void, reject: (e: Error) => void }>()
+  const pending = new Map<string, { renew: () => void, resolve: (value: unknown) => void, reject: (e: Error) => void }>()
   function request(action: string, body: object = {}) {
     const id = randomId()
     return new Promise<unknown>((resolve, reject) => {
-      const timeout = setTimeout(() => { pending.delete(id); reject(Error('Openfy no respondió.')) }, 60000)
-      pending.set(id, { resolve(v) { clearTimeout(timeout); resolve(v) }, reject(e) { clearTimeout(timeout); reject(e) } })
+      let timeout: ReturnType<typeof setTimeout>
+      const renew = () => {
+        clearTimeout(timeout)
+        timeout = setTimeout(() => { pending.delete(id); reject(Error('Openfy no respondió.')) }, 60000)
+      }
+      renew()
+      pending.set(id, { renew, resolve(v) { clearTimeout(timeout); resolve(v) }, reject(e) { clearTimeout(timeout); reject(e) } })
       post({ action, ...body, id })
     })
   }
   attachStore(request)
+  let clock: { token: string, cue: number, progress?: (elapsed: number) => void } | undefined
   const host: Host = {
     platform, status: value => post({ action: 'status', ...value }),
     async export() { return catalog(await request('catalog')) },
     async save(value) { await request('save', { library: catalog(value) }) },
     play(songs, start) { post({ action: 'play', songs, start, visit: page.visit }) },
+    searchSongs(query, cursor) { return request('searchSongs', { query, cursor }) as ReturnType<NonNullable<Host['searchSongs']>> },
+    preview(song, start, done, progress) {
+      const token = randomId()
+      const active = clock = { token, cue: start, progress }
+      const stop = () => post({ action: 'stopPreview', token })
+      void request('preview', { videoId: song.videoId, start, token }).then(() => done(false), () => { stop(); done(true) })
+        .finally(() => { if (clock === active) clock = undefined })
+      return Object.assign(stop, { scrub(at?: number) {
+        active.cue = at ?? -1
+        post({ action: 'scrubPreview', token, start: at })
+      } })
+    },
     external() {}, async exportFile() { throw Error('Abre Cuenta para exportar.') },
   }
   let c: SocialController, card: ReturnType<typeof windowsProfile> | undefined
@@ -62,7 +81,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone' = 'Wind
   let native: string[] = []
   const open = new Map<string, { list: string, visit: number, form: OpenForm }>()
   const nativeForm = (name: string) => native.includes(name) && name in creators
-  const creators = { auth: accessForm }
+  const creators = { auth: accessForm, edit: editForm }
   function syncNative() {
     const wanted = new Map(([[page.base, page.baseList], [page.route, page.list]] as const).filter(([name]) => name && nativeForm(name)))
     for (const [name, item] of open) {
@@ -76,6 +95,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone' = 'Wind
       const visit = page.visit
       const form = openForm(() => creators[name as keyof typeof creators]({
         client: c, external: url => post({ action: 'external', visit, url }),
+        pick: kind => post({ action: 'pick', visit, kind }),
         go(target, value = '') {
           if (visit !== page.visit || page.route !== name) return
           void command({ target, value } as Message).catch(e => { c.state.error = errorMessage(e) })
@@ -87,7 +107,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone' = 'Wind
   const isPanel = (name: string) => drawer.includes(name) || name === 'near' || name === 'auth'
   const forward: { route: string, id: string, query: string, searched: boolean, layered: boolean }[] = []
   let revision = 0
-  function row() { return (page.base || page.route) === 'mine' || page.route === 'share' ? c.state.me : page.profile }
+  function row() { return ['mine','edit'].includes(page.base || page.route) || page.route === 'share' ? c.state.me : page.profile }
   function rows() { return page.route === 'friends' ? c.state.friends : page.people }
   function navigate(route: string, id = '', overlay = false) {
     const s = c.state
@@ -352,6 +372,13 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone' = 'Wind
       pending.delete(m.id)
       if (m.error) call?.reject(Error(m.error))
       else call?.resolve(m.data ?? undefined)
+      return
+    }
+    if (m.action === 'previewProgress') {
+      if (clock && clock.token === m.token && clock.cue === m.start) {
+        pending.get(m.id)?.renew()
+        clock.progress?.(m.elapsed)
+      }
       return
     }
     if (m.action === 'init') {

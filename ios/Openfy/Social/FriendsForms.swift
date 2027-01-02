@@ -4,7 +4,7 @@ import SwiftUI
 /// Mirrors social/native/forms/model.ts. The rules stay in the session: here there are only controls.
 struct FriendsFormView: Equatable, Sendable {
     let route: String, visit: Int, title: String, back: String, busy: Bool
-    let nodes: [FormNode]
+    let nodes: [FormNode], sheet: FormSheet?
 
     init?(_ data: [String: Any]) {
         guard let route = data["route"] as? String, let visit = data["visit"] as? Int else { return nil }
@@ -13,6 +13,18 @@ struct FriendsFormView: Equatable, Sendable {
         title = data["title"] as? String ?? ""
         back = data["back"] as? String ?? ""
         busy = data["busy"] as? Bool == true
+        nodes = (data["nodes"] as? [[String: Any]] ?? []).compactMap(FormNode.init)
+        sheet = (data["sheet"] as? [String: Any]).flatMap(FormSheet.init)
+    }
+}
+
+struct FormSheet: Equatable, Sendable {
+    let key: String, title: String, locked: Bool, nodes: [FormNode]
+    init?(_ data: [String: Any]) {
+        guard let key = data["key"] as? String else { return nil }
+        self.key = key
+        title = data["title"] as? String ?? ""
+        locked = data["locked"] as? Bool == true
         nodes = (data["nodes"] as? [[String: Any]] ?? []).compactMap(FormNode.init)
     }
 }
@@ -24,38 +36,48 @@ struct FormNode: Equatable, Identifiable, Sendable {
     var id: String { kind + "/" + key }
     let kind: String, key: String, label: String, text: String, style: String, tone: String, icon: String?
     let disabled: Bool, live: Bool, submit: Bool, on: Bool, written: String?, seq: Int
-    let input: String, placeholder: String?, max: Int?, complete: String?, options: [FormOption], segmented: Bool
+    let input: String, placeholder: String?, max: Double?, complete: String?, options: [FormOption], segmented: Bool
+    let owner: String, name: String, avatar: String?, banner: String?, color: String?, only: String?, media: String
+    let detail: String?, art: [String], end: String?, fixed: Bool
+    let number: Double, min: Double, step: Double, length: Double, duration: Double, elapsed: Double?, shown: String
 
     init?(_ data: [String: Any]) {
         guard let kind = data["kind"] as? String, let key = data["key"] as? String else { return nil }
         func text(_ name: String, _ other: String = "") -> String { data[name] as? String ?? other }
         func flag(_ name: String) -> Bool { data[name] as? Bool == true }
+        func number(_ name: String) -> Double? { (data[name] as? NSNumber)?.doubleValue }
         self.kind = kind
         self.key = key
         label = text("label"); self.text = text("text"); style = text("style", "body"); tone = text("tone", "outline")
         icon = data["icon"] as? String
         disabled = flag("disabled"); live = flag("live"); submit = flag("submit"); on = flag("value")
         written = data["value"] as? String; seq = data["seq"] as? Int ?? 0; input = text("input", "text")
-        placeholder = data["placeholder"] as? String; max = data["max"] as? Int; complete = data["complete"] as? String
+        placeholder = data["placeholder"] as? String; max = number("max"); complete = data["complete"] as? String
         options = (data["options"] as? [[String: Any]] ?? []).compactMap { row in
             guard let value = row["value"] as? String else { return nil }
             return FormOption(value: value, label: row["label"] as? String ?? "", icon: row["icon"] as? String)
         }
         segmented = flag("segmented")
+        owner = text("owner"); name = text("name"); avatar = data["avatar"] as? String; banner = data["banner"] as? String
+        color = data["color"] as? String; only = data["only"] as? String; media = text("media")
+        detail = data["detail"] as? String; art = data["art"] as? [String] ?? []; end = data["end"] as? String; fixed = flag("fixed")
+        self.number = number("value") ?? 0; min = number("min") ?? 0; step = number("step") ?? 1; length = number("length") ?? 0
+        duration = number("duration") ?? 0; elapsed = number("elapsed"); shown = text("shown")
     }
 
     var symbol: String? { icon.flatMap(Self.symbol) }
     static func symbol(_ name: String) -> String? {
         ["back": "chevron.left", "next": "arrow.right", "retry": "arrow.clockwise", "lock": "lock.fill", "globe": "globe",
          "mail": "envelope.fill", "check": "checkmark", "close": "xmark", "search": "magnifyingglass", "share": "square.and.arrow.up",
-         "copy": "doc.on.doc", "play": "play.fill", "trash": "trash"][name]
+         "copy": "doc.on.doc", "play": "play.fill", "trash": "trash", "stop": "stop.fill", "camera": "camera.fill", "image": "photo.badge.plus",
+         "eye": "eye", "heart": "heart.fill", "music": "music.note", "plus": "plus", "reset": "arrow.counterclockwise"][name]
     }
 }
 
 /// Colours of the surface under the form: the app theme or the palette of the visible profile.
 struct FormInk: Equatable {
     let text: Color, muted: Color, lift: Color, hair: Color, accent: Color, onAccent: Color, danger: Color
-    let minimal: Bool
+    let surface: Color, minimal: Bool
     func radius(_ value: CGFloat) -> CGFloat { minimal ? 4 : value }
 }
 
@@ -63,13 +85,36 @@ struct FormInk: Equatable {
 typealias FormInput = @MainActor (_ key: String, _ value: Any?, _ seq: Int?) -> Void
 
 struct FriendsFormNodes: View {
-    let form: FriendsFormView, ink: FormInk
+    let form: FriendsFormView, ink: FormInk, host: any FormHost
+    /// A system picker is still on screen. Two presentations at once would lose the second one.
+    var waiting = false
+    let input: FormInput
+    /// Runs when the dialog has left the screen.
+    var closed: @MainActor () -> Void = {}
+    @State private var last: FormSheet?
+
+    var body: some View {
+        FormList(nodes: form.nodes, route: form.route, ink: ink, host: host, input: input)
+            .onChange(of: form.sheet, initial: true) { _, next in if let next { last = next } }
+            .sheet(isPresented: Binding(get: { form.sheet != nil && !waiting }, set: { if !$0, form.sheet != nil { input("@dismiss", nil, nil) } }),
+                   onDismiss: closed) {
+                // The last content stays while the dialog leaves.
+                if let sheet = form.sheet ?? last {
+                    FormSheetPage(sheet: sheet, route: form.route, ink: ink, host: host, input: input)
+                        .interactiveDismissDisabled(sheet.locked)
+                }
+            }
+    }
+}
+
+struct FormList: View {
+    let nodes: [FormNode], route: String, ink: FormInk, host: any FormHost
     let input: FormInput
     @FocusState private var focus: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(form.nodes) { node in
+            ForEach(nodes) { node in
                 control(node).disabled(node.disabled).accessibilityIdentifier("friends.form." + node.key)
             }
         }
@@ -78,7 +123,7 @@ struct FriendsFormNodes: View {
 
     @ViewBuilder private func control(_ node: FormNode) -> some View {
         switch node.kind {
-        case "button": FormButton(node: node, ink: ink) {
+        case "button": FormButton(label: node.label, symbol: node.symbol, tone: node.tone, ink: ink) {
             if node.submit { focus = nil }
             input(node.key, nil, nil)
         }
@@ -96,17 +141,23 @@ struct FriendsFormNodes: View {
             DisclosureGroup { caption(node.text, ink.muted, 14).padding(.top, 6) } label: { caption(node.label, ink.text, 15, bold: true) }
                 .tint(ink.muted)
         case "progress": ProgressView().progressViewStyle(.linear).tint(ink.accent).accessibilityLabel(Text(verbatim: node.label))
+        case "portrait": FormPortrait(node: node, ink: ink, host: host, input: input)
+        case "crop": FormCrop(node: node, route: route, ink: ink, host: host)
+        case "row": FormRow(node: node, ink: ink) { input(node.key, nil, nil) }
+        case "slider": FormSlider(node: node, ink: ink, input: input)
+        case "color": FormColor(node: node, ink: ink, input: input)
+        case "clip": FormClip(node: node, ink: ink, input: input)
         default: words(node)
         }
     }
 
-    private var fields: [String] { form.nodes.filter { $0.kind == "field" }.map(\.key) }
+    private var fields: [String] { nodes.filter { $0.kind == "field" }.map(\.key) }
 
     /// Return goes to the next field, and from the last one runs the main action.
     private func next(_ key: String) {
         if let index = fields.firstIndex(of: key), index + 1 < fields.count { focus = fields[index + 1]; return }
         focus = nil
-        if let submit = form.nodes.first(where: { $0.submit && !$0.disabled }) { input(submit.key, nil, nil) }
+        if let submit = nodes.first(where: { $0.submit && !$0.disabled }) { input(submit.key, nil, nil) }
     }
 
     private func caption(_ text: String, _ color: Color, _ size: CGFloat, bold: Bool = false) -> some View {
@@ -175,19 +226,19 @@ struct FriendsFormNodes: View {
     }
 }
 
-private struct FormButton: View {
-    let node: FormNode, ink: FormInk
+struct FormButton: View {
+    let label: String, symbol: String?, tone: String, ink: FormInk
     let action: () -> Void
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        let link = node.tone == "link", primary = node.tone == "primary"
-        let color = node.tone == "danger" ? ink.danger : primary ? ink.onAccent : link ? ink.accent : ink.text
+        let link = tone == "link", primary = tone == "primary"
+        let color = tone == "danger" ? ink.danger : primary ? ink.onAccent : link ? ink.accent : ink.text
         let shape = RoundedRectangle(cornerRadius: ink.radius(22), style: .continuous)
         Button(action: action) {
             HStack(spacing: 8) {
-                if let symbol = node.symbol { Image(systemName: symbol).accessibilityHidden(true) }
-                Text(verbatim: node.label).multilineTextAlignment(.center)
+                if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
+                Text(verbatim: label).multilineTextAlignment(.center)
             }
             .formFont(15, bold: true).foregroundStyle(color)
             .frame(maxWidth: link ? nil : .infinity, minHeight: 44).padding(.horizontal, link ? 0 : 16)
@@ -245,7 +296,7 @@ private struct FormField: View {
 
     private var typed: Binding<String> {
         Binding(get: { text }, set: { value in
-            let next = node.max.map { String(value.prefix($0)) } ?? value
+            let next = node.max.map { String(value.prefix(Int($0))) } ?? value
             guard next != text else { return }
             text = next
             seq += 1
@@ -265,12 +316,12 @@ private struct FormField: View {
     }
 }
 
-private extension View {
+extension View {
     func formFont(_ size: CGFloat, bold: Bool = false) -> some View {
         font(OpenfyType.font(size: size, weight: bold ? .bold : .regular, relativeTo: size >= 15 ? .body : .footnote))
     }
 
-    @ViewBuilder func formKeyboard(_ node: FormNode, last: Bool) -> some View {
+    @ViewBuilder fileprivate func formKeyboard(_ node: FormNode, last: Bool) -> some View {
         #if os(iOS)
         let prose = node.input == "text" || node.input == "multiline"
         textInputAutocapitalization(prose ? .sentences : .never).autocorrectionDisabled(!prose)
