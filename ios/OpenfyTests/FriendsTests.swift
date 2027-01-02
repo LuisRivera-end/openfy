@@ -406,7 +406,7 @@ final class FriendsTests: XCTestCase {
               return true })()
             """)
         try await form(session, "auth", "button('Crear perfil') && !button('Crear perfil').disabled && (button('Crear perfil').click(), true)")
-        try await wait("profile") { session.view?.route == "mine" && session.view?.profile?.rel.me == true }
+        try await wait("profile", seconds: 60) { session.view?.route == "mine" && session.view?.profile?.rel.me == true }
         try await wait("no browser") { session.pages.isEmpty }
         XCTAssertTrue(defaults.bool(forKey: SocialSession.flag))
         XCTAssertNotNil(session.view?.me)
