@@ -55,8 +55,9 @@ describe('memory rule of the Mac stability groups', () => {
     expect(report.failures).toHaveLength(1)
   })
 
-  it('never discounts the control from the 5 % limit', () => {
-    expect(judge([100, 102, 104, 106], [60, 62, 64, 66]).failures).toEqual([expect.stringContaining('5 %')])
+  it('also discounts the control from the 5 % limit', () => {
+    expect(judge([100, 102, 104, 106], [60, 62, 64, 66]).failures).toEqual([])
+    expect(judge([100, 104, 108, 112], [60, 61, 62, 63]).failures).toContainEqual(expect.stringContaining('5 %'))
   })
 
   it('discounts the page processes only from the page processes', () => {
