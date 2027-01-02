@@ -16,7 +16,7 @@ const release = {
 }
 
 const API = 'https://api.github.com/repos/LuisRivera-end/openfy/releases/latest'
-const BETA = 'https://api.github.com/repos/LuisRivera-end/openfy/releases?per_page=30'
+const BETA = /^https:\/\/api\.github\.com\/repos\/LuisRivera-end\/openfy\/releases\?per_page=30$/
 const mockRelease = (page: Page) => page.route(API, route => route.fulfill({ json: release }))
 // No test asks the real GitHub for the Mac beta. The ones that need it add their own route.
 test.beforeEach(({ page }) => page.route(BETA, route => route.fulfill({ json: [] })))

@@ -321,7 +321,8 @@
 }
 
 /* iPhone Card Internal Layout & Sideload Guide */
-.download-card-ios {
+.download-card-ios,
+.download-card-macos {
   gap: clamp(24px, 3vw, 36px);
 }
 
@@ -690,7 +691,8 @@
     z-index: 1;
   }
 
-  .download-card-ios {
+  .download-card-ios,
+  .download-card-macos {
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: minmax(260px, 0.88fr) minmax(0, 1.32fr);

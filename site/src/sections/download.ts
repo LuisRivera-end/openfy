@@ -185,7 +185,7 @@ export const download: SectionModule = {
 `,
       // Hidden until GitHub has a beta with a disk image: the card never offers a missing download.
       macos: `          <!-- Mac Card -->
-          <div class="download-card download-card-ios download-card-macos${platform === 'macos' ? ' is-highlighted' : ''}" hidden>
+          <div class="download-card download-card-macos${platform === 'macos' ? ' is-highlighted' : ''}" hidden>
             <div class="download-ios-summary">
               <div class="download-card-header">
                 <div class="download-card-icon" aria-hidden="true">${icon('laptop')}</div>
