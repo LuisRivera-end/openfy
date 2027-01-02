@@ -120,6 +120,20 @@ Los medios nuevos pasan por la cola de moderación. El operador designado puede 
 
 `social/shared/` contiene las reglas de acceso, catálogo, sincronización y cifrado. `social/client/` ofrece una sola interfaz Vue, un controlador de cuenta, transporte y caché. Nuxt la monta bajo demanda en `FriendsSurface.vue`. En las otras tres plataformas `social/native/` se empaqueta localmente y recibe mensajes acotados desde el reproductor nativo. Se reutiliza la misma lógica para actividad, permisos, exportación, enlaces y reducción de tráfico. El acceso a Bluetooth, cámara, navegador y Discord depende del anfitrión. Las diferencias están en [Paridad](../general/platform-parity.md).
 
+### Formularios nativos
+
+`social/native/forms/` contiene las reglas de cada formulario y publica sus controles: textos, campos, botones, filas, selectores y, si hace falta, un cuadro encima. Cada app los dibuja con sus controles y devuelve la clave, el valor y el número de la última pulsación. La app indica al iniciar la sesión qué formularios dibuja. Los restantes abren la página local temporal.
+
+| Formulario | Windows | Android | iPhone | Web/PWA |
+| --- | --- | --- | --- | --- |
+| Acceso y registro | WinUI | Compose | SwiftUI | Vue |
+| Editar perfil | WinUI | Compose | SwiftUI | Vue |
+| Privacidad, cuenta, copia, playlists, compartir, Conectar cerca y moderación | Página temporal, pendiente | Página temporal, pendiente | Página temporal, pendiente | Vue |
+
+Las contraseñas nunca vuelven en el estado publicado. Google sigue abriéndose en el navegador del sistema porque exige su propia página de consentimiento.
+
+Al elegir una foto o un banner, la app abre el selector del sistema, guarda el archivo elegido y prepara los JPEG con los límites de `social/client/media.ts`. La sesión solo recibe el resultado, le quita los metadatos y lo envía. El recorte usa el mismo rectángulo en todas las apps y se fija en `tests/fixtures/social-crop-contract.json` (`crop.ts`, `SocialCrop.cs`, `FriendsMedia.kt` y `FriendsMedia.swift`). Cada sistema abre los vídeos con sus propios decodificadores. El iPhone no abre WebM ni Ogg.
+
 `social/service/worker.ts` adapta la API de `social/service/api.ts` a Workers y D1. El servicio de prueba utiliza el mismo enrutador y SQLite independiente de Node. La API de datos usa `POST /v1/<acción>`, sin cookies, sin caché HTTP y con autorización explícita por sesión. El cliente envía un cuerpo `text/plain` con `{session, operation, data}`. Así el navegador no hace una petición OPTIONS previa. La sesión viaja en el cuerpo cifrado por HTTPS, nunca en la dirección, y el servicio no registra cuerpos. El servicio sigue aceptando JSON con `Authorization` y `X-Openfy-Operation`, que usan las aplicaciones anteriores. Si un cliente nuevo encuentra un servicio anterior, vuelve a ese formato. Las rutas públicas siguen comprobando la audiencia en el servidor. El acceso desde varios orígenes permite usar la PWA y vistas locales. CORS no autentica al visitante. El reproductor y su servidor Nitro no se exponen a Internet ni prestan su clave de vinculación.
 
 ### Eventos y presencia

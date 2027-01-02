@@ -12,7 +12,7 @@ Amigos es nativo. `social/SocialState.kt` mantiene una sola sesión mientras viv
 
 Compose dibuja el panel, la búsqueda, las relaciones y los perfiles (`FriendsPanel.kt`, `FriendsPeople.kt` y `FriendProfile.kt`). El panel se alinea al borde derecho con un máximo de 408 dp y conserva debajo la página de origen. El perfil extiende su paleta a los márgenes seguros. Los fotogramas del banner se guardan comprimidos y se decodifican de uno en uno fuera del hilo de interfaz. Los efectos generados siguen la cadencia común de 30 fotogramas por segundo y se detienen al salir de la pantalla.
 
-Los formularios (entrada, edición, privacidad, cuenta, biblioteca privada, playlists, denuncias recibidas y Conectar cerca) abren una página local temporal en `FriendsPage.kt`. No tiene sesión ni red propia, salvo las portadas del catálogo validadas en `SocialWire.cover`. Al salir del formulario se destruye y Android puede cerrar el proceso del navegador. Si se abre el panel sobre un formulario, la página se conserva para no perder el borrador.
+El acceso y la edición del perfil [se dibujan con Compose](../../system/social.md#formularios-nativos) en `FriendsForms.kt` y `FriendsFormMedia.kt`. Los demás formularios (privacidad, cuenta, biblioteca privada, playlists, denuncias recibidas y Conectar cerca) abren una página local temporal en `FriendsPage.kt`. No tiene sesión ni red propia, salvo las portadas del catálogo validadas en `SocialWire.cover`. Al salir del formulario se destruye y Android puede cerrar el proceso del navegador. Si se abre el panel sobre un formulario, la página se conserva para no perder el borrador.
 
 El botón Atrás cierra primero el cuadro abierto en un formulario, después el panel lateral o la pantalla interior y, en la raíz, Amigos.
 
