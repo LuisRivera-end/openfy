@@ -29,7 +29,10 @@ struct UpdatesPage: View {
                             Text(date, format: .dateTime.day().month().hour().minute())
                         }.foregroundStyle(colors.secondaryForeground)
                     }
-                    Toggle("Comprobar a diario", isOn: $automatic).toggleStyle(.switch)
+                    Toggle(isOn: $automatic) {
+                        Text("Comprobar a diario").frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .toggleStyle(.switch)
                     if let error = center.error {
                         Text(LocalizedStringKey(error)).foregroundStyle(colors.danger)
                     }
