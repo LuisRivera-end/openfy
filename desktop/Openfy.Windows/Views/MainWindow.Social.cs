@@ -36,7 +36,7 @@ public sealed partial class MainWindow
         if (resume) model.Engine.Toggle();
     }
 
-    private async Task ListenToProfileAsync(string key, string video, int start, string? requestId = null)
+    private async Task ListenToProfileAsync(string key, string video, int start, string? requestId = null, bool native = false)
     {
         if (!model.MainWindowVisible || !SocialContract.Video(video) || !SocialContract.ValidCue(start))
             throw new IOException("No se puede reproducir el fragmento.");
@@ -79,7 +79,11 @@ public sealed partial class MainWindow
                 {
                     await model.RecapAudio.PlayProfileClipAsync(video, from, slice.Token, requestId == null ? null : elapsed => {
                         if (profileAudio == source && revision == owned)
-                            PostForm(new { v = 1, action = "previewProgress", token = key, id = requestId, start = from, elapsed });
+                        {
+                            var progress = new { v = 1, action = "previewProgress", token = key, id = requestId, start = from, elapsed };
+                            if (native) PostSocial(progress);
+                            else PostForm(progress);
+                        }
                     });
                 }
                 catch (Exception) when (revision != owned) { }
@@ -540,6 +544,12 @@ public sealed partial class MainWindow
                 case "view":
                     if (socialOpen && CurrentVisit(m)) RenderFriends(m);
                     break;
+                case "form":
+                    if (socialOpen && CurrentVisit(m)) ApplyForm(m.Deserialize<FormView>(Contracts.Json)!);
+                    break;
+                case "pick":
+                    if (socialOpen && CurrentVisit(m)) await PickFormMediaAsync(m.GetProperty("kind").GetString() == "banner");
+                    break;
                 case "answer": case "formState":
                     if (socialOpen && CurrentVisit(m)) PostForm(m);
                     break;
@@ -606,7 +616,7 @@ public sealed partial class MainWindow
                 case "preview":
                     string clipKey = m.GetProperty("token").GetString() ?? "";
                     if (!SocialContract.Id(clipKey)) throw new ArgumentException();
-                    await ListenToProfileAsync(clipKey, m.GetProperty("videoId").GetString() ?? "", m.GetProperty("start").GetInt32(), id);
+                    await ListenToProfileAsync(clipKey, m.GetProperty("videoId").GetString() ?? "", m.GetProperty("start").GetInt32(), id, native: sender == null);
                     Reply();
                     break;
                 case "scrubPreview":

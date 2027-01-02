@@ -107,6 +107,7 @@ public sealed partial class MainWindow
             return;
         }
         bool avatar = m.GetProperty("kind").GetString() == "avatar";
+        await ShowFormMediaAsync(m, avatar, owner, id);
         var output = avatar ? friendFaces.GetValueOrDefault((owner, id)) : current?.Id == owner && current.Banner == id ? bannerImage : null;
         if (output == null) return;
         var parts = m.GetProperty("parts").EnumerateArray().Take(60).Select(x => x.GetString()!).ToArray();
