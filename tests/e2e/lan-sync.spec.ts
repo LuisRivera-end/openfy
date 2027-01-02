@@ -87,12 +87,12 @@ async function suppressStartupOverlays(page: Page, origin: string): Promise<void
 test.describe('Settings -> Android LAN sync (default harness with OPENFY_SYNC_LAN=off)', () => {
   test('shows Android entry only on loopback and handles unavailable LAN state', async ({ page }) => {
     await page.goto('/settings')
-    const androidEntry = page.locator('.settings-category-row', { hasText: 'Sincronización con Android' })
+    const androidEntry = page.locator('.settings-category-row', { hasText: 'Sincronización local' })
     await expect(androidEntry).toBeVisible()
 
     await androidEntry.click()
     await expect(page).toHaveURL(/\/settings\/android$/)
-    await expect(page.getByRole('heading', { level: 1, name: 'Sincronización con Android', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Sincronización local', exact: true })).toBeVisible()
     await expect(page.getByText('Todavía no hay teléfonos vinculados.')).toBeVisible()
 
     // Default test harness runs with OPENFY_SYNC_LAN=off -> server returns 503 errors.syncLanUnavailable.
@@ -158,7 +158,7 @@ test.describe('Settings -> Android LAN sync (default harness with OPENFY_SYNC_LA
     await suppressStartupOverlays(page, 'https://openfy-test.example')
     await page.goto('https://openfy-test.example/settings')
     await expect(page.getByRole('heading', { level: 1, name: 'Ajustes', exact: true })).toBeVisible()
-    await expect(page.locator('.settings-category-row', { hasText: 'Sincronización con Android' })).toHaveCount(0)
+    await expect(page.locator('.settings-category-row', { hasText: 'Sincronización local' })).toHaveCount(0)
 
     await page.goto('https://openfy-test.example/settings/android')
     await expect(page).toHaveURL('https://openfy-test.example/settings')
@@ -224,7 +224,7 @@ test.describe('Settings -> Android full pairing, telemetry choice and device man
     const pairingCard = page.locator('[data-testid="pairing-card"]')
     await expect(pairingCard).toBeVisible()
 
-    const qrSvg = pairingCard.getByRole('img', { name: 'Escanea con Openfy para Android' })
+    const qrSvg = pairingCard.getByRole('img', { name: 'Escanea con Openfy en tu Android o iPhone' })
     await expect(qrSvg).toBeVisible()
     await expect(qrSvg).toHaveAttribute('shape-rendering', 'crispEdges')
 
@@ -315,19 +315,19 @@ test.describe('Settings -> Android full pairing, telemetry choice and device man
     await expect(separateRadio).toHaveAttribute('aria-checked', 'true')
 
     // Revoke access with confirmation dialog (Escape cancels, confirm revokes).
-    await deviceCard.getByRole('button', { name: 'Retirar acceso' }).click()
-    const revokeDialog = page.getByRole('dialog', { name: 'Retirar acceso' })
+    await deviceCard.getByRole('button', { name: 'Desvincular del PC' }).click()
+    const revokeDialog = page.getByRole('dialog', { name: 'Desvincular del PC' })
     await expect(revokeDialog).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(revokeDialog).toBeHidden()
     await expect(deviceCard).toBeVisible()
 
-    await deviceCard.getByRole('button', { name: 'Retirar acceso' }).click()
+    await deviceCard.getByRole('button', { name: 'Desvincular del PC' }).click()
     await expect(revokeDialog).toBeVisible()
-    await revokeDialog.getByRole('button', { name: 'Retirar acceso', exact: true }).click()
+    await revokeDialog.getByRole('button', { name: 'Desvincular del PC', exact: true }).click()
     await expect(revokeDialog).toBeHidden()
     await expect(deviceCard).toHaveCount(0)
-    await expect(page.getByText('Acceso retirado')).toBeVisible()
+    await expect(page.getByText('Teléfono desvinculado del PC')).toBeVisible()
     await expect(page.getByText('Todavía no hay teléfonos vinculados.')).toBeVisible()
   })
 })

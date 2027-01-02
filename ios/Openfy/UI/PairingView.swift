@@ -102,7 +102,7 @@ struct PairingView: View {
     private var qrSection: some View {
         Section {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text("Abre Openfy en Windows, entra en Ajustes → Vincular dispositivo y escanea el código QR.")
+                Text("Abre Openfy en Windows, entra en Ajustes → Sincronización local y escanea el código QR.")
                     .appFont(.rowSubtitle)
                     .foregroundStyle(colors.textMuted)
                     .fixedSize(horizontal: false, vertical: true)

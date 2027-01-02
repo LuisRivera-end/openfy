@@ -1,8 +1,8 @@
-# Sincronización LAN (Android–PC sin Tailscale)
+# Sincronización local de Android y iPhone con el PC
 
-> **Categoría:** Sistema general · Sincronización | **Plataformas:** Windows, Android, iOS, Servidor/Navegador | **Tipo:** Arquitectura, protocolo y seguridad | **Estado:** Protocolo LAN vigente, separado de Amigos en 1.0.0 | **Código:** `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `shared/utils/lan-sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/`
+> **Categoría:** Sistema general · Sincronización | **Plataformas:** Windows, Android, iOS, Servidor/Navegador | **Tipo:** Arquitectura, protocolo y seguridad | **Estado:** Sincronización local sin cuenta, separada de las sesiones de Amigos en 1.0.0 | **Código:** `server/utils/device-sync.ts`, `server/api/sync/v1/`, `shared/types/sync.ts`, `shared/utils/lan-sync.ts`, `desktop/Openfy.Windows/Services/`, `android/.../sync/`
 
-Android se vincula con el PC que está en la misma red Wi-Fi, sin Tailscale. Cuando ambos están en la misma red, la biblioteca y la telemetría se sincronizan en vivo. Diseño completo en `docs/superpowers/specs/2026-12-07-android-lan-sync-design.md`; contrato y reparto en `docs/superpowers/plans/2026-12-07-android-lan-sync-plan.md`.
+Android y iPhone se vinculan con el PC en la misma red Wi-Fi. En Windows y en el navegador del propio PC, **Ajustes → Sincronización local** mantiene la ruta interna `/settings/android`. Permite vincular un teléfono, consultar su última conexión y elegir si se sincronizan la biblioteca y el historial. **Desvincular del PC** retira ese permiso local. Las sesiones de [Amigos](social.md) se administran de forma independiente. Diseño completo en `docs/superpowers/specs/2026-12-07-android-lan-sync-design.md`; contrato y reparto en `docs/superpowers/plans/2026-12-07-android-lan-sync-plan.md`.
 
 La vinculación LAN mantiene su propio protocolo. Los QR de [Amigos](social.md) intercambian una invitación social y nunca autorizan el acceso a la biblioteca del PC. El catálogo privado de la cuenta usa otro servidor y admite solo referencias de música de catálogo. No se comparten archivos, rutas ni la telemetría LAN por ese canal.
 
@@ -52,7 +52,7 @@ El `pin` es `base64(sha256(DER del SubjectPublicKeyInfo))`: 44 caracteres en Bas
 
 ## Vinculación
 
-Hay tres vías en Windows (**Ajustes → Android**) y el mismo código sirve para las tres:
+Hay tres vías en Windows (**Ajustes → Sincronización local**) y el mismo código sirve para las tres:
 
 1. **QR.** Contiene `{"v":1,"id","name","ips","port","pin","code"}`. Lo calcula el servidor (`qrcode`, nivel M) y Windows y la web solo lo dibujan. Es la única vía con pin verificado de antemano.
 2. **PC detectado + código.** Android encuentra el PC por mDNS y pide el código `XXXX-XXXX`: 8 caracteres de `23456789ABCDEFGHJKMNPQRSTUVWXYZ`, válido 5 minutos, un solo uso, máximo 10 pendientes. Se normaliza quitando espacios y guiones.
