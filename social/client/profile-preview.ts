@@ -1,4 +1,4 @@
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 import type { PreviewControl } from './host'
 import type { SocialController } from './controller'
 import { startOf, type Anthem } from '../shared/anthem'
@@ -46,6 +46,6 @@ export function useProfilePreview(client: SocialController) {
     } catch { end(true) }
   }
   watch(() => [client.state.foreground, client.state.lost, client.state.me?.id], stop)
-  onBeforeUnmount(stop)
+  onScopeDispose(stop)
   return { active, failure, toggle, stop, elapsed, dragging, scrub }
 }
