@@ -6,7 +6,7 @@ extension Dictionary where Key == String, Value == Any {
     func text(_ name: String) -> String { self[name] as? String ?? "" }
     func flag(_ name: String) -> Bool { self[name] as? Bool == true }
     func int(_ name: String) -> Int { self[name] as? Int ?? 0 }
-    func number(_ name: String) -> Double? { self[name] as? Double }
+    func number(_ name: String) -> Double? { (self[name] as? NSNumber)?.doubleValue }
     func object(_ name: String) -> [String: Any]? { self[name] as? [String: Any] }
     func objects(_ name: String) -> [[String: Any]] { self[name] as? [[String: Any]] ?? [] }
 }
