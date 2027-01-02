@@ -41,6 +41,8 @@ Usa `version` numérica y `openfyChannel` en `package.json` (estable si falta). 
 
 En `scripts/configure-social.mjs`, `--check` y `--write` son locales. Solo `--verify` consulta una instancia ya configurada. La variante de prueba `scripts/test-social-d1.mjs <miniflare> --browser` simula a los proveedores de identidad. Prueba también con `--firebase-google --browser` para el modo gestionado del piloto (`GOOGLE_AUTH_MODE = "firebase"`). Conserva el correo público de asistencia separado del UID verificado de moderación. No uses el servicio público en las pruebas locales.
 
+En macOS, compila `node scripts/build-social.mjs macos/build/social`, inicia `node scripts/social-local.mjs --test --memory` y ejecuta `MacSocialTests`. Tras cambiar vistas o formularios, lanza también el grupo de estabilidad `amigos` de `macos.yml`. Las pruebas del Mac nunca deben usar el servicio público.
+
 En Windows, `--social-check --social-test-port 4188` con directorios aislados y el servidor local de pruebas comprueba también los accesos del perfil lateral y el cierre de sesión. Añade `--social-capture` para guardar las dos vistas en el directorio de estado de prueba. Usa un `--port` libre para el backend si la app instalada está abierta.
 
 Después de compilar la web, `node scripts/preview-social.mjs --test --check` comprueba dos bibliotecas temporales y la actualización de una lista seguida. Sin `--check` abre el recorrido interactivo con dos cuentas ficticias.

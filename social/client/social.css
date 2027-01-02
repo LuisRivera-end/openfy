@@ -178,6 +178,7 @@
 @keyframes of-orbit{from{transform:scale(1.22) rotate(-22deg)}to{transform:scale(1.26) rotate(23deg)}}
 @media (hover:hover){.of-social button:not(:disabled):hover{filter:brightness(1.15)}.of-social button.of-link:hover{text-decoration:underline}.of-social button.of-row:hover,.of-social button.of-person:hover{color:var(--of-accent)}}
 @media(max-width:760px){
+  .of-social .of-wide {display:none}
   .of-social .of-welcome {min-height:360px;align-items:flex-end;padding:25px}
   .of-social .of-cover {width:160%;height:83%;top:-15%;right:-12%}
   .of-social .of-welcome::before {background:linear-gradient(15deg,#0b3430 25%,#0b3430bf 49%,#0b343000 80%)}

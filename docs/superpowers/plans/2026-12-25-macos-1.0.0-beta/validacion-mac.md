@@ -69,6 +69,17 @@ GitHub compila y prueba la app, pero no puede escuchar, ni usar una pantalla rea
 | 32 | Reportar un error, con Mail configurado | Borrador con el archivo adjunto | |
 | 33 | Lo mismo sin Mail | Archivo en Descargas y correo con resumen | |
 
+## Amigos
+
+| # | Haz | Debe pasar | Resultado |
+|---|---|---|---|
+| 34 | Iniciar sesión con Google desde Amigos | Se abre el navegador y la sesión vuelve a Openfy | |
+| 35 | Conectar cerca con un iPhone o Android al lado | Cada uno ve la invitación del otro y macOS pide permiso de Bluetooth una vez | |
+| 36 | Escanear un QR con la cámara | Openfy pregunta, macOS pide permiso y la cámara se apaga al cerrar el lector | |
+| 37 | Abrir un enlace `openfy-social://` desde otra app | Openfy muestra el perfil o la playlist | |
+| 38 | Activar la sesión privada con Discord abierto | La canción desaparece de Discord al momento | |
+| 39 | Escuchar la canción de un perfil | Suenan 30 s y vuelve la música que estaba sonando | |
+
 ## Una tarde de uso
 
 Al empezar y al terminar, abre Monitor de Actividad y anota la memoria de **Openfy** y de los procesos web que dependen de ella.

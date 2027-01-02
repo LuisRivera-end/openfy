@@ -24,6 +24,8 @@ Spanish is the source language for UI strings, error messages and everything in 
 
 In `scripts/configure-social.mjs`, `--check` and `--write` run offline. Only `--verify` calls a configured instance. Run `scripts/test-social-d1.mjs <miniflare> --browser` with Node to exercise the local Worker and simulated identity providers. Also run with `--firebase-google --browser` for the pilot's managed flow (`GOOGLE_AUTH_MODE = "firebase"`). Keep the public support email separate from the verified moderator UID. Keep local tests off the public service.
 
+On macOS, Friends lives in `macos/Openfy/Social/`: native views over the same session (`social/mac/session.ts` in JavaScriptCore) and a WKWebView only while a form is open. Tests and generated libraries must keep using `SocialRehearsal.origin`, because the session falls back to the public service when no origin is set. Build with `node scripts/build-social.mjs macos/build/social`, start `scripts/social-local.mjs --test --memory` before `MacSocialTests`, and run the `amigos` stability group after changing views or forms.
+
 On Windows, run `--social-check --social-test-port 4188` with isolated directories and the local test service to check the sidebar profile actions and sign-out. Add `--social-capture` to save both views in the test state directory. Choose a free backend `--port` when the installed app is running.
 
 After building the web app, run `node scripts/preview-social.mjs --test --check` to verify access and a playlist rename across two temporary libraries. Drop `--check` for an interactive preview with two fictitious accounts.

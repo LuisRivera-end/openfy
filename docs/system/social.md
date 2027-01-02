@@ -1,6 +1,6 @@
 # Openfy Social · Amigos, privacidad y biblioteca
 
-> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS | **Tipo:** Arquitectura, operación y pruebas | **Estado:** Panel lateral de Amigos · 1.0.0 pre-release con eventos activos en el piloto, Firebase Spark, Workers Free y D1. Perfil musical con selección de fragmentos | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
+> **Categoría:** Sistema general · Identidad y sincronización | **Plataformas:** Web/PWA, Windows, Android, iOS, macOS (beta) | **Tipo:** Arquitectura, operación y pruebas | **Estado:** Panel lateral de Amigos · 1.0.0 pre-release con eventos activos en el piloto, Firebase Spark, Workers Free y D1. Perfil musical con selección de fragmentos | **Código:** `social/`, `scripts/build-social.mjs`, `tests/fixtures/social-contract.json`
 
 ## Panel de Amigos
 
@@ -107,6 +107,24 @@ Los medios nuevos pasan por la cola de moderación. El operador designado puede 
 `social/shared/` contiene las reglas de acceso, catálogo, sincronización y cifrado. `social/client/` ofrece una sola interfaz Vue, un controlador de cuenta, transporte y caché. Nuxt la monta bajo demanda en `FriendsSurface.vue`. En las otras tres plataformas `social/native/` se empaqueta localmente y recibe mensajes acotados desde el reproductor nativo. Se reutiliza la misma lógica para actividad, permisos, exportación, enlaces y reducción de tráfico. El acceso a Bluetooth, cámara, navegador y Discord depende del anfitrión. Las diferencias están en [Paridad](../general/platform-parity.md).
 
 `social/service/worker.ts` adapta la API de `social/service/api.ts` a Workers y D1. El servicio de prueba utiliza el mismo enrutador y SQLite independiente de Node. La API de datos usa `POST /v1/<acción>`, sin cookies, sin caché HTTP y con autorización explícita por sesión. El cliente envía un cuerpo `text/plain` con `{session, operation, data}`. Así el navegador no hace una petición OPTIONS previa. La sesión viaja en el cuerpo cifrado por HTTPS, nunca en la dirección, y el servicio no registra cuerpos. El servicio sigue aceptando JSON con `Authorization` y `X-Openfy-Operation`, que usan las aplicaciones anteriores. Si un cliente nuevo encuentra un servicio anterior, vuelve a ese formato. Las rutas públicas siguen comprobando la audiencia en el servidor. El acceso desde varios orígenes permite usar la PWA y vistas locales. CORS no autentica al visitante. El reproductor y su servidor Nitro no se exponen a Internet ni prestan su clave de vinculación.
+
+### Amigos en la app de Mac
+
+La beta de macOS dibuja Amigos con SwiftUI y AppKit, con la app de Windows como referencia de funciones y de texto. El código está en `macos/Openfy/Social/`.
+
+| Pieza | Qué hace |
+|---|---|
+| `SocialRuntime` | Ejecuta la sesión compartida (`social/mac/session.ts`, que reutiliza `social/windows/session.ts`) en JavaScriptCore, en su propio hilo. Swift aporta la red, los temporizadores, el cifrado y el almacén |
+| `SocialStore` | Guarda la sesión, el catálogo y hasta 70 imágenes en archivos sellados con AES-GCM dentro de `social/`, en la carpeta de datos de la app. La clave es un archivo que solo puede leer el usuario. El llavero pediría permiso después de cada actualización de una app sin certificado |
+| `SocialModel` | Estado de las vistas y mensajes con la sesión, el reproductor y la biblioteca |
+| Vistas nativas | Panel derecho, búsqueda, listas de personas, perfil con banner animado, tarjeta de la barra lateral, resumen de Inicio y cuadros de compartir, denunciar, bloquear y cerrar sesión |
+| `SocialForm` | `WKWebView` temporal para los formularios: acceso, editar perfil, privacidad, cuenta, copia, moderación, colección, playlist, compartir y Conectar cerca. Se sirve desde `openfy-friends://app/` y se destruye al cerrar |
+
+El panel mide 408 puntos y se abre sobre la página, que sigue montada. Sobre un perfil toma su paleta. Atrás, Adelante y Esc actúan primero sobre Amigos. Elegir una sección cierra Amigos. Abrir la cola o las letras cierra el panel y deja el perfil. Un formulario que queda detrás del panel conserva lo escrito.
+
+La presencia de Discord obedece a la sesión privada y al permiso de actividad, igual que en Windows: una canción oculta sigue oculta al terminar la sesión privada y un archivo local nunca se publica. Los enlaces `openfy-social://` abren el perfil o la playlist. `SocialBluetooth` es el mismo de iOS.
+
+Las pruebas y las bibliotecas generadas usan siempre `http://127.0.0.1:4188` y un almacén temporal. Nunca llegan al servicio público. `MacSocialTests` recorre el registro, el banner, el panel, los formularios, la sesión privada y el cierre de sesión contra `scripts/social-local.mjs`. El grupo de estabilidad `amigos` repite ese recorrido y busca fugas.
 
 ### Eventos y presencia
 

@@ -429,7 +429,7 @@ onBeforeUnmount(() => { document.removeEventListener('keydown', escape); emit('h
           <div><h2>Lo que escuchan</h2><p class="of-hint">Últimas 24 horas</p></div>
           <button class="of-chip" :aria-pressed="locked" @click="privateAction"><LockKeyhole :size="16"/> {{ s.pending ? 'Aplicar en todos' : locked ? 'Privada · ' + timeLeft + ' min' : 'Sesión privada' }}</button>
         </div>
-        <p v-if="locked" class="of-note">{{ s.pending ? 'Oculta en este equipo. Pendiente de conexión para aplicarla a toda la cuenta.' : 'Tu actividad está oculta en todos los equipos y en Discord. El historial personal sigue activo.' }}</p>
+        <p v-if="locked" class="of-note"><template v-if="s.pending">Oculta en este equipo. Pendiente de conexión para aplicarla a toda la cuenta.</template><template v-else>Tu actividad está oculta en todos los equipos<span class="of-wide"> y en Discord</span>. El historial personal sigue activo.</template></p>
         <button v-if="s.locked || s.sync" class="of-line" @click="go('backup')"><span>{{ s.locked ? 'Desbloquear biblioteca privada' : 'Revisar sincronización pendiente' }}</span><ChevronRight :size="17"/></button>
         <div class="of-tabs">
           <button v-for="(label, k) in groups" :key="k" :aria-pressed="group === k" @click="c.run(() => loadGroup(k))">{{ label }}<b v-if="k === 'incoming' && me.incoming.length">{{ me.incoming.length }}</b></button>
