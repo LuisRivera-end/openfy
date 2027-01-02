@@ -27,6 +27,28 @@ final class FriendsTests: XCTestCase {
 
     // MARK: - Model
 
+    func testCropMatchesTheSharedContract() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "social-crop-contract", withExtension: "json", subdirectory: "fixtures"))
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        func point(_ value: Any?) throws -> CGPoint {
+            let pair = try XCTUnwrap(value as? [String: Double])
+            return CGPoint(x: try XCTUnwrap(pair["x"]), y: try XCTUnwrap(pair["y"]))
+        }
+        func same(_ expected: Any?, _ actual: [Double]) throws {
+            for (a, b) in zip(try XCTUnwrap(expected as? [Double]), actual) { XCTAssertEqual(a, b, accuracy: 1e-4) }
+        }
+        for item in try XCTUnwrap(root["cases"] as? [[String: Any]]) {
+            let size = try XCTUnwrap(item["size"] as? [Double]), view = try XCTUnwrap(item["view"] as? [Double])
+            let given = try XCTUnwrap(item["crop"] as? [String: Double]), move = try XCTUnwrap(item["move"] as? [String: Any])
+            let media = CGSize(width: size[0], height: size[1]), area = CGSize(width: view[0], height: view[1])
+            let crop = FriendsCrop(x: given["x"] ?? 0, y: given["y"] ?? 0, zoom: given["zoom"] ?? 0)
+            let box = crop.place(media, in: area)
+            try same(item["rect"], [box.minX, box.minY, box.width, box.height])
+            let next = crop.move(media, in: area, zoom: try XCTUnwrap(move["zoom"] as? Double), from: try point(move["from"]), to: try point(move["to"]))
+            try same(move["result"], [next.x, next.y, next.zoom])
+        }
+    }
+
     func testViewKeepsThePageUnderThePanel() throws {
         let person: Fields = ["id": "a", "name": " eva", "handle": "eva", "visibility": "private", "online": true,
                               "rel": ["self": false, "requested": true], "last": ["videoId": "cat11111111", "title": "Río", "artists": ["Eva"]]]
@@ -386,26 +408,23 @@ final class FriendsTests: XCTestCase {
         try await capture(window, name: "Amigos-iOS")
 
         session.command("auth")
-        try await form(session, "auth", "button('Entrar en Openfy') && !button('Continuar con Google')")
-        // Simulate the provider flag without leaving the local service or opening a browser.
-        let loginPage = try XCTUnwrap(session.pages.last(where: { $0.route == "auth" }))
-        for enabled in [true, false] {
-            let config: [String: Any] = ["version": 1, "local": true, "google": enabled]
-            loginPage.send("formState", ["visit": loginPage.visit, "route": "auth", "state": ["config": config]])
-            try await form(session, "auth", enabled
-                ? "button('Continuar con Google')?.getBoundingClientRect().height >= 44"
-                : "!button('Continuar con Google')")
+        func node(_ key: String) -> FormNode? { session.forms["auth"]?.nodes.first { $0.key == key } }
+        try await wait("access") { node("switch") != nil }
+        XCTAssertNil(node("google"), "El servicio local no ofrece Google.")
+        XCTAssertTrue(session.pages.isEmpty, "El acceso no debe abrir un navegador.")
+        try await capture(window, name: "Amigos-iOS-acceso")
+        session.input("auth", "switch", nil, nil)
+        try await wait("registration") { node("terms") != nil }
+        let handle = "ios_" + UUID().uuidString.prefix(8).lowercased()
+        for (key, value) in [("email", handle + "@example.test"), ("password", "Solo-para-pruebas"), ("handle", handle)] {
+            session.input("auth", key, value, 1)
         }
-        try await form(session, "auth", "button('Crear cuenta de Openfy') && (button('Crear cuenta de Openfy').click(), true)")
-        try await form(session, "auth", """
-            document.querySelector('input[autocomplete=username]') && (() => {
-              const handle = 'ios_' + Math.random().toString(36).slice(2, 10)
-              field('input[type=email]', handle + '@example.test'); field('input[type=password]', 'Solo-para-pruebas')
-              field('input[autocomplete=username]', handle)
-              const terms = document.querySelector('.of-login input[type=checkbox]'); if (!terms.checked) terms.click()
-              return true })()
-            """)
-        try await form(session, "auth", "button('Crear perfil') && !button('Crear perfil').disabled && (button('Crear perfil').click(), true)")
+        session.input("auth", "submit", nil, nil)
+        try await wait("rules") { session.view?.error == "Lee y acepta las normas para crear tu perfil." }
+        session.input("auth", "terms", true, nil)
+        try await wait("accepted") { node("terms")?.on == true && node("handle")?.written == handle }
+        try await capture(window, name: "Amigos-iOS-registro")
+        session.input("auth", "submit", nil, nil)
         try await wait("profile", seconds: 60) { session.view?.route == "mine" && session.view?.profile?.rel.me == true }
         try await wait("no browser") { session.pages.isEmpty }
         XCTAssertTrue(defaults.bool(forKey: SocialSession.flag))

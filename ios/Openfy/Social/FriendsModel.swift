@@ -16,7 +16,7 @@ extension Dictionary where Key == String, Value == Any {
 struct FriendsView: Equatable, Sendable {
     static let drawers: Set<String> = ["friends", "followers", "following", "incoming", "search", "near", "auth"]
 
-    var route = "", base = "", visit = 0, query = "", searched = false, list = "", form = false
+    var route = "", base = "", visit = 0, query = "", searched = false, list = "", form = false, native = false, nativeBase = false
     var me: FriendsMe?
     var signed = false, returning = false
     var owner: String?
@@ -31,6 +31,7 @@ struct FriendsView: Equatable, Sendable {
         self.visit = visit
         base = data.text("base"); query = data.text("query"); list = data.text("list")
         searched = data.flag("searched"); form = data.flag("form")
+        native = data.flag("native"); nativeBase = data.flag("nativeBase")
         me = data.object("me").flatMap(FriendsMe.init)
         signed = data.flag("signed"); returning = data.flag("returning")
         owner = data["owner"] as? String
@@ -49,6 +50,8 @@ struct FriendsView: Equatable, Sendable {
         if drawer { return "" }
         return route == "share" ? "mine" : route
     }
+    /// SwiftUI draws this form. The others still open a temporary page.
+    func nativeForm(_ name: String) -> Bool { name == route ? native : name == base && nativeBase }
     var profilePage: Bool { page == "mine" || page == "profile" }
 }
 
