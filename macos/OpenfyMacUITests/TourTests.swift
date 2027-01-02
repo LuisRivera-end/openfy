@@ -129,6 +129,7 @@ final class TourTests: TourCase {
         }
         step("Cerrar el ampliado", expect: "Vuelve a la biblioteca", rows: "F050") {
             click("openfy.expandedPlayer.close") && exists("openfy.mac.player.floating")
+                && element("openfy.expandedPlayer").waitForNonExistence(timeout: 5)
         }
         finish()
     }

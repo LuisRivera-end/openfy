@@ -37,6 +37,7 @@ struct LyricsSettingsPage: View {
                             .foregroundStyle(colors.secondaryForeground)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .toggleStyle(.switch)
                 .tint(colors.accent)

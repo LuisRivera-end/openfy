@@ -895,6 +895,79 @@ private struct ExpandedBackgroundAccessibility: ViewModifier {
     }
 }
 
+/// Slides its content in from the bottom and takes it down a fixed time after closing. SwiftUI keeps a view that leaves
+/// with a transition until the animation ends, and an animation that stalls would leave the player over the window.
+struct SlidingCover<Content: View>: View {
+    let isPresented: Bool
+    let reduceMotion: Bool
+    let duration: Double
+    let removal: Duration
+    private let content: Content
+
+    @State private var mounted: Bool
+    @State private var leaving = false
+    @State private var removing: Task<Void, Never>?
+
+    init(isPresented: Bool, reduceMotion: Bool, duration: Double, removal: Duration? = nil,
+         @ViewBuilder content: () -> Content) {
+        self.isPresented = isPresented
+        self.reduceMotion = reduceMotion
+        self.duration = duration
+        self.removal = removal ?? .seconds(duration) + .milliseconds(50)
+        self.content = content()
+        _mounted = State(initialValue: isPresented)
+    }
+
+    var body: some View {
+        ZStack {
+            if mounted {
+                content
+                    .modifier(SlideDown(progress: leaving && !reduceMotion ? 1 : 0))
+                    .opacity(leaving ? 0 : 1)
+                    .transition(.asymmetric(
+                        insertion: reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity),
+                        removal: .identity
+                    ))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(isPresented)
+        .onChange(of: isPresented) { _, presented in
+            removing?.cancel()
+            removing = nil
+            withAnimation(.easeOut(duration: duration)) {
+                leaving = !presented
+                if presented { mounted = true }
+            }
+            guard !presented else { return }
+            removing = Task { @MainActor in
+                do { try await Task.sleep(for: removal) } catch { return }
+                guard !Task.isCancelled else { return }
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    mounted = false
+                    leaving = false
+                }
+            }
+        }
+    }
+}
+
+/// Moves a view down by its own height.
+private struct SlideDown: GeometryEffect {
+    var progress: Double
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 0, y: size.height * progress))
+    }
+}
+
 /// Hosts `ExpandedPlayer` and its open/close animation independently so toggling `expanded`
 /// never animates or re-evaluates `NavigationSplitView`. `SizedFillingLayout` keeps track and
 /// lyrics changes inside `ExpandedPlayer` from asking `MainWindow` to re-measure its minimum size.
@@ -903,26 +976,19 @@ private struct ExpandedPlayerOverlay: View {
     let reduceMotion: Bool
 
     var body: some View {
-        ZStack {
-            if navigation.expanded {
-                SizedFillingLayout(fallback: CGSize(
-                    width: ShellMetrics.windowMinWidth,
-                    height: ShellMetrics.windowMinHeight
-                )) {
-                    ExpandedPlayer()
-                        .windowScenePhase()
-                }
-                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        SlidingCover(
+            isPresented: navigation.expanded,
+            reduceMotion: reduceMotion,
+            duration: reduceMotion ? ShellMetrics.reducedFadeDuration : ShellMetrics.sidePanelDuration
+        ) {
+            SizedFillingLayout(fallback: CGSize(
+                width: ShellMetrics.windowMinWidth,
+                height: ShellMetrics.windowMinHeight
+            )) {
+                ExpandedPlayer()
+                    .windowScenePhase()
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .allowsHitTesting(navigation.expanded)
-        .animation(
-            reduceMotion
-                ? .easeOut(duration: ShellMetrics.reducedFadeDuration)
-                : .easeOut(duration: ShellMetrics.sidePanelDuration),
-            value: navigation.expanded
-        )
     }
 }
 

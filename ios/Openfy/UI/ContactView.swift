@@ -176,6 +176,11 @@ struct ContactView: View {
     private func answer(_ placeholder: String, label: String, text: Binding<String>) -> some View {
         TextField("", text: text, prompt: Text(verbatim: placeholder), axis: .vertical)
             .lineLimit(3...8)
+            #if os(macOS)
+            // A grouped form on the Mac puts the text of its fields on the right.
+            .labelsHidden()
+            .multilineTextAlignment(.leading)
+            #endif
             .accessibilityLabel(Text(verbatim: label))
             .onChange(of: text.wrappedValue) { _, value in
                 if value.count > Self.maxAnswer { text.wrappedValue = String(value.prefix(Self.maxAnswer)) }

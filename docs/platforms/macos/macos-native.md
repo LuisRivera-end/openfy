@@ -25,6 +25,8 @@ Ante una duda de comportamiento manda iOS, después Android y después Windows. 
 | `macos/Openfy/Diagnostics/` | Vigilante del hilo principal, memoria y recorridos de prueba |
 | `macos/OpenfyMacTests/`, `macos/OpenfyMacUITests/` | Pruebas propias, capturas y vídeos |
 
+El reproductor ampliado se retira un tiempo fijo después de cerrarlo (`SlidingCover`, en `MainWindow.swift`), acabe o no su animación. Con una transición de SwiftUI, una animación atascada lo dejaba encima de la ventana.
+
 El producto y el módulo se llaman `Openfy`. Por eso `ios/OpenfyTests` se ejecuta también contra la app de Mac. Un archivo compartido cambia solo dentro de `#if os(macOS)` o mediante `Platform/`. Las excepciones son las del [registro de paridad](../../general/platform-parity.md).
 
 ## Ventana y escritorio

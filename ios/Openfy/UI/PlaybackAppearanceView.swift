@@ -87,6 +87,7 @@ struct PlaybackAppearanceView: View {
                 VStack(spacing: 0) {
                     Toggle(isOn: $ambientMotion) {
                         toggleLabel("Movimiento ambiente", detail: "Anima el fondo durante la reproducción")
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(Theme.Spacing.md)
                     .accessibilityIdentifier("openfy.settings.ambientMotion")
@@ -95,6 +96,7 @@ struct PlaybackAppearanceView: View {
 
                     Toggle(isOn: $animatedArtwork) {
                         toggleLabel("Portada animada", detail: "Muestra vídeos en las cabeceras de artistas, álbumes y en el reproductor con Wi-Fi.")
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(Theme.Spacing.md)
                     .accessibilityIdentifier("openfy.settings.animatedArtwork")
@@ -103,10 +105,12 @@ struct PlaybackAppearanceView: View {
 
                     Toggle(isOn: $interfaceAnimations) {
                         toggleLabel("Animaciones de interfaz", detail: "Anima las transiciones de la aplicación")
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(Theme.Spacing.md)
                     .accessibilityIdentifier("openfy.settings.interfaceAnimations")
                 }
+                .toggleStyle(.switch)
                 .openfySurface(.surface, cornerRadius: colors.radii.card)
             }
             .tint(colors.accent)
