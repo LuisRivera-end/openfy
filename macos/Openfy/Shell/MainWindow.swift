@@ -895,8 +895,9 @@ private struct ExpandedBackgroundAccessibility: ViewModifier {
     }
 }
 
-/// Slides its content in from the bottom and takes it down a fixed time after closing. SwiftUI keeps a view that leaves
-/// with a transition until the animation ends, and an animation that stalls would leave the player over the window.
+/// Slides its content in from the bottom and out again with a SwiftUI transition. SwiftUI keeps the leaving content until
+/// the animation ends, and one that stalls would leave the player over the window: after `removal` it is taken down.
+/// That is only the way out of a stall. Closing like that every time left frames of the animated background in memory.
 struct SlidingCover<Content: View>: View {
     let isPresented: Bool
     let reduceMotion: Bool
@@ -904,8 +905,8 @@ struct SlidingCover<Content: View>: View {
     let removal: Duration
     private let content: Content
 
-    @State private var mounted: Bool
-    @State private var leaving = false
+    @State private var generation = 0
+    @State private var presence = CoverPresence()
     @State private var removing: Task<Void, Never>?
 
     init(isPresented: Bool, reduceMotion: Bool, duration: Double, removal: Duration? = nil,
@@ -913,59 +914,55 @@ struct SlidingCover<Content: View>: View {
         self.isPresented = isPresented
         self.reduceMotion = reduceMotion
         self.duration = duration
-        self.removal = removal ?? .seconds(duration) + .milliseconds(50)
+        self.removal = removal ?? .seconds(duration) + .milliseconds(500)
         self.content = content()
-        _mounted = State(initialValue: isPresented)
     }
 
     var body: some View {
         ZStack {
-            if mounted {
+            if isPresented {
                 content
-                    .modifier(SlideDown(progress: leaving && !reduceMotion ? 1 : 0))
-                    .opacity(leaving ? 0 : 1)
-                    .transition(.asymmetric(
-                        insertion: reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity),
-                        removal: .identity
-                    ))
+                    .background { CoverProbe(presence: presence) }
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.easeOut(duration: duration), value: isPresented)
+        .id(generation)
         .allowsHitTesting(isPresented)
         .onChange(of: isPresented) { _, presented in
             removing?.cancel()
             removing = nil
-            withAnimation(.easeOut(duration: duration)) {
-                leaving = !presented
-                if presented { mounted = true }
-            }
             guard !presented else { return }
             removing = Task { @MainActor in
                 do { try await Task.sleep(for: removal) } catch { return }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, presence.views > 0 else { return }
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    mounted = false
-                    leaving = false
-                }
+                withTransaction(transaction) { generation += 1 }
             }
         }
     }
 }
 
-/// Moves a view down by its own height.
-private struct SlideDown: GeometryEffect {
-    var progress: Double
+/// How many copies of the content are still in the window, the ones on their way out included.
+@MainActor
+private final class CoverPresence {
+    var views = 0
+}
 
-    var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
+private struct CoverProbe: NSViewRepresentable {
+    let presence: CoverPresence
+
+    func makeCoordinator() -> CoverPresence { presence }
+
+    func makeNSView(context: Context) -> NSView {
+        context.coordinator.views += 1
+        return NSView()
     }
 
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(translationX: 0, y: size.height * progress))
-    }
+    func updateNSView(_ view: NSView, context: Context) {}
+    static func dismantleNSView(_ view: NSView, coordinator: CoverPresence) { coordinator.views -= 1 }
 }
 
 /// Hosts `ExpandedPlayer` and its open/close animation independently so toggling `expanded`

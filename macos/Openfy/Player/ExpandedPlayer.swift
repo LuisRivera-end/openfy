@@ -136,7 +136,6 @@ struct ExpandedPlayer: View {
 
             ZStack {
                 ExpandedStageBackdrop(
-                    navigation: navigation,
                     intent: intent,
                     link: link,
                     playback: playback,
@@ -860,7 +859,6 @@ private struct ExpandedMixHiddenModifier: ViewModifier {
 }
 
 private struct ExpandedStageBackdrop: View {
-    let navigation: MacNavigation
     let intent: PlaybackIntent
     let link: LinkModel
     let playback: PlaybackController
@@ -883,9 +881,7 @@ private struct ExpandedStageBackdrop: View {
             if showingVideo {
                 Color.black
             } else {
-                // `SlidingCover` keeps the player a moment after it turns invisible. A frame delivered then may stay
-                // in memory, so the picture stands still from the moment the player starts to close.
-                AmbientBackground(artwork: artwork, isPlaying: isPlaying && navigation.expanded, lyrics: panel == .lyrics)
+                AmbientBackground(artwork: artwork, isPlaying: isPlaying, lyrics: panel == .lyrics)
             }
 
             if let scene, !reduceMotion {

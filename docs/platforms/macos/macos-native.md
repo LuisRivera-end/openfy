@@ -25,7 +25,7 @@ Ante una duda de comportamiento manda iOS, después Android y después Windows. 
 | `macos/Openfy/Diagnostics/` | Vigilante del hilo principal, memoria y recorridos de prueba |
 | `macos/OpenfyMacTests/`, `macos/OpenfyMacUITests/` | Pruebas propias, capturas y vídeos |
 
-El reproductor ampliado se retira un tiempo fijo después de cerrarlo (`SlidingCover`, en `MainWindow.swift`), acabe o no su animación. Con una transición de SwiftUI, una animación atascada lo dejaba encima de la ventana. El fondo animado deja de dibujar en cuanto empieza el cierre: los fotogramas entregados con el reproductor ya invisible podían quedarse en memoria.
+El reproductor ampliado entra y sale con una transición de SwiftUI (`SlidingCover`, en `MainWindow.swift`). Si la animación de salida se atasca, se retira a la fuerza medio segundo después de cuando debía acabar; antes se quedaba encima de la ventana. Retirarlo así en cada cierre dejaba fotogramas del fondo animado en memoria.
 
 El producto y el módulo se llaman `Openfy`. Por eso `ios/OpenfyTests` se ejecuta también contra la app de Mac. Un archivo compartido cambia solo dentro de `#if os(macOS)` o mediante `Platform/`. Las excepciones son las del [registro de paridad](../../general/platform-parity.md).
 

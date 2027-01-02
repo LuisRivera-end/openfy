@@ -10,6 +10,16 @@ final class SlidingCoverTests: XCTestCase {
         @ObservationIgnored var mounted = 0
     }
 
+    /// Its view leaves the window only when SwiftUI really takes the content down.
+    private struct Probe: NSViewRepresentable {
+        let model: Model
+
+        func makeCoordinator() -> Model { model }
+        func makeNSView(context: Context) -> NSView { context.coordinator.mounted += 1; return NSView() }
+        func updateNSView(_ view: NSView, context: Context) {}
+        static func dismantleNSView(_ view: NSView, coordinator: Model) { coordinator.mounted -= 1 }
+    }
+
     private struct Host: View {
         let model: Model
         let duration: Double
@@ -17,9 +27,7 @@ final class SlidingCoverTests: XCTestCase {
 
         var body: some View {
             SlidingCover(isPresented: model.open, reduceMotion: false, duration: duration, removal: removal) {
-                Color.red
-                    .onAppear { model.mounted += 1 }
-                    .onDisappear { model.mounted -= 1 }
+                Probe(model: model)
             }
         }
     }
