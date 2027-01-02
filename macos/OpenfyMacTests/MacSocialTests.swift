@@ -236,16 +236,16 @@ final class MacSocialTests: XCTestCase {
         try await rehearsal.route("mine")
 
         social.command("edit")
-        try await rehearsal.page("button('Guardar perfil')")
+        try await rehearsal.node("edit", "bio")
+        social.input("edit", "bio", "Borrador local", 1)
+        try await rehearsal.wait("No se recogió la biografía") { rehearsal.find("edit", "bio")?.written == "Borrador local" }
         try await capture(window, "5-editar")
-        let editor = social.pageForm
         social.command("friends")
         try await rehearsal.route("friends")
-        XCTAssertTrue(editor === social.pageForm, "El panel no debe cerrar lo que se está escribiendo")
-        XCTAssertEqual(editor?.suspended, true)
         social.dismissPanel()
         try await rehearsal.route("edit")
-        try await rehearsal.page("button('Guardar perfil')")
+        XCTAssertEqual(rehearsal.find("edit", "bio")?.written, "Borrador local", "El panel no debe cerrar lo que se está escribiendo")
+        XCTAssertNil(social.pageForm)
         mac.navigation.back()
         try await rehearsal.route("mine")
 

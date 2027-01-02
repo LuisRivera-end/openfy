@@ -279,16 +279,24 @@ final class SocialModel: FormHost {
             let answer = await panel.begin()
             guard let self else { return }
             self.choosing = false
-            guard answer == .OK, let url = panel.url, self.visit == current, self.forms[route] != nil else { return }
-            let result: [String: Any]
-            do {
-                let media = try await FriendsMedia.open(url, banner: banner)
-                guard self.visit == current, self.forms[route] != nil else { return }
-                self.picked = media
-                result = ["animated": media.animated]
-            } catch { result = ["error": (error as? FriendsMediaError ?? .open).rawValue] }
-            if self.visit == current { self.input(route, "@picked", result, nil) }
+            guard answer == .OK, let url = panel.url, self.visit == current else { return }
+            await self.openPicked(route, url, banner: banner)
         }
+    }
+
+    func openPicked(_ route: String, _ url: URL, banner: Bool) async {
+        let current = visit
+        guard forms[route] != nil else { return }
+        var result: [String: Any]
+        var media: FriendsMedia?
+        do {
+            let opened = try await FriendsMedia.open(url, banner: banner)
+            media = opened
+            result = ["animated": opened.animated]
+        } catch { result = ["error": (error as? FriendsMediaError ?? .open).rawValue] }
+        guard visit == current, forms[route] != nil else { return }
+        if let media { picked = media }
+        input(route, "@picked", result, nil)
     }
 
     func savePicked(_ route: String, _ crop: FriendsCrop) {

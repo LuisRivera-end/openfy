@@ -25,6 +25,11 @@ struct SocialRehearsal {
 
     func route(_ route: String) async throws { try await wait("No se llegó a \(route)") { model.view?.route == route } }
 
+    func find(_ route: String, _ key: String) -> FormNode? { model.forms[route]?.nodes.first { $0.key == key } }
+
+    /// Waits until the session describes that control of a native form.
+    func node(_ route: String, _ key: String) async throws { try await wait("Falta \(key) en \(route)") { find(route, key) != nil } }
+
     private static let helpers = """
     window.fill = (selector, value) => { const field = document.querySelector(selector); field.value = value; field.dispatchEvent(new Event('input', { bubbles: true })) };
     window.button = label => [...document.querySelectorAll('button')].find(node => node.textContent.trim() === label);
@@ -58,38 +63,39 @@ struct SocialRehearsal {
         model.open()
         try await route("friends")
         model.command("auth")
-        try await page("button('Crear cuenta de Openfy') && document.body.innerText.includes('Entorno local de pruebas')")
-        try await run("button('Crear cuenta de Openfy').click()")
-        try await page("document.querySelector('.of-login input[autocomplete=username]')")
-        try await run("""
-        fill('input[type=email]', '\(email)')
-        fill('input[type=password]', 'Solo-para-pruebas')
-        fill('input[autocomplete=username]', '\(handle)')
-        fill('input[maxlength="48"]', '\(name)')
-        document.querySelector('.of-login input[type=checkbox]').click()
-        """)
-        try await page("button('Crear perfil') && !button('Crear perfil').disabled")
-        try await run("button('Crear perfil').click()")
+        try await node("auth", "local")
+        model.input("auth", "switch", nil, nil)
+        try await node("auth", "handle")
+        for (key, value) in [("email", email), ("password", "Solo-para-pruebas"), ("handle", handle), ("name", name)] {
+            model.input("auth", key, value, 1)
+        }
+        model.input("auth", "terms", true, nil)
+        try await wait("El acceso no recogió los datos") { find("auth", "name")?.written == name && find("auth", "terms")?.on == true }
+        model.input("auth", "submit", nil, nil)
         try await wait("No se abrió el perfil nuevo") { model.view?.route == "mine" && model.view?.profile?.link != nil && model.identity != nil }
     }
 
     /// Two flat GIF frames of 12 by 4 pixels, chosen as the banner.
     func addBanner() async throws {
         model.command("edit")
-        try await page("document.querySelector('input[accept*=\"video\"]')")
-        try await run("""
-        (() => {
-          const bytes = Uint8Array.from(atob('R0lGODlhDAAEAPAAAPjstvbYsyH/C05FVFNDQVBFMi4wAwEAAAAh+QQAKAAAACwAAAAADAAEAAAIDgABCBxIsKDBgwgTDgwIACH5BAAoAAAALAAAAAAMAAQAgPjstvbYswgOAAMIHEiwoMGDCBMODAgAOw=='), c => c.charCodeAt(0))
-          const file = document.querySelector('input[accept*="video"]'), input = new DataTransfer()
-          input.items.add(new File([bytes], 'banner.gif', { type: 'image/gif' }))
-          file.files = input.files
-          file.dispatchEvent(new Event('change', { bubbles: true }))
-        })()
-        """)
-        try await page("button('Guardar banner') && !button('Guardar banner').disabled")
-        try await run("button('Guardar banner').click()")
-        try await page("document.querySelector('.of-editor .of-art img') && !document.querySelector('.of-dialog')")
-        try await run("button('Volver').click()")
+        try await node("edit", "portrait")
+        model.input("edit", "portrait", "banner", nil)
+        try await wait("No se abrió el menú del banner") { model.forms["edit"]?.sheet?.key == "menu" }
+        model.input("edit", "@dismiss", nil, nil)
+        try await wait("No se cerró el menú del banner") { model.forms["edit"]?.sheet == nil }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("banner-" + UUID().uuidString + ".gif")
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let gif = Data(base64Encoded: "R0lGODlhDAAEAPAAAPjstvbYsyH/C05FVFNDQVBFMi4wAwEAAAAh+QQAKAAAACwAAAAADAAEAAAIDgABCBxIsKDBgwgTDgwIACH5BAAoAAAALAAAAAAMAAQAgPjstvbYswgOAAMIHEiwoMGDCBMODAgAOw==") else {
+            throw Failure(description: "El GIF de prueba no es válido")
+        }
+        try gif.write(to: file)
+        await model.openPicked("edit", file, banner: true)
+        try await wait("No se abrió el recorte") { model.forms["edit"]?.sheet?.key == "crop" && model.picked?.animated == true }
+        model.savePicked("edit", FriendsCrop())
+        try await wait("No se guardó el banner: \(model.forms["edit"]?.sheet?.nodes.last?.text ?? "")") {
+            model.forms["edit"]?.sheet == nil && find("edit", "portrait")?.banner != nil
+        }
+        model.command("back")
         try await wait("No llegó el banner") { model.view?.route == "mine" && model.banner != nil && model.profileTheme != nil }
     }
 }
