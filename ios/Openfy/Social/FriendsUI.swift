@@ -38,27 +38,6 @@ struct FriendsColors: Equatable {
         guard hex.count == 6 || hex.count == 8, UInt64(hex, radix: 16) != nil else { return nil }
         return Color(openfyHex: hex)
     }
-
-    /// Same variables for a form page that opens over these colours.
-    static func css(_ theme: [String: String], drawer: Bool) -> [String: String] {
-        guard drawer else { return theme }
-        var next = theme
-        next["--of-surface"] = theme["--of-top"]
-        next["--of-drawer-end"] = theme["--of-bg"]
-        next["--of-accent"] = theme["--text"]
-        next["--of-ink"] = theme["--of-bg"]
-        return next
-    }
-}
-
-extension Color {
-    /// `#rrggbb` for the local forms.
-    var friendsHex: String? {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        guard UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
-        func byte(_ value: CGFloat) -> Int { Int((min(1, max(0, value)) * 255).rounded()) }
-        return String(format: "#%02x%02x%02x", byte(r), byte(g), byte(b))
-    }
 }
 
 /// Shape and material of the active style. The colours always come from the surface.

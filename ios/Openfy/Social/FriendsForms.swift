@@ -31,6 +31,32 @@ struct FormSheet: Equatable, Sendable {
 
 struct FormOption: Equatable, Sendable { let value: String, label: String, icon: String? }
 
+/// A small button inside a row or in a group of them.
+struct FormAction: Equatable, Identifiable, Sendable {
+    var id: String { key }
+    let key: String, label: String, icon: String?, tone: String, disabled: Bool
+    init?(_ data: [String: Any]) {
+        guard let key = data["key"] as? String else { return nil }
+        self.key = key
+        label = data["label"] as? String ?? ""
+        icon = data["icon"] as? String
+        tone = data["tone"] as? String ?? "outline"
+        disabled = data["disabled"] as? Bool == true
+    }
+}
+
+/// A person inside a row. The picture is asked for like the ones of the form.
+struct FormPerson: Equatable, Sendable {
+    let owner: String, name: String, avatar: String?, color: String?
+    init?(_ data: [String: Any]) {
+        guard let owner = data["owner"] as? String else { return nil }
+        self.owner = owner
+        name = data["name"] as? String ?? ""
+        avatar = data["avatar"] as? String
+        color = data["color"] as? String
+    }
+}
+
 struct FormNode: Equatable, Identifiable, Sendable {
     /// A node that changes its kind is another control.
     var id: String { kind + "/" + key }
@@ -38,7 +64,8 @@ struct FormNode: Equatable, Identifiable, Sendable {
     let disabled: Bool, live: Bool, submit: Bool, on: Bool, written: String?, seq: Int
     let input: String, placeholder: String?, max: Double?, complete: String?, options: [FormOption], segmented: Bool
     let owner: String, name: String, avatar: String?, banner: String?, color: String?, only: String?, media: String
-    let detail: String?, art: [String], end: String?, fixed: Bool
+    let detail: String?, art: [String], end: String?, fixed: Bool, face: FormPerson?, actions: [FormAction], items: [FormAction]
+    let size: Int, bits: String
     let number: Double, min: Double, step: Double, length: Double, duration: Double, elapsed: Double?, shown: String
 
     init?(_ data: [String: Any]) {
@@ -61,6 +88,10 @@ struct FormNode: Equatable, Identifiable, Sendable {
         owner = text("owner"); name = text("name"); avatar = data["avatar"] as? String; banner = data["banner"] as? String
         color = data["color"] as? String; only = data["only"] as? String; media = text("media")
         detail = data["detail"] as? String; art = data["art"] as? [String] ?? []; end = data["end"] as? String; fixed = flag("fixed")
+        face = (data["face"] as? [String: Any]).flatMap(FormPerson.init)
+        actions = (data["actions"] as? [[String: Any]] ?? []).compactMap(FormAction.init)
+        items = (data["items"] as? [[String: Any]] ?? []).compactMap(FormAction.init)
+        size = data["size"] as? Int ?? 0; bits = text("bits")
         self.number = number("value") ?? 0; min = number("min") ?? 0; step = number("step") ?? 1; length = number("length") ?? 0
         duration = number("duration") ?? 0; elapsed = number("elapsed"); shown = text("shown")
     }
@@ -70,7 +101,9 @@ struct FormNode: Equatable, Identifiable, Sendable {
         ["back": "chevron.left", "next": "arrow.right", "retry": "arrow.clockwise", "lock": "lock.fill", "globe": "globe",
          "mail": "envelope.fill", "check": "checkmark", "close": "xmark", "search": "magnifyingglass", "share": "square.and.arrow.up",
          "copy": "doc.on.doc", "play": "play.fill", "trash": "trash", "stop": "stop.fill", "camera": "camera.fill", "image": "photo.badge.plus",
-         "eye": "eye", "heart": "heart.fill", "music": "music.note", "plus": "plus", "reset": "arrow.counterclockwise"][name]
+         "eye": "eye", "heart": "heart.fill", "music": "music.note", "plus": "plus", "reset": "arrow.counterclockwise",
+         "up": "chevron.up", "down": "chevron.down", "qr": "qrcode", "flag": "flag.fill", "bookmark": "bookmark.fill", "shuffle": "shuffle",
+         "edit": "pencil", "download": "arrow.down.circle", "logout": "rectangle.portrait.and.arrow.right"][name]
     }
 }
 
@@ -115,7 +148,8 @@ struct FormList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(nodes) { node in
-                control(node).disabled(node.disabled).accessibilityIdentifier("friends.form." + node.key)
+                // The buttons of a row keep working when the row itself does not.
+                control(node).disabled(node.disabled && node.kind != "row").accessibilityIdentifier("friends.form." + node.key)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -143,7 +177,11 @@ struct FormList: View {
         case "progress": ProgressView().progressViewStyle(.linear).tint(ink.accent).accessibilityLabel(Text(verbatim: node.label))
         case "portrait": FormPortrait(node: node, ink: ink, host: host, input: input)
         case "crop": FormCrop(node: node, route: route, ink: ink, host: host)
-        case "row": FormRow(node: node, ink: ink) { input(node.key, nil, nil) }
+        case "row": FormRow(node: node, ink: ink, host: host, input: input)
+        case "actions": FormActions(node: node, ink: ink, input: input)
+        case "code": FormCode(node: node, ink: ink)
+        case "qr": FormQr(node: node)
+        case "cover": FormCover(node: node, ink: ink)
         case "slider": FormSlider(node: node, ink: ink, input: input)
         case "color": FormColor(node: node, ink: ink, input: input)
         case "clip": FormClip(node: node, ink: ink, input: input)
