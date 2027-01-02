@@ -41,7 +41,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -522,10 +521,7 @@ internal fun rememberBigPictureScenesController(
     LaunchedEffect(controller, vm, trackId, playing, words.isNotEmpty(), staticScene, lifecycle) {
         if (!playing || words.isEmpty() || !staticScene) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (isActive) {
-                controller.positionMs = vm.livePositionMs()
-                delay(33L)
-            }
+            while (isActive) MotionFrames.await { controller.positionMs = vm.livePositionMs() }
         }
     }
 
@@ -561,14 +557,13 @@ internal fun rememberBigPictureScenesController(
             var lastFrameNanos = 0L
             val runtime = controller.runtime
             while (isActive) {
-                withFrameNanos { frameNanos ->
+                MotionFrames.await { frameNanos ->
                     if (lastFrameNanos == 0L) {
                         lastFrameNanos = frameNanos
                         if (words.isNotEmpty()) controller.positionMs = vm.livePositionMs()
-                        return@withFrameNanos
+                        return@await
                     }
                     val deltaNanos = frameNanos - lastFrameNanos
-                    if (deltaNanos < AmbientFrameIntervalNs) return@withFrameNanos
                     lastFrameNanos = frameNanos
                     val seconds = (deltaNanos / 1_000_000_000.0).coerceAtMost(0.1)
                     runtime.phase += (seconds * AmbientPhoneMotion).toFloat()

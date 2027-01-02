@@ -1784,10 +1784,7 @@ private fun LyricVerse(
         LaunchedEffect(line, playing, animateWords, lifecycle) {
             if (!playing || !animateWords) return@LaunchedEffect
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (isActive) {
-                    liveAt = livePositionMs()
-                    delay(33L)
-                }
+                while (isActive) MotionFrames.await { liveAt = livePositionMs() }
             }
         }
         val at = if (playing && animateWords) liveAt else baseAt

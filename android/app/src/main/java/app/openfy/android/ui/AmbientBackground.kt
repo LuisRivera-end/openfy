@@ -38,7 +38,6 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlinx.coroutines.isActive
 
-internal const val AmbientFrameIntervalNs = 33_000_000L
 internal const val AmbientPhoneMotion = 0.7
 // Fixed artwork/player colors: they stay dark-optimized regardless of the active app theme.
 internal val AmbientVeil = Color(0xff09090b)
@@ -93,13 +92,12 @@ internal fun AmbientBackground(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var lastFrameNanos = 0L
             while (isActive && (animation.current !== fallback || animation.mix < 1f)) {
-                withFrameNanos { frameTimeNanos ->
+                MotionFrames.await { frameTimeNanos ->
                     if (lastFrameNanos == 0L) {
                         lastFrameNanos = frameTimeNanos
-                        return@withFrameNanos
+                        return@await
                     }
                     val deltaNanos = frameTimeNanos - lastFrameNanos
-                    if (deltaNanos < AmbientFrameIntervalNs) return@withFrameNanos
                     lastFrameNanos = frameTimeNanos
                     val seconds = (deltaNanos / 1_000_000_000.0).coerceAtMost(0.1)
                     animation.phase += (seconds * AMBIENT.motionSpeed * AmbientPhoneMotion).toFloat()

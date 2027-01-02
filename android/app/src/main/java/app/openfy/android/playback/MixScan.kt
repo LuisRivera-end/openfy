@@ -1261,7 +1261,6 @@ class MixScanWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val app = applicationContext as OpenfyApplication
         val dao = app.database.library()
-        var waited = 0L
         val attempts = HashMap<String, Int>()
         var transientFailure = false
         while (currentCoroutineContext().isActive) {
@@ -1271,12 +1270,8 @@ class MixScanWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 dao.setMixAnalysis(target.id, null, null, null, null, null, null, null, null, null, null, 2)
                 continue
             }
-            if (app.nowPlaying.value.playing) {
-                if (waited >= MAX_WAIT_MS) return Result.retry()
-                delay(POLL_MS)
-                waited += POLL_MS
-                continue
-            }
+            // Waiting here would hold the job's wake lock for the whole song; OpenfyApplication queues the rest on pause.
+            if (app.nowPlaying.value.playing) return Result.success()
             val outcome = withContext(Dispatchers.Default) {
                 val previous = Process.getThreadPriority(Process.myTid())
                 Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -1326,8 +1321,6 @@ class MixScanWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
     companion object {
         private const val MAX_ATTEMPTS = 2
-        private const val POLL_MS = 15_000L
-        private const val MAX_WAIT_MS = 8 * 60_000L
 
         /** Idempotent: keeps an existing queued or running scan; re-reads pending tracks until empty. */
         fun schedule(context: Context) {

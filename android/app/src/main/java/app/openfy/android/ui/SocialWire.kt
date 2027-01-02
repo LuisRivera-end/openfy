@@ -12,6 +12,7 @@ internal object SocialWire {
     const val PROGRESS_MS = 125
     fun validCue(seconds: Int) = seconds in 0..(86400 - CLIP_SECONDS)
     fun validVideo(value: String) = video.matches(value)
+    fun newToken() = UUID.randomUUID().toString().replace("-", "")
     val process = UUID.randomUUID().toString().replace("-", "")
     val service: UUID = UUID.fromString("e8c70319-bc3b-458c-bfc8-1d580e7ffa14")
     val characteristic: UUID = UUID.fromString("f56f102a-de51-4d88-9746-3b2fba8729f0")

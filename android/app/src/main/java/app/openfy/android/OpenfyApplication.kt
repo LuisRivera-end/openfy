@@ -35,6 +35,8 @@ import app.openfy.android.ui.motionNetworkChanges
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -243,6 +245,18 @@ class OpenfyApplication : Application() {
             delay(8000)
             runCatching { app.openfy.android.playback.LoudnessScanWorker.schedule(this@OpenfyApplication) }
             runCatching { app.openfy.android.playback.MixScanWorker.schedule(this@OpenfyApplication) }
+        }
+        // Both scans end as soon as something plays; what is left continues once it stops.
+        scope.launch {
+            nowPlaying.map { it.playing }.distinctUntilChanged().drop(1).collectLatest { playing ->
+                if (playing) return@collectLatest
+                delay(15_000)
+                val dao = database.library()
+                runCatching {
+                    if (dao.unscanned().isNotEmpty()) app.openfy.android.playback.LoudnessScanWorker.schedule(this@OpenfyApplication)
+                    if (dao.unscannedMix().isNotEmpty()) app.openfy.android.playback.MixScanWorker.schedule(this@OpenfyApplication)
+                }
+            }
         }
     }
 }

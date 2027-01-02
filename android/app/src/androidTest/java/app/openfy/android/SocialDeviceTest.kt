@@ -3,15 +3,24 @@ package app.openfy.android
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import app.openfy.android.social.*
 import app.openfy.android.ui.*
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -19,163 +28,164 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+/**
+ * Native Friends. Pass `socialPort` with the port of `scripts/social-local.mjs --test --memory` (through `adb reverse`)
+ * to cover the account too. Without it only the signed-out panel and the protected store run.
+ */
 class SocialDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private var theme by mutableStateOf(OpenfyThemeStyle.Plain to true)
 
-    private fun snapshot(name: String) {
-        android.util.Log.i("OpenfySocialTest", "Capturing $name")
-        // A successful DOM query can precede the first visible frame of the next screen.
-        fun findWebView(view: View): WebView? {
-            if (view is WebView) return view
-            if (view is ViewGroup) for (i in 0 until view.childCount) findWebView(view.getChildAt(i))?.let { return it }
-            return null
-        }
-        val drawn = CountDownLatch(1)
-        compose.runOnUiThread {
-            val web = requireNotNull(findWebView(compose.activity.window.decorView))
-            web.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
-                override fun onComplete(requestId: Long) {
-                    web.invalidate()
-                    web.postOnAnimation { web.postOnAnimation { drawn.countDown() } }
-                }
-            })
-        }
-        assertTrue("Missing frame $name", drawn.await(12, TimeUnit.SECONDS))
-        val finished = CountDownLatch(1)
-        var result = -1
-        val bitmap = compose.runOnUiThread {
-            val window = compose.activity.window
-            val view = window.decorView
-            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { image ->
-                PixelCopy.request(window, image, { result = it; finished.countDown() }, Handler(Looper.getMainLooper()))
-            }
-        }
-        assertTrue(finished.await(8, TimeUnit.SECONDS))
-        assertEquals(PixelCopy.SUCCESS, result)
-        // Reading compose.activity on the instrumentation thread calls waitForIdleSync.
-        // A continuously animating WebView may never idle, even after PixelCopy completed.
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val dir = File(context.filesDir, "qa").apply { mkdirs() }
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        bitmap.recycle()
+    private fun browsers(view: View = compose.activity.window.decorView): Int = when (view) {
+        is WebView -> 1
+        is ViewGroup -> (0 until view.childCount).sumOf { browsers(view.getChildAt(it)) }
+        else -> 0
     }
 
-    @Test fun packagedPanelAndStorage() = with(SceneStudioProbe(compose)) {
-        // The animated WebView can keep Espresso busy even after the requested DOM is visible.
-        // Bound each condition by the monotonic clock, independently of rendering idleness.
-        fun waitForSocial(expression: String) {
-            val until = android.os.SystemClock.elapsedRealtime() + 20_000
-            android.util.Log.i("OpenfySocialTest", "Waiting for $expression")
-            do {
-                compose.mainClock.advanceTimeByFrame()
-                if (script("!!($expression)") == "true") return
-                Thread.sleep(125)
-            } while (android.os.SystemClock.elapsedRealtime() < until)
-            val state = script("JSON.stringify([document.readyState,location.origin,typeof window.openfyReceiveSocial,(document.querySelector('h2') || {}).innerText,!!document.querySelector('[role=alert]')])")
-            fail("Missing $expression. WebView state: $state")
-        }
-        val vm = compose.runOnUiThread { ViewModelProvider(compose.activity)[OpenfyViewModel::class.java] }
-        val session = SocialState(compose.activity).apply { open() }
-        compose.setContent { SocialPanel(vm, session, null, PlayerState(), LibraryState()) }
-        waitForSocial("document.querySelector('.of-native .of-title')")
-        assertEquals("\"https://social.openfy.invalid\"", script("location.origin"))
-        script("crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']).then(k=>window.keyReady=!k.extractable)")
-        waitForSocial("window.keyReady && window.indexedDB")
-        assertEquals("true", script("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+    private fun waitFor(what: String, timeout: Long = 20_000, ok: () -> Boolean) {
+        val until = SystemClock.elapsedRealtime() + timeout
+        do {
+            compose.mainClock.advanceTimeByFrame()
+            if (ok()) return
+            Thread.sleep(60)
+        } while (SystemClock.elapsedRealtime() < until)
+        fail("Missing $what")
+    }
+    private fun has(matcher: SemanticsMatcher) = compose.onAllNodes(matcher).fetchSemanticsNodes(false).isNotEmpty()
+    private fun button(label: String) = (hasText(label) or hasContentDescription(label)) and hasClickAction()
+    private fun tap(label: String) {
+        waitFor(label) { has(button(label)) }
+        compose.onAllNodes(button(label)).onLast().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+    }
+
+    private fun snapshot(name: String) {
+        Thread.sleep(250)
+        compose.mainClock.advanceTimeByFrame()
+        val finished = CountDownLatch(1)
+        var result = -1
+        val window = compose.activity.window
+        val view = window.decorView
+        val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        PixelCopy.request(window, image, { result = it; finished.countDown() }, Handler(Looper.getMainLooper()))
+        assertTrue(finished.await(8, TimeUnit.SECONDS))
+        assertEquals(PixelCopy.SUCCESS, result)
+        File(File(context.filesDir, "qa").apply { mkdirs() }, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun protectedStore() {
+        val folder = File(context.noBackupFilesDir, "friends-store-test").apply { deleteRecursively() }
+        try {
+            val store = FriendsStore(folder)
+            val secret = buildJsonObject { put("token", "only-for-tests") }
+            store.access("write", "active-session", secret)
+            assertEquals(secret, FriendsStore(folder).access("read", "active-session"))
+            assertTrue(folder.listFiles()!!.none { "only-for-tests" in String(it.readBytes()) || "active-session" in it.name })
+        } finally { folder.deleteRecursively() }
+    }
+
+    @Test fun nativePanelAndAccount() = with(SceneStudioProbe(compose)) {
         val port = InstrumentationRegistry.getArguments().getString("socialPort")?.toIntOrNull()
-        if (port != null) {
-            require(port in 1024..65535)
-            script("""
-                window.fill = (selector, value) => {
-                    const field = document.querySelector(selector);
-                    field.value = value;
-                    field.dispatchEvent(new Event('input', {bubbles:true}));
-                };
-                window.button = label => [...document.querySelectorAll('.of-social button')].find(b => (b.getAttribute('aria-label') || b.textContent.trim()) === label);
-                window.fits = () => [...document.querySelectorAll('.of-head button,.of-banner,.of-id,.of-message')].every(el =>
-                    el.getBoundingClientRect().right <= window.innerWidth + 1 && el.getBoundingClientRect().left >= -1);
-            """.trimIndent())
-            waitForSocial("button('Iniciar sesión') || button('Mi perfil')")
-            if (script("!!button('Mi perfil')") == "true") {
-                assertEquals("\"http://127.0.0.1:$port\"", script("localStorage.getItem('openfy-social-origin')"))
-                script("button('Mi perfil').click()")
-                waitForSocial("button('Cuenta') && document.body.innerText.includes('@android_')")
-                script("button('Cuenta').click()")
-                waitForSocial("button('Cerrar sesión')")
-                script("button('Cerrar sesión').click()")
-                waitForSocial("document.querySelector('.of-dialog .of-signout')")
-                script("document.querySelector('.of-dialog .of-signout').click()")
-                waitForSocial("button('Iniciar sesión')")
+        // Without the local service nothing may leave the device.
+        val origin = "http://127.0.0.1:" + (port ?: 9)
+        File(context.noBackupFilesDir, "friends-test").deleteRecursively()
+        val vm = compose.runOnUiThread { ViewModelProvider(compose.activity)[OpenfyViewModel::class.java] }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        fun session() = compose.runOnUiThread { SocialState(vm, scope, origin, "friends-test") }
+        var session by mutableStateOf(session())
+        fun waitForm(expression: String) = waitFor(expression) { compose.runOnUiThread { browsers() } == 1 && script("!!($expression)") == "true" }
+        try {
+            compose.runOnUiThread { session.open() }
+            compose.setContent {
+                val look = resolveTheme(theme.first.name.lowercase().replace("plain", "classic"), if (theme.second) "dark" else "light", theme.second, false, 29, { null })
+                OpenfyTheme(look, true) {
+                    // A banner that never rests keeps Compose busy on a loaded computer, and the test rule waits for it to be idle.
+                    CompositionLocalProvider(LocalReducedMotion provides true) { SocialPanel(vm, session, null, PlayerState(), LibraryState()) }
+                }
             }
-            script("localStorage.setItem('openfy-social-origin','http://127.0.0.1:$port'); button('Iniciar sesión').click()")
-            waitForSocial("button('Crear cuenta de Openfy') && document.body.innerText.includes('Entorno local de pruebas')")
-            waitForSocial("!document.querySelector('input[type=url]') && !document.body.innerText.includes('127.0.0.1')")
-            assertEquals("\"http://127.0.0.1:$port\"", script("localStorage.getItem('openfy-social-origin')"))
-            script("button('Crear cuenta de Openfy').click()")
-            waitForSocial("document.querySelector('.of-login input[autocomplete=username]')")
-            assertEquals("true", script("""
-                (() => {
-                    const luminance = color => color.match(/[\d.]+/g).slice(0, 3).reduce((total, v, i) => {
-                        const n = Number(v) / 255;
-                        return total + [0.2126, 0.7152, 0.0722][i] * (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4);
-                    }, 0);
-                    const fields = [...document.querySelectorAll('.of-login input:not([type=checkbox]),.of-login select')];
-                    return fields.length >= 5 && fields.every(field => {
-                        const style = getComputedStyle(field);
-                        const fg = luminance(style.color), bg = luminance(style.backgroundColor);
-                        return getComputedStyle(field.parentElement).display === 'grid' && field.offsetHeight >= 44 &&
-                            style.backgroundColor !== 'rgba(0, 0, 0, 0)' && (Math.max(fg,bg) + 0.05) / (Math.min(fg,bg) + 0.05) >= 4.5;
-                    });
-                })()
-            """.trimIndent()))
-            snapshot("social-register")
-            script("""
-                const user = 'android_' + Math.random().toString(36).slice(2, 10);
-                fill('input[type=email]', user + '@example.test');
-                fill('input[type=password]', 'Solo-para-pruebas');
-                fill('input[autocomplete=username]', user);
-                document.querySelector('.of-login input[type=checkbox]').click();
-            """.trimIndent())
-            script("button('Crear perfil').click()")
-            waitForSocial("button('Editar perfil') && !document.querySelector('[role=alert]')")
-            waitForSocial("fits()")
-            snapshot("social-profile")
-            script("button('Compartir perfil').click()")
-            waitForSocial("document.querySelector('.of-dialog input') && document.querySelector('.of-dialog input').value.startsWith('openfy-profile:v1:') && !document.querySelector('.of-progress')")
-            snapshot("social-share")
-            script("button('Cerrar').click()")
-            waitForSocial("!document.querySelector('.of-dialog')")
-            script("button('Editar perfil').click()")
-            waitForSocial("button('Cambiar banner') && !button('Elegir banner')")
-            script("button('Cambiar banner').click()")
-            waitForSocial("button('Elegir banner') && button('Ver banner').disabled && button('Quitar banner').disabled")
-            snapshot("social-editor")
-            script("button('Cerrar').click()")
-            waitForSocial("!document.querySelector('.of-dialog')")
-            assertEquals("true", script("document.documentElement.scrollWidth <= window.innerWidth + 1"))
-            script("document.querySelector('.of-title').click()")
-            waitForSocial("button('Sesión privada')")
-            script("button('Sesión privada').click()")
-            waitForSocial("document.body.innerText.includes('Tu actividad está oculta')")
-            waitForSocial("fits()")
-            snapshot("social-friends")
-        }
-        script("document.querySelector('[aria-label=\"Cerrar Amigos\"]').click()")
-        compose.waitUntil(4000) { !session.showing }
-        waitForSocial("!document.querySelector('.of-social')")
-        compose.runOnUiThread { session.open() }
-        waitForSocial("document.querySelector('.of-native .of-title')")
-        assertEquals("true", script("window.keyReady"))
-        if (port != null) {
-            waitForSocial("document.body.innerText.includes('Tu actividad está oculta')")
-            script("button('Mi perfil').click()")
-            waitForSocial("button('Cuenta')")
-            script("button('Cuenta').click()")
-            waitForSocial("button('Cerrar sesión')")
-            script("button('Cerrar sesión').click()")
-            waitForSocial("document.querySelector('.of-dialog .of-signout')")
-            script("document.querySelector('.of-dialog .of-signout').click()")
-            waitForSocial("button('Iniciar sesión')")
+            waitFor("welcome") { has(hasText("La música\nde tu gente")) }
+            assertEquals("The panel must not open a browser", 0, compose.runOnUiThread { browsers() })
+            snapshot("friends-welcome")
+            if (port != null) {
+                tap("Iniciar sesión")
+                waitForm("document.querySelector('.of-social') && document.body.innerText.includes('Entorno local de pruebas')")
+                script("""
+                    window.fill = (selector, value) => {
+                        const field = document.querySelector(selector);
+                        field.value = value;
+                        field.dispatchEvent(new Event('input', {bubbles:true}));
+                    };
+                    window.button = label => [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent.trim()) === label);
+                """.trimIndent())
+                assertEquals("\"https://social.openfy.invalid\"", script("location.origin"))
+                script("button('Crear cuenta de Openfy').click()")
+                waitForm("document.querySelector('.of-login input[autocomplete=username]')")
+                assertEquals("true", script("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+                snapshot("friends-register")
+                script("""
+                    const user = 'android_' + Math.random().toString(36).slice(2, 10);
+                    fill('input[type=email]', user + '@example.test');
+                    fill('input[type=password]', 'Solo-para-pruebas');
+                    fill('input[autocomplete=username]', user);
+                    document.querySelector('.of-login input[type=checkbox]').click();
+                    button('Crear perfil').click();
+                """.trimIndent())
+                waitFor("own profile") { has(hasTestTag("friend-profile")) && has(button("Editar perfil")) }
+                waitFor("closed form") { compose.runOnUiThread { browsers() } == 0 }
+                for (style in OpenfyThemeStyle.entries) for (dark in listOf(true, false)) {
+                    theme = style to dark
+                    snapshot("friends-profile-$style-$dark")
+                }
+                theme = OpenfyThemeStyle.Plain to true
+
+                tap("Compartir perfil")
+                waitFor("profile link") { has(hasText("openfy-profile:v1:", substring = true)) }
+                tap("Cerrar")
+                tap("Editar perfil")
+                waitForm("document.querySelector('button[aria-label=\"Cambiar banner\"]')")
+                snapshot("friends-editor")
+                // The system gesture first closes the dialog, then leaves the editor.
+                script("document.querySelector('button[aria-label=\"Cambiar banner\"]').click()")
+                waitForm("document.querySelector('dialog[open]')")
+                compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                waitForm("!document.querySelector('dialog[open]')")
+                compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                waitFor("profile without browser") { has(button("Editar perfil")) && compose.runOnUiThread { browsers() } == 0 }
+
+                tap("Buscar personas")
+                waitFor("search over the profile") { has(hasTestTag("friends-drawer")) && has(hasTestTag("friends-query")) }
+                compose.onNodeWithTag("friends-query").performTextInput("nadie_con_este_nombre")
+                tap("Buscar")
+                waitFor("empty result") { has(hasText("Sin coincidencias")) }
+                snapshot("friends-search")
+                tap("Cerrar Amigos")
+                waitFor("profile under the panel") { !has(hasTestTag("friends-drawer")) && has(button("Editar perfil")) }
+
+                compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                tap("Sesión privada")
+                waitFor("private session") { has(hasText("Tu actividad está oculta en todos los equipos. El", substring = true)) }
+                for (style in OpenfyThemeStyle.entries) for (dark in listOf(true, false)) {
+                    theme = style to dark
+                    snapshot("friends-people-$style-$dark")
+                }
+                theme = OpenfyThemeStyle.Plain to true
+
+                // A new process finds the account in the protected store.
+                compose.runOnUiThread { session.release() }
+                session = session()
+                compose.runOnUiThread { session.open() }
+                waitFor("restored account") { has(hasText("Tu actividad está oculta en todos los equipos. El", substring = true)) }
+                tap("Mi perfil")
+                tap("Cerrar sesión")
+                waitFor("confirmation") { has(hasText("¿Cerrar sesión?")) }
+                tap("Cerrar sesión")
+                waitFor("signed out") { has(hasText("La música\nde tu gente")) }
+            }
+            tap("Cerrar Amigos")
+            waitFor("closed") { !session.showing && !session.started && !has(hasTestTag("social-panel")) }
+        } finally {
+            compose.runOnUiThread { session.release(); scope.cancel() }
+            File(context.noBackupFilesDir, "friends-test").deleteRecursively()
         }
     }
 }

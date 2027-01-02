@@ -185,3 +185,54 @@ Pendiente de aceptación en teléfono físico ARM64: validar cambios reales de r
 | Revisión en pantalla | Clásico en inglés: Inicio, Biblioteca, Descargas, Más reproducidas, cola, filtros, menú de canción y avisos. Clay en español: Biblioteca y filtros |
 
 Sin comprobar: «Más reproducidas» por artista y álbum con historial real, y las pantallas nuevas en Glass, Minimal y Material.
+
+## Consumo en reposo, segundo plano y primer plano (1 de enero de 2027)
+
+Medido en `Pixel_7_Pro` (API 37, GPU NVIDIA) con la compilación debug, 519 canciones sintéticas y un AAC local de 15 minutos, sin efectos ni transiciones. Las dos versiones se instalaron una tras otra en la misma sesión. Cada celda muestra dos rondas, salvo donde se indica. CPU en % de un núcleo, sumando los hilos de la app.
+
+| Estado | CPU antes | CPU después | Despertares/s antes | Despertares/s después |
+|---|---|---|---|---|
+| Pantalla apagada, sonando | 7,35 / 10,05 | 3,98 / 3,18 | 461 / 467 | 353 / 350 |
+| Pantalla apagada, en pausa | 0,24 / 0,24 | 0,05 / 0,00 | 12,1 / 11,9 | 1,6 / 1,6 |
+| Segundo plano, sonando | 7,79 / 8,81 | 3,41 / 3,35 | 469 / 473 | 358 / 364 |
+| Inicio visible, sonando (una ronda) | 9,36 | 6,03 | 510 | 403 |
+| Reproductor completo, sonando (una ronda) | 26,81 | 23,80 | 781 | 770 |
+| Reproductor completo, en pausa (una ronda) | 0,44 | 0,31 | 16,2 | 7,7 |
+
+- **Fotogramas del reproductor completo:** en siete aperturas de 5 s, antes se dibujaron entre 161 y 302 según coincidieran o no las animaciones. Ahora, entre 160 y 162. La fila de CPU corresponde a una apertura en la que la versión anterior también coincidió en unos 32 FPS, así que no recoge esa mejora.
+- **Bloqueos:** con un archivo local sonando desaparece el de Wi-Fi. Los análisis de volumen y Mixup ya no retienen la CPU durante la reproducción.
+- **Sin medir:** streaming de YouTube, letras animadas, vídeos, sincronización con un PC real y batería de un teléfono físico.
+
+Pruebas de este cambio:
+
+- **Unitarias y lint:** 391 de 391 y ningún error de lint.
+- **API 37:** 63 de 67 en la pasada completa, hecha con una compilación anterior a la final y con datos de medición aún en el emulador. Con la compilación final y un emulador limpio se repitieron las cuatro clases con fallos: `CarPlaybackTest` y `NextRoundUiTest` pasan.
+- **API 29:** 61 de 67 con la compilación final.
+- **Fallos que ya existían:** la versión anterior al cambio falla igual en `ArtistExitQaTest` (dos pruebas) y `LyricsPhase2UiTest.wordSyncedLyricsAndErrorRecoveryUpdateRetryButton`, en las dos API. En API 29 también falla en `QueueReorderUiTest.dragHandleMovesUpcomingTrack` y `UiSmokeTest.nativeNavigationSettingsAndPlaylistCreation`, donde el emulador no entrega los toques.
+- **Mezcla a tempo en API 29:** `MixPlaybackTest.beatmatchEndsOnTheBeatWithTwoRealDecks` es inestable en este emulador. En tres rondas alternas, la versión anterior falló las tres (desfases de hasta 122 ms, con un límite de 40) y la nueva una (hasta 78 ms). Esas rondas no bastaban: en API 37 se confirmó después una regresión, descrita en el punto siguiente.
+- **Mezcla a tempo en API 37:** la planificación dinámica sí la empeoraba, porque el reproductor solo actualiza su posición al despertar. En tres rondas alternas, el desfase inicial pasó de 4 a 25 ms a entre 24 y 179 ms, y la prueba falló dos veces. Ahora el bucle vuelve a 10 ms desde la precarga hasta el final de la mezcla. En otras tres rondas alternas pasó las tres, con 0 a 33 ms tras la corrección, y la versión anterior pasó dos, con 2 a 46 ms. El ahorro se mantiene fuera de las mezclas. El consumo con Automix activo no se ha medido. Falta comprobarlo de oído en un teléfono físico.
+
+## Amigos nativo (1 de enero de 2027)
+
+Medido en `Pixel_7_Pro` (API 37) con la compilación debug, el servicio social local y una cuenta ficticia. La versión anterior, con la vista web permanente, se actualizó en el mismo emulador. CPU en % de un núcleo. La memoria es PSS y suma la app y el proceso del navegador.
+
+| Estado | CPU antes | CPU después | Memoria antes | Memoria después |
+|---|---|---|---|---|
+| Inicio, Amigos cerrado | 2,75 | 0,16 | 287 MB (211 + 76) | 154 MB |
+| Panel abierto | 0,24 | 0,00 | 305 MB (221 + 84) | 162 MB |
+| Perfil con banner generado en movimiento | 41,83 | 22,65 | 314 MB (223 + 91) | 166 MB |
+| Segundo plano | 0,41 | 0,08 | 310 MB (221 + 89) | 165 MB |
+
+- **Alcance:** cada columna es una sola ronda. La de «después» corresponde al segundo arranque. En el primero, que traslada la sesión anterior, la memoria fue de 236 a 242 MB y la CPU casi igual.
+- **Navegador:** sin un formulario abierto no queda ningún proceso de WebView. Durante los formularios vuelve a existir y no se ha medido.
+- **Migración:** la cuenta iniciada en la versión anterior siguió abierta al actualizar sin reinstalar.
+- **Canción de perfil:** un fragmento real de YouTube sonó en el emulador. Una canción inexistente muestra el aviso «No se pudo escuchar el fragmento».
+- **Sin medir:** batería, Bluetooth de Conectar cerca y un teléfono físico.
+
+Pruebas de este cambio:
+
+- **Recorrido nativo:** `SocialDeviceTest` pasa 2 de 2 en API 37 y en API 29. Usa movimiento reducido: con el equipo cargado, el banner animado impedía que Compose quedara inactivo y la prueba agotaba la espera.
+- **Sesión compartida:** `scripts/test-android-social.mjs` y `scripts/test-windows-social.mjs` pasan con el código final.
+- **Batería completa en API 37:** 68 pruebas. Fallaron las tres conocidas de `ArtistExitQaTest` y `LyricsPhase2UiTest`, y `UiSmokeTest.nativeNavigationSettingsAndPlaylistCreation`, que exige una playlist previa y falla igual con la versión anterior. También la mezcla a tempo y `SocialDeviceTest`, ambas corregidas y repetidas con éxito por separado.
+- **Batería completa en API 29:** no terminó. El controlador gráfico del emulador cerró la app en `UiSmokeTest`, 80 segundos después de cerrar también el lanzador de Google con el mismo error. Las clases pendientes se repitieron después con el código final: `UiSmokeTest` y `SocialDeviceTest` pasan. `CarPlaybackTest` falla si se ejecuta detrás de una prueba que deja una canción sonando, porque exige empezar en silencio. En solitario pasa 4 de 4 veces, igual que la versión anterior.
+- **Web:** `tests/e2e/social.spec.ts` pasa 52 de 52, 26 en Chromium y 26 en WebKit móvil. Las 1856 pruebas de Vitest pasan.

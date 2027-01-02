@@ -142,6 +142,18 @@ class EffectsAudioRenderer(
     }
 
     override fun onDisabled() { pending.clear(); super.onDisabled() }
+
+    override fun getDurationToProgressUs(positionUs: Long, elapsedRealtimeUs: Long, isOnBufferAvailableListenerRegistered: Boolean): Long {
+        val next = super.getDurationToProgressUs(positionUs, elapsedRealtimeUs, isOnBufferAvailableListenerRegistered)
+        return if (steady) minOf(next, STEADY_US) else next
+    }
+
+    companion object {
+        /** The regular interval of the playback loop, which keeps the reported position fresh. */
+        private const val STEADY_US = 10_000L
+        /** True while two songs have to be lined up. Written on the main thread, read by the playback threads. */
+        @Volatile var steady = false
+    }
 }
 
 /**

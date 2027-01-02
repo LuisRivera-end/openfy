@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -124,6 +125,12 @@ private data class EndpointConfig(
     val generation: Long,
 )
 
+internal const val TELEMETRY_BACKGROUND_MS = 5 * 60_000L
+
+/** Wait before sending saved listening; [sinceExchangeMs] is the time since the last exchange started. */
+internal fun telemetrySyncDelayMs(foreground: Boolean, playing: Boolean, sinceExchangeMs: Long): Long =
+    if (foreground || !playing) 0L else (TELEMETRY_BACKGROUND_MS - sinceExchangeMs).coerceIn(0L, TELEMETRY_BACKGROUND_MS)
+
 class SyncClient(private val app: OpenfyApplication) {
     private val prefs = app.getSharedPreferences("sync", Context.MODE_PRIVATE)
     private val mutex = Mutex()
@@ -139,6 +146,9 @@ class SyncClient(private val app: OpenfyApplication) {
 
     private val remoteEventSeq = AtomicLong(0L)
     private val localEventSeq = AtomicLong(0L)
+    @Volatile private var telemetryPending = false
+    @Volatile private var exchangedAt = SystemClock.elapsedRealtime()
+    private var telemetryJob: Job? = null
     private var remoteDebounceJob: Job? = null
     private var localDebounceJob: Job? = null
 
@@ -246,6 +256,7 @@ class SyncClient(private val app: OpenfyApplication) {
         processLifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 isForeground.value = true
+                if (telemetryPending) scheduleTelemetry()
                 if (linked) {
                     discovery.probeOnce()
                 }
@@ -262,6 +273,7 @@ class SyncClient(private val app: OpenfyApplication) {
                 .distinctUntilChanged()
                 .collect { playing ->
                     isPlaying.value = playing
+                    if (!playing && telemetryPending) scheduleTelemetry()
                 }
         }
 
@@ -396,7 +408,8 @@ class SyncClient(private val app: OpenfyApplication) {
         app.scope.launch {
             app.telemetry.localChanges.collect {
                 if (linked && readPreferences().syncTelemetry) {
-                    triggerLocalDebounce()
+                    telemetryPending = true
+                    scheduleTelemetry()
                 }
             }
         }
@@ -404,6 +417,18 @@ class SyncClient(private val app: OpenfyApplication) {
 
     internal fun setLiveActiveForTest(active: Boolean?) {
         testLiveOverride.value = active
+    }
+
+    /**
+     * A song saves its progress every 15 s. In the background that would wake the radio as often, so those saves travel
+     * together; pausing or opening the app sends them right away. Library edits never wait.
+     */
+    @Synchronized private fun scheduleTelemetry() {
+        telemetryJob?.cancel()
+        telemetryJob = app.scope.launch {
+            delay(telemetrySyncDelayMs(isForeground.value, isPlaying.value, SystemClock.elapsedRealtime() - exchangedAt))
+            if (telemetryPending) triggerLocalDebounce()
+        }
     }
 
     private fun triggerRemoteDebounce() {
@@ -866,6 +891,8 @@ class SyncClient(private val app: OpenfyApplication) {
 
         remoteEventSeq.incrementAndGet()
         localEventSeq.incrementAndGet()
+        telemetryPending = false
+        exchangedAt = SystemClock.elapsedRealtime()
         status.value = "Sincronizando…"
         refreshState(syncing = true, lastErrorKey = null)
 

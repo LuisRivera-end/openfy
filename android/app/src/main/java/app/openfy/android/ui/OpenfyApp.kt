@@ -1,5 +1,7 @@
 package app.openfy.android.ui
 
+import app.openfy.android.social.FriendsSummary
+import app.openfy.android.social.SocialPanel
 import android.Manifest
 import android.app.WallpaperManager
 import android.content.pm.PackageManager
@@ -192,7 +194,7 @@ import kotlin.math.abs
         val update by vm.app.updates.state.collectAsStateWithLifecycle()
         val songMap=remember(library.songs) { library.songs.associateBy { it.id } }
         val current=songMap[player.id]
-        val social = remember(vm) { SocialState(vm.app) }
+        val social = vm.social
         val link by vm.socialLink.collectAsStateWithLifecycle()
         LaunchedEffect(link) {
             val ref = link ?: return@LaunchedEffect

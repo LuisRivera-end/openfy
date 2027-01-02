@@ -112,25 +112,21 @@ object LoudnessScanner {
 
 /**
  * Measures the loudness of local songs that arrived without ReplayGain tags. One unique, sequential worker at background
- * priority; it waits while anything is playing and never writes results for a file it had to abandon.
+ * priority; it stops while anything is playing and never writes results for a file it had to abandon.
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class LoudnessScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as OpenfyApplication
         val dao = app.database.library()
-        var waited = 0L
         val attempts = HashMap<String, Int>()
         var transientFailure = false
         while (currentCoroutineContext().isActive) {
             val target = dao.unscanned().firstOrNull { (attempts[it.id] ?: 0) < MAX_ATTEMPTS }
                 ?: return if (transientFailure && runAttemptCount < 5) Result.retry() else Result.success()
             if (!java.io.File(target.path).exists()) { dao.setLoudness(target.id, null, null, 2); continue }
-            if (app.nowPlaying.value.playing) {
-                if (waited >= MAX_WAIT_MS) return Result.retry()
-                delay(POLL_MS); waited += POLL_MS
-                continue
-            }
+            // Waiting here would hold the job's wake lock for the whole song; OpenfyApplication queues the rest on pause.
+            if (app.nowPlaying.value.playing) return Result.success()
             val outcome = withContext(Dispatchers.Default) {
                 val previous = Process.getThreadPriority(Process.myTid())
                 Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -153,8 +149,6 @@ class LoudnessScanWorker(context: Context, params: WorkerParameters) : Coroutine
 
     companion object {
         private const val MAX_ATTEMPTS = 2
-        private const val POLL_MS = 15_000L
-        private const val MAX_WAIT_MS = 8 * 60_000L
 
         /** Idempotent: a scan already queued or running is kept; it re-reads the pending list until it is empty. */
         fun schedule(context: Context) {
