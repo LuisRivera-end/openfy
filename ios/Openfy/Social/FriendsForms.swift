@@ -395,7 +395,7 @@ extension View {
 /// The system arrow ignores the tint and turns black on dark backgrounds.
 private struct FormDisclosure: DisclosureGroupStyle {
     @Environment(\.accessibilityReduceMotion) private var still
-    let ink: FriendsColors
+    let ink: FormInk
 
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
