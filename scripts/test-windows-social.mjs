@@ -153,7 +153,11 @@ try {
   await command('following')
   assert.equal(view.rows[0].id, peer.owner)
   await show(false)
+  await show(true)
+  // Signing out while something else is running waits for it instead of being lost.
+  const running = command('following')
   await receive({ action: 'signout', owner: login.owner })
+  await running
   assert.equal(account.signed, false)
   assert.equal(identity.theme, undefined)
   assert.ok(!stored.has('active-session'))

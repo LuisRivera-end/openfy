@@ -373,7 +373,14 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone' = 'Wind
     else if (m.action === 'card' && card) card.value = m.expanded
     else if (m.action === 'cardPalette' && s.me && s.me.id === m.owner && s.me.banner?.id === m.id && m.pixels.length === 1024)
       post({ action: 'cardPalette', owner: m.owner, id: m.id, theme: frameTheme(profileTheme(m.pixels)) })
-    else if (m.action === 'signout' && (s.me?.id ?? c.transport.auth?.owner) === m.owner) await c.run(() => c.logout())
+    else if (m.action === 'signout') {
+      // `run` drops what arrives while it is busy. Signing out waits its turn, and only for the same account.
+      const same = () => (s.me?.id ?? c.transport.auth?.owner) === m.owner
+      while (same() && s.busy) await new Promise<void>(done => {
+        const stop = watch(() => s.busy, () => { stop(); done() }, { flush: 'sync' })
+      })
+      if (same()) await c.run(() => c.logout())
+    }
     else if (m.visit === page.visit && s.active) {
       const shown = open.get(page.route)
       // Inner steps of a form close before the form itself.
