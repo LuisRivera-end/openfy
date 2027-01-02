@@ -2,6 +2,7 @@
 export const REPO = 'LuisRivera-end/openfy'
 export const RELEASES_URL = `https://github.com/${REPO}/releases`
 export const LATEST_URL = `${RELEASES_URL}/latest`
+const BETA_URL = `https://api.github.com/repos/${REPO}/releases?per_page=30`
 const API_URL = `https://api.github.com/repos/${REPO}/releases/latest`
 
 export interface ReleaseAsset { url: string; size: number; name: string }
@@ -15,6 +16,7 @@ export interface ReleaseInfo {
   ios?: ReleaseAsset
   linux?: ReleaseAsset
   linuxArm64?: ReleaseAsset
+  macos?: ReleaseAsset
   checksums?: ReleaseAsset
 }
 
@@ -26,6 +28,7 @@ const ANDROID = /^Openfy-.+-release\.apk$/i
 const IOS = /^Openfy-ios\.ipa$/i
 const LINUX = /^Openfy-.+-linux-x64\.tar\.gz$/i
 const LINUX_ARM64 = /^Openfy-.+-linux-arm64\.tar\.gz$/i
+const MACOS = /^Openfy-macos\.dmg$/i
 const CHECKSUMS = /^SHA256SUMS\.txt$/i
 
 /** `v0.5.4-build.1794983913` → `0.5.4`. */
@@ -45,6 +48,7 @@ export function parseRelease(release: GitHubRelease): ReleaseInfo {
     ios: pick(IOS),
     linux: pick(LINUX),
     linuxArm64: pick(LINUX_ARM64),
+    macos: pick(MACOS),
     checksums: pick(CHECKSUMS)
   }
 }
@@ -68,6 +72,23 @@ export function loadRelease(timeoutMs = 6000): Promise<ReleaseInfo | null> {
     }
   })()
   return pending
+}
+
+/** The Mac beta is a separate GitHub prerelease, so `/releases/latest` never returns it. Null while there is none. */
+export async function loadMacBeta(timeoutMs = 6000): Promise<ReleaseInfo | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(BETA_URL, { headers: { Accept: 'application/vnd.github+json' }, signal: controller.signal })
+    if (!response.ok) return null
+    const found = (await response.json() as GitHubRelease[]).filter(release => release.prerelease && !release.draft)
+      .map(parseRelease).filter(release => release.macos)
+    return found.sort((a, b) => b.date.localeCompare(a.date))[0] ?? null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export const formatSize = (bytes: number, locale: string) =>

@@ -16,7 +16,10 @@ const release = {
 }
 
 const API = 'https://api.github.com/repos/LuisRivera-end/openfy/releases/latest'
+const BETA = 'https://api.github.com/repos/LuisRivera-end/openfy/releases?per_page=30'
 const mockRelease = (page: Page) => page.route(API, route => route.fulfill({ json: release }))
+// No test asks the real GitHub for the Mac beta. The ones that need it add their own route.
+test.beforeEach(({ page }) => page.route(BETA, route => route.fulfill({ json: [] })))
 
 test('Spanish page renders the hero and links to English', async ({ page }) => {
   await mockRelease(page)
@@ -50,6 +53,26 @@ test('download buttons resolve the latest release assets', async ({ page }) => {
   await expect(download.locator('a[href="https://example.test/Openfy-9.8.7-123-linux-arm64.tar.gz"]')).toHaveCount(1)
   await expect(download.locator('a[href="https://example.test/SHA256SUMS.txt"]').first()).toBeAttached()
   await expect(download).toContainText('9.8.7')
+})
+
+test('the Mac card only appears when a beta with a disk image exists', async ({ page }) => {
+  await mockRelease(page)
+  await page.goto('/')
+  await expect(page.locator('.download-card-meta-ios')).toContainText('9.8.7')
+  await expect(page.locator('.download-card-macos')).toBeHidden()
+  const dmg = { name: 'Openfy-macos.dmg', size: 62914560, browser_download_url: 'https://example.test/Openfy-macos.dmg' }
+  await page.route(BETA, route => route.fulfill({ json: [
+    { ...release, prerelease: false, assets: [dmg] },
+    { ...release, prerelease: true, tag_name: 'v9.9.0-build.1', assets: [] },
+    { ...release, prerelease: true, tag_name: 'v9.8.9-build.1', assets: [dmg] }
+  ] }))
+  await page.goto('/')
+  const card = page.locator('.download-card-macos')
+  await expect(card).toBeVisible()
+  await expect(card.locator('.download-btn-macos')).toHaveAttribute('href', 'https://example.test/Openfy-macos.dmg')
+  await expect(card).toContainText('Versión 9.8.9 beta')
+  await expect(card).toContainText('Abrir igualmente')
+  await expect(card).toContainText('60 MB')
 })
 
 test('iPhone card switches install methods via keyboard and copies the Source URL', async ({ page }) => {

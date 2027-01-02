@@ -140,6 +140,18 @@
     "androidReq": "Android 10 or later · ARM64",
     "androidCta": "Download package (.apk)",
     "androidNote": "Native app that searches, plays and downloads music without your PC.",
+    "macosName": "Openfy for Mac (beta)",
+    "macosReq": "macOS 14 or later · Apple silicon and Intel",
+    "macosCta": "Download beta (.dmg)",
+    "macosNote": "Native app that searches and plays music without your PC. It shares the library with your iPhone and continues a song from one on the other over your local network.",
+    "macosBeta": "Version {version} beta",
+    "macosGuideTitle": "How to install it",
+    "macosSteps": [
+      "Open the .dmg file and drag Openfy to Applications.",
+      "Open Openfy. macOS will warn that it cannot verify the app; close the warning.",
+      "Go to System Settings › Privacy & Security and choose “Open Anyway”."
+    ],
+    "macosGatekeeper": "The warning appears because the app is not notarized by Apple. This is a test version: it can fail and it updates separately from the others.",
     "iosName": "Openfy for iPhone",
     "iosReq": "iOS 17 or later",
     "iosCta": "Download package (.ipa)",

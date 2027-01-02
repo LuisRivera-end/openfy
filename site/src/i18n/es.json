@@ -140,6 +140,18 @@
     "androidReq": "Android 10 o superior · ARM64",
     "androidCta": "Descargar paquete (.apk)",
     "androidNote": "App nativa que busca, reproduce y descarga música sin el PC.",
+    "macosName": "Openfy para Mac (beta)",
+    "macosReq": "macOS 14 o posterior · Apple Silicon e Intel",
+    "macosCta": "Descargar beta (.dmg)",
+    "macosNote": "App nativa que busca y reproduce música sin el PC. Comparte la biblioteca con tu iPhone y continúa la canción de uno en el otro por tu red local.",
+    "macosBeta": "Versión {version} beta",
+    "macosGuideTitle": "Cómo instalarla",
+    "macosSteps": [
+      "Abre el archivo .dmg y arrastra Openfy a Aplicaciones.",
+      "Abre Openfy. macOS avisará de que no puede verificarla; cierra el aviso.",
+      "Ve a Ajustes del Sistema › Privacidad y seguridad y elige «Abrir igualmente»."
+    ],
+    "macosGatekeeper": "El aviso aparece porque la app no está notarizada por Apple. Es una versión de prueba: puede fallar y se actualiza aparte de las demás.",
     "iosName": "Openfy para iPhone",
     "iosReq": "iOS 17 o superior",
     "iosCta": "Descargar paquete (.ipa)",

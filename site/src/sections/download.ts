@@ -2,10 +2,10 @@ import type { SectionModule } from '../types'
 import { t, locale, escapeHtml } from '../lib/i18n'
 import { icon } from '../lib/icons'
 import { CONDITIONS, EASE, gsap, ScrollTrigger } from '../lib/motion'
-import { loadRelease, formatDate, formatSize, LATEST_URL, RELEASES_URL, type ReleaseInfo } from '../lib/releases'
+import { loadRelease, loadMacBeta, formatDate, formatSize, LATEST_URL, RELEASES_URL, type ReleaseInfo } from '../lib/releases'
 import './download.css'
 
-export type Platform = 'windows' | 'linux' | 'android' | 'ios' | null
+export type Platform = 'windows' | 'linux' | 'android' | 'ios' | 'macos' | null
 
 export const IOS_SOURCE_URL = 'https://luisrivera-end.github.io/openfy/source.json'
 const TAILSCALE_GUIDE_URL = 'https://github.com/LuisRivera-end/openfy#iphone-fuera-de-casa-con-tailscale'
@@ -26,7 +26,7 @@ interface IosMethod {
 
 /**
  * Detects visitor platform to provide a highlighted state on the corresponding card.
- * /Android/ -> android; iPhone/iPad/iPod or macOS with touch -> ios; /Windows/ -> windows; /Linux/ -> linux.
+ * /Android/ -> android; iPhone/iPad/iPod or macOS with touch -> ios; /Windows/ -> windows; /Linux/ -> linux; other Macintosh -> macos.
  */
 export function detectPlatform(): Platform {
   if (typeof navigator === 'undefined') return null
@@ -35,6 +35,7 @@ export function detectPlatform(): Platform {
   if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1)) return 'ios'
   if (/Windows/i.test(ua)) return 'windows'
   if (/Linux/i.test(ua)) return 'linux'
+  if (/Macintosh/i.test(ua)) return 'macos'
   return null
 }
 
@@ -181,6 +182,33 @@ export const download: SectionModule = {
               <p class="download-ios-days">${t('download.iosSevenDays')}</p>
             </div>
           </div>
+`,
+      // Hidden until GitHub has a beta with a disk image: the card never offers a missing download.
+      macos: `          <!-- Mac Card -->
+          <div class="download-card download-card-ios download-card-macos${platform === 'macos' ? ' is-highlighted' : ''}" hidden>
+            <div class="download-ios-summary">
+              <div class="download-card-header">
+                <div class="download-card-icon" aria-hidden="true">${icon('laptop')}</div>
+                <h3 class="download-card-title">${t('download.macosName')}</h3>
+                <p class="download-card-req">${t('download.macosReq')}</p>
+              </div>
+              <p class="download-card-note">${t('download.macosNote')}</p>
+              <div class="download-card-action">
+                <a class="btn btn-primary download-btn download-btn-macos" href="${RELEASES_URL}" rel="noopener">
+                  ${icon('download')}
+                  <span>${t('download.macosCta')}</span>
+                </a>
+                <div class="download-card-meta download-card-meta-macos" aria-live="polite"></div>
+              </div>
+            </div>
+            <div class="download-ios-guide download-macos-guide">
+              <p class="download-ios-guide-title">${t('download.macosGuideTitle')}</p>
+              <ol class="download-steps">
+                ${t.list<string>('download.macosSteps').map((step, index) => `<li class="download-step"><span class="download-step-num" aria-hidden="true">${index + 1}</span><span class="download-step-text">${step}</span></li>`).join('')}
+              </ol>
+              <p class="download-ios-days">${t('download.macosGatekeeper')}</p>
+            </div>
+          </div>
 `
     }
 
@@ -193,7 +221,7 @@ export const download: SectionModule = {
         </div>
 
         <div class="download-grid">
-${(['windows', 'linux', 'android', 'ios'] as const).slice().sort((x, y) => Number(y === platform) - Number(x === platform)).map(id => cards[id]).join('')}
+${(['windows', 'linux', 'android', 'macos', 'ios'] as const).slice().sort((x, y) => Number(y === platform) - Number(x === platform)).map(id => cards[id]).join('')}
         </div>
 
         <div class="download-footer center">
@@ -208,7 +236,7 @@ ${(['windows', 'linux', 'android', 'ios'] as const).slice().sort((x, y) => Numbe
 
   animate(root, { mm }) {
     // Interactive iOS method tabs & Source copy run outside mm.add so they work with reduced motion too.
-    const guide = root.querySelector<HTMLElement>('.download-ios-guide')
+    const guide = root.querySelector<HTMLElement>('.download-ios-guide:not(.download-macos-guide)')
     if (guide) {
       const tabs = [...guide.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
       const panels = [...guide.querySelectorAll<HTMLElement>('[role="tabpanel"]')]
@@ -326,6 +354,20 @@ ${(['windows', 'linux', 'android', 'ios'] as const).slice().sort((x, y) => Numbe
     }
     // Runs outside mm.add so it also happens with reduced motion; never blocks rendering.
     loadRelease().then(apply, () => apply(null))
+    void loadMacBeta().then(beta => {
+      const card = root.querySelector<HTMLElement>('.download-card-macos')
+      if (!beta?.macos || !card || !root.isConnected) return
+      card.querySelector<HTMLAnchorElement>('.download-btn-macos')!.href = beta.macos.url
+      card.querySelector<HTMLElement>('.download-card-meta-macos')!.innerHTML = `
+        <div class="download-meta-row">
+          <span class="download-version">${t('download.macosBeta', { version: beta.version })}</span>
+          <span class="download-dot" aria-hidden="true">·</span><span class="download-size">${escapeHtml(formatSize(beta.macos.size, locale))}</span>
+        </div>
+        <div class="download-date">${t('download.published', { date: formatDate(beta.date, locale) })}</div>
+        ${beta.checksums ? `<a class="download-checksums" href="${escapeHtml(beta.checksums.url)}" rel="noopener" target="_blank">${t('download.checksums')}</a>` : ''}`
+      card.hidden = false
+      ScrollTrigger.refresh()
+    })
 
     // Orchestrated motion with GSAP matchMedia
     mm.add(CONDITIONS, context => {
