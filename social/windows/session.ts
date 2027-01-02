@@ -26,8 +26,9 @@ type Message = { action: string, id: string, method: string, args: unknown[], da
   visit: number, foreground: boolean, process: string, reduced: boolean, origin?: string, owner: string,
   target: string, value: string, visible: boolean, expanded: boolean, edited?: string, kind: 'avatar'|'banner', pixels: number[] }
 type Send = (message: object) => void
-// Android and the Mac run this same session inside their JavaScript engine. Android has no sidebar card.
-export function start(post: Send, platform: 'Windows'|'Android'|'Mac' = 'Windows') {
+// The phones and the Mac run this same session inside their JavaScript engine. The phones have no sidebar card.
+export function start(post: Send, platform: 'Windows'|'Android'|'iPhone'|'Mac' = 'Windows') {
+  const phone = platform === 'Android' || platform === 'iPhone'
   const pending = new Map<string, { resolve: (value: unknown) => void, reject: (e: Error) => void }>()
   function request(action: string, body: object = {}) {
     const id = randomId()
@@ -167,7 +168,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'Mac' = 'Windows
               ({ id, name, count, firstVideo, link: shareText(s.origin, 'playlist', id) })) }) }
       }
       return JSON.stringify({ action: 'view', route, base: page.base, visit, query, searched, list, form: forms.includes(route),
-        ...(platform === 'Android' && { me: me && { id: me.id, name: me.name, avatar: me.avatar?.id, color: me.mood?.color } }),
+        ...(phone && { me: me && { id: me.id, name: me.name, avatar: me.avatar?.id, color: me.mood?.color } }),
         signed: !!me, returning: s.returning, owner: c.transport.auth?.owner, lost: s.lost,
         error: s.error, notice: s.notice, pending: s.pending, locked: s.locked, sync: !!s.sync,
         minutes: Math.max(0, Math.ceil((s.privateUntil - s.now) / 60000)), paused: s.activityPaused,
@@ -329,7 +330,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'Mac' = 'Windows
         c = new SocialController(host, m.origin || import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN || officialOrigin)
         c.process = m.process
         c.state.foreground = m.foreground
-        if (platform !== 'Android') card = windowsProfile(c, sendIdentity)
+        if (!phone) card = windowsProfile(c, sendIdentity)
         listenToState()
       }
       Object.assign(globalThis, { __openfyReduced: m.reduced })
@@ -374,7 +375,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'Mac' = 'Windows
         else await c.run(() => command(m))
       } else if (m.action === 'media' && s.foreground && !s.lost) {
         const p = row()?.id === m.owner ? row() : rows().find(p => p.id === m.owner) ??
-          (platform === 'Android' && s.me?.id === m.owner ? s.me : undefined)
+          (phone && s.me?.id === m.owner ? s.me : undefined)
         if (!p || p[m.kind]?.id !== m.id) return
         const file = await fetchFrames(c, p.id, m.id, m.kind, m.expanded).catch(() => undefined)
         if (file && s.foreground && !s.lost && m.visit === page.visit && s.active)

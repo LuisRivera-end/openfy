@@ -162,6 +162,7 @@ val buildSocial by tasks.registering(AndroidAssetsTask::class) {
     commandLine("node", "scripts/build-social.mjs",
         layout.buildDirectory.dir("generated/social-assets/social").get().asFile.absolutePath)
     inputs.files(fileTree("../../social/client"), fileTree("../../social/native"), fileTree("../../social/shared"),
+        fileTree("../../social/windows"), fileTree("../../social/android"), fileTree("../../shared/utils"), fileTree("../../shared/types"),
         file("../../scripts/build-social.mjs"), file("../../package-lock.json"))
     inputs.property("socialOrigin", providers.environmentVariable("OPENFY_SOCIAL_ORIGIN").orElse(""))
 }

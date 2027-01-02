@@ -110,6 +110,14 @@ public class SocialTests
         Assert.Equal(0, cache.GetProperty("accessCheckMs").GetInt32());
         Assert.Equal(1, sample.GetProperty("events").GetProperty("protocol").GetInt32());
         Assert.Equal(3600000, sample.GetProperty("events").GetProperty("maxTrackMs").GetInt32());
+        Assert.Equal(new[] { "classic", "glass", "clay", "minimal" }, sample.GetProperty("friendsPanel").GetProperty("styles").EnumerateArray().Select(item => item.GetString()));
+        Assert.True(sample.GetProperty("friendsPanel").GetProperty("profilePalette").GetBoolean());
+        var contrast = sample.GetProperty("friendsPanel").GetProperty("contrast");
+        Assert.Equal(4.5, contrast.GetProperty("text").GetDouble());
+        Assert.Equal(3, contrast.GetProperty("boundary").GetInt32());
+        Assert.Equal("#000000", contrast.GetProperty("lightInk").GetString());
+        Assert.Equal("#FFFFFF", contrast.GetProperty("darkInk").GetString());
+        Assert.True(sample.GetProperty("friendsPanel").GetProperty("keepsPage").GetBoolean());
         Assert.Equal(SocialContract.DrawerWidth, sample.GetProperty("friendsPanel").GetProperty("width").GetInt32());
         var anthem = sample.GetProperty("profileSong");
         Assert.False(anthem.GetProperty("autoplay").GetBoolean());

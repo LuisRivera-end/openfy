@@ -35,6 +35,14 @@ class SocialTest {
         assertEquals(cache.getValue("order").jsonArray.map { "youtube:" + it.jsonPrimitive.content },
             lists.first().jsonObject.getValue("trackIds").jsonArray.map { it.jsonPrimitive.content })
         assertEquals(0, cache.getValue("accessCheckMs").jsonPrimitive.int)
+        assertEquals(listOf("classic", "glass", "clay", "minimal"), sample.getValue("friendsPanel").jsonObject.getValue("styles").jsonArray.map { it.jsonPrimitive.content })
+        assertEquals("true", sample.getValue("friendsPanel").jsonObject.getValue("profilePalette").jsonPrimitive.content)
+        val contrast = sample.getValue("friendsPanel").jsonObject.getValue("contrast").jsonObject
+        assertEquals("4.5", contrast.getValue("text").jsonPrimitive.content)
+        assertEquals(3, contrast.getValue("boundary").jsonPrimitive.int)
+        assertEquals("#000000", contrast.getValue("lightInk").jsonPrimitive.content)
+        assertEquals("#FFFFFF", contrast.getValue("darkInk").jsonPrimitive.content)
+        assertEquals("true", sample.getValue("friendsPanel").jsonObject.getValue("keepsPage").jsonPrimitive.content)
         assertEquals(sample.getValue("friendsPanel").jsonObject.getValue("width").jsonPrimitive.int, SocialWire.DRAWER_WIDTH)
         val anthem = sample.getValue("profileSong").jsonObject
         assertEquals(anthem.getValue("clipSeconds").jsonPrimitive.int, SocialWire.CLIP_SECONDS)

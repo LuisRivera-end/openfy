@@ -20,7 +20,8 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Always active: Media3 evaluates [isActive] only when the sink is configured, so toggling it at runtime would not take
  * effect. The processor therefore stays in the chain and the engine does an exact copy (through its fixed delay line, see
- * [EffectsEngine]) while every effect is off, which keeps toggling seamless and the output bit-exact.
+ * [EffectsEngine]) while every effect is off, which keeps toggling seamless and the output bit-exact. In that state 16-bit
+ * buffers are moved with [EffectsEngine.copy16] instead of sample by sample: it is most of the playback time.
  *
  * Settings arrive as immutable snapshots through @Volatile fields and are applied at the start of each buffer, on the
  * playback thread. A failure inside the DSP never stops playback: the processor falls back to copying the input.
@@ -100,8 +101,6 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
         try {
             val samples = frames * current.channels
             if (scratchIn.size < samples || scratchOut.size < samples) { scratchIn = DoubleArray(samples); scratchOut = DoubleArray(samples) }
-            decode(inputBuffer, samples)
-            levels.add(scratchIn, frames, current.channels, current.sampleRate)
             val eq = equalizer
             if (eq !== appliedEqualizer) { current.setEqualizer(eq); appliedEqualizer = eq }
             val gain = trackGainDb
@@ -114,9 +113,26 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
                 else trans.spec?.let { current.setMixTransition(it) }
                 appliedTransitionSeq = trans.seq
             }
+            val capture = SceneSpectrum.enabled && SceneSpectrum.active === spectrum
+            val copy = !isFloat && !capture && current.transparent
+            if (!copy || levels.wanted) {
+                decode(inputBuffer, samples)
+                levels.add(scratchIn, frames, current.channels, current.sampleRate)
+            }
+            if (copy) {
+                val bytes = frames * frameSize
+                inputBuffer.position(start)
+                val limit = inputBuffer.limit()
+                inputBuffer.limit(start + bytes)
+                val out = replaceOutputBuffer(bytes)
+                current.copy16(inputBuffer, out)
+                inputBuffer.limit(limit)
+                out.flip()
+                spectrum.add(scratchOut, frames, current.channels, current.sampleRate, false)
+                return
+            }
             val produced = current.process(scratchIn, frames, scratchOut)
-            spectrum.add(scratchOut, produced, current.channels, current.sampleRate,
-                SceneSpectrum.enabled && SceneSpectrum.active === spectrum)
+            spectrum.add(scratchOut, produced, current.channels, current.sampleRate, capture)
             if (produced > 0) encode(replaceOutputBuffer(produced * frameSize), scratchOut, produced * current.channels).flip()
         } catch (error: Throwable) {
             // The audio must keep playing: stop processing and copy from here on. Nothing about the track is logged.
@@ -161,7 +177,7 @@ class EffectsAudioProcessor : BaseAudioProcessor() {
 
     private fun encode(out: ByteBuffer, source: DoubleArray, samples: Int): ByteBuffer {
         if (isFloat) for (i in 0 until samples) out.putFloat(source[i].toFloat())
-        else for (i in 0 until samples) out.putShort(Math.round(source[i] * 32768.0).coerceIn(-32768L, 32767L).toShort())
+        else for (i in 0 until samples) out.putShort(toPcm16(source[i]))
         return out
     }
 }

@@ -40,6 +40,17 @@ enum SocialWire {
         id.utf8.count == 11 && id.range(of: "^[a-zA-Z0-9_-]{11}$", options: .regularExpression) != nil
     }
 
+    /// Cover hosts accepted for songs that other people share.
+    static func cover(_ raw: String) -> Bool {
+        guard let url = URLComponents(string: raw), url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
+              let host = url.host?.lowercased() else { return false }
+        return [".ytimg.com", ".googleusercontent.com", ".ggpht.com"].contains { host.hasSuffix($0) }
+    }
+    static func cover(video: String?) -> String? {
+        guard let video, Self.video(video) else { return nil }
+        return "https://i.ytimg.com/vi/" + video + "/hqdefault.jpg"
+    }
+
     static func song(_ track: Track?) -> YouTubeSong? {
         guard let track, track.source == "youtube", video(track.videoId) else { return nil }
         return YouTubeSong(videoId: track.videoId, title: track.title, artists: track.artists,

@@ -41,8 +41,9 @@ async function participant(openLibrary, api, name, list, titles, bio, color, eff
   await page.locator('.of-extra > summary').click()
   await field(page, 'Mostrar en mi perfil').check()
   await field(page, 'Permitir que la sigan').check()
-  await button(page, 'Compartir playlist').click()
+  await page.locator('.of-sheet-collection').getByRole('button', { name: 'Compartir playlist', exact: true }).click()
   await expect(page.locator('.of-social').getByText('2 canciones · Actualización automática')).toBeVisible()
+  await button(page, 'Cerrar selector de playlists').click()
   const me = await post(api + '/v1/me', {}, session)
   await post(api + '/v1/profile/update', {
     version: me.version, home: true, bio, mood: { color, effect, intensity: 85, speed: 1 },
@@ -71,6 +72,20 @@ async function visitFriend(reader, author, visible) {
   const list = page.locator('.of-row').filter({ hasText: author.list })
   if (visible) {
     await expect(page.locator('.of-social')).toContainText(author.recent)
+    if (check) {
+      const profile = await page.locator('.of-profile .of-hero').elementHandle()
+      const drawer = page.locator('.of-drawer')
+      await button(page, 'Amigos').click()
+      await expect(drawer.locator('.of-person').filter({ hasText: author.name })).toBeVisible()
+      await expect.poll(() => drawer.evaluate(el => {
+        const end = getComputedStyle(el).getPropertyValue('--of-drawer-end')
+        const base = document.querySelector('.of-profile')
+        return !!end && !!base && end === getComputedStyle(base).getPropertyValue('--of-bg')
+      })).toBe(true)
+      await button(page, 'Cerrar Amigos').click()
+      await expect(drawer).toHaveCount(0)
+      expect(await profile.evaluate(el => el.isConnected)).toBe(true)
+    }
     await list.click()
     await expect(button(page, 'Seguir playlist')).toBeVisible()
     await expect(button(page, 'Guardar copia')).toHaveCount(0)
@@ -134,9 +149,10 @@ async function verifyRecovery(author, reader, api, openLibrary) {
   await expect(playlist(fresh)).toHaveCount(0)
   await expect(fresh.locator('.of-social')).not.toContainText(author.recent)
   await author.enterAgain(fresh)
-  await button(fresh, 'Tu música').click()
-  await expect(playlist(fresh)).toBeVisible()
   await button(fresh, 'Mi perfil').click()
+  await button(fresh, 'Compartir playlist').click()
+  await expect(fresh.locator('.of-sheet-collection .of-row').filter({ hasText: author.list })).toBeVisible()
+  await button(fresh, 'Cerrar selector de playlists').click()
   await playlist(fresh).click()
   await button(fresh, 'Retirar').click()
   const [response] = await Promise.all([
@@ -150,8 +166,9 @@ async function verifyRecovery(author, reader, api, openLibrary) {
   await expect(page.locator('.of-social')).not.toContainText(author.list)
   await expect(page.locator('a[href^="/playlist/"]').filter({ hasText: author.list })).toHaveCount(0)
   await fresh.bringToFront()
-  await button(fresh, 'Tu música').click()
-  await expect(playlist(fresh)).toBeVisible()
+  await button(fresh, 'Mi perfil').click()
+  await button(fresh, 'Compartir playlist').click()
+  await expect(fresh.locator('.of-sheet-collection .of-row').filter({ hasText: author.list })).toBeVisible()
   console.log('El invitado no vio la lista. Nadia la recuperó en otro equipo y pudo retirarla sin perder la copia privada.')
   await fresh.close()
 }

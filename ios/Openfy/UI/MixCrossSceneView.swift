@@ -90,9 +90,7 @@ struct MixCrossSceneView: View {
 
     @Environment(\.openfyColors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #if os(macOS)
     @Environment(\.scenePhase) private var scenePhase
-    #endif
     @State private var clock = MixVisualClock()
     @State private var outTint: String?
     @State private var inTint: String?
@@ -103,7 +101,7 @@ struct MixCrossSceneView: View {
         #if os(macOS)
         let timelinePaused = frozen != nil || scenePhase != .active
         #else
-        let timelinePaused = frozen != nil
+        let timelinePaused = frozen != nil || scenePhase == .background
         #endif
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: timelinePaused)) { _ in
             let elapsed = frozen.map { $0 * snapshot.duration } ?? clock.sample(snapshot)
@@ -273,16 +271,14 @@ struct MixCrossBackground: View {
     let frozen: Double?
 
     @Environment(\.colorScheme) private var scheme
-    #if os(macOS)
     @Environment(\.scenePhase) private var scenePhase
-    #endif
     @State private var clock = MixVisualClock()
 
     var body: some View {
         #if os(macOS)
         let timelinePaused = frozen != nil || scenePhase != .active
         #else
-        let timelinePaused = frozen != nil
+        let timelinePaused = frozen != nil || scenePhase == .background
         #endif
         TimelineView(.animation(minimumInterval: 1.0 / 60, paused: timelinePaused)) { _ in
             let elapsed = frozen.map { $0 * snapshot.duration } ?? clock.sample(snapshot)

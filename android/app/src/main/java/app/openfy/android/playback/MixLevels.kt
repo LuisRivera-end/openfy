@@ -17,7 +17,11 @@ class LevelMeter {
     private var sum = 0.0
     private var frames = 0
 
+    /** False while the buffer is full because nobody reads it: [add] would drop every level. */
+    val wanted: Boolean get() = written.get() - read.get() < SIZE
+
     fun add(samples: DoubleArray, frameCount: Int, channels: Int, sampleRate: Int) {
+        if (!wanted) return
         val every = max(1, sampleRate * MixConstants.ENDING_SAMPLE_MS / 1000)
         var i = 0
         repeat(frameCount) {

@@ -1,5 +1,6 @@
 package app.openfy.android.ui
 
+import app.openfy.android.social.SocialState
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
@@ -256,6 +257,8 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
             recentSongs = if (contexts.isEmpty()) recentHomeSongs(listening, contents.songs) else emptyList())
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope,SharingStarted.WhileSubscribed(5_000),LibraryState())
     val player=MutableStateFlow(PlayerState())
+    /** One Friends session for the process screen. Recreating the activity must not reconnect it. */
+    internal val social by lazy { SocialState(this, viewModelScope) }
     internal val socialManual = MutableStateFlow(0L)
     internal val socialLink = MutableStateFlow<String?>(null)
     internal val socialPlaylistEdits = MutableSharedFlow<String>(extraBufferCapacity = 64)
@@ -1759,6 +1762,7 @@ class OpenfyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     override fun onCleared() {
+        social.release()
         networkRefreshJob?.cancel()
         lyricsJob?.cancel()
         if (networkCallbackRegistered) {

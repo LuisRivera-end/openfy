@@ -31,6 +31,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
@@ -66,6 +67,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,6 +82,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -432,6 +435,10 @@ internal data class QueueSnapshotState(
 class PlaybackService : MediaLibraryService() {
     private val app get() = application as OpenfyApplication
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // The checkpoint and transition loops sleep until a player event or a settings change when there is nothing to do.
+    private val checkpointWake = Channel<Unit>(Channel.CONFLATED)
+    private val monitorWake = Channel<Unit>(Channel.CONFLATED)
+    private val wakeModeJobs = HashMap<ExoPlayer, Job>()
     private val recovery = QueueRecovery()
     private var pendingRecovery: Job? = null
     private var confirmPlayback: Job? = null
@@ -527,6 +534,7 @@ class PlaybackService : MediaLibraryService() {
     private var fadingOutDeck: ExoPlayer? = null
     private var fadingOutEffects: EffectsController? = null
     private var isTransitionActive = false
+        set(value) { field = value; updatePace() }
     private var transitionEndElapsedMs = 0L
     private var suppressActiveCallbacks = false
 
@@ -618,6 +626,7 @@ class PlaybackService : MediaLibraryService() {
         val roundSnapshot: List<MediaItem>? = null,
     )
     private var preloadedTarget: PreloadTarget? = null
+        set(value) { field = value; updatePace() }
     private var preloadedPlan: TransitionPlan? = null
     private var failedPreloadKey: String? = null
 
@@ -1215,11 +1224,17 @@ class PlaybackService : MediaLibraryService() {
         // Listening telemetry & snapshot persist loop
         scope.launch {
             restore?.join()
-            var ticks = 0
+            var persistedAt = SystemClock.elapsedRealtime()
             while (isActive) {
+                // Nothing advances while paused; a player event brings the next checkpoint.
+                if (!activeDeck.isPlaying) withTimeoutOrNull(CHECKPOINT_IDLE_MS) { checkpointWake.receive() }
                 delay(1000)
                 recordListening()
-                if (++ticks % 5 == 0) persist()
+                val now = SystemClock.elapsedRealtime()
+                if (!activeDeck.isPlaying || now - persistedAt >= 5_000L) {
+                    persist()
+                    persistedAt = now
+                }
             }
         }
 
@@ -1230,7 +1245,8 @@ class PlaybackService : MediaLibraryService() {
             restore?.join()
             while (isActive) {
                 val nextDelayMs = monitorTransition()
-                delay(nextDelayMs)
+                if (nextDelayMs < MONITOR_IDLE_MS) delay(nextDelayMs)
+                else withTimeoutOrNull(nextDelayMs) { monitorWake.receive() }
             }
         }
     }
@@ -1315,10 +1331,48 @@ class PlaybackService : MediaLibraryService() {
             .setAudioAttributes(attrs, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(false)
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // The playback loop runs when the AudioTrack needs data instead of every 10 ms: most of the cost of
+            // listening with the screen off. Decks use the stock sink, which reports its buffer as this requires.
+            // Mixes go back to the regular loop, see updatePace.
+            .experimentalSetDynamicSchedulingEnabled(true)
             .build()
             .also { player ->
                 player.resetUnshuffledOrder()
             }
+
+    /**
+     * A mix lines both songs up by their reported positions, which a player only refreshes when its loop runs. Keep the
+     * regular 10 ms loop from the preload to the end of the mix.
+     */
+    private fun updatePace() { EffectsAudioRenderer.steady = isTransitionActive || preloadedTarget != null }
+
+    private fun wakeLoops() {
+        checkpointWake.trySend(Unit)
+        monitorWake.trySend(Unit)
+    }
+
+    /** Holds the Wi-Fi lock only while the current or the next song of [deck] has to come from the network. */
+    private fun updateWakeMode(deck: ExoPlayer) {
+        wakeModeJobs.remove(deck)?.cancel()
+        val next = deck.nextMediaItemIndex.takeIf { it in 0 until deck.mediaItemCount }?.let(deck::getMediaItemAt)
+        val remote = listOfNotNull(deck.currentMediaItem, next)
+            .filter { it.localConfiguration?.uri?.scheme != "file" }
+        if (remote.isEmpty()) {
+            deck.setWakeMode(C.WAKE_MODE_LOCAL)
+            return
+        }
+        deck.setWakeMode(C.WAKE_MODE_NETWORK)
+        wakeModeJobs[deck] = scope.launch {
+            val downloaded = withContext(Dispatchers.IO) { remote.all(::isDownloaded) }
+            if (downloaded) deck.setWakeMode(C.WAKE_MODE_LOCAL)
+        }
+    }
+
+    private fun isDownloaded(item: MediaItem): Boolean = runCatching {
+        val key = item.localConfiguration?.customCacheKey ?: return false
+        val length = ContentMetadata.getContentLength(app.cache.getContentMetadata(key))
+        length > 0 && app.cache.isCached(key, 0, length)
+    }.getOrDefault(false)
 
     private fun ExoPlayer.resetUnshuffledOrder() {
         setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(mediaItemCount))
@@ -1333,6 +1387,14 @@ class PlaybackService : MediaLibraryService() {
             onPlayerSetPlayWhenReady(deck, false)
             // Use the same next-round and shuffle rules as the transport controls.
             onPlayerSeekToNext(deck)
+        }
+
+        override fun onEvents(player: Player, events: Player.Events) {
+            wakeLoops()
+            if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED,
+                    Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)) {
+                updateWakeMode(deck)
+            }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -2144,6 +2206,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun updateMixesTransitions() {
+        monitorWake.trySend(Unit)
         MixSceneStore.setMixesTransitions(canMixTransitions())
     }
 
@@ -2223,7 +2286,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun monitorTransition(): Long {
-        if (sleepBlocksMixing) return 200L
+        if (sleepBlocksMixing) return MONITOR_IDLE_MS
         if (restore?.isActive == true || suppressActiveCallbacks) return 200L
         val settings = app.effectsSettings.state.value
         val videoTransitionsOff = isVideoTransitionsOff()
@@ -2231,12 +2294,13 @@ class PlaybackService : MediaLibraryService() {
             if ((settings.transitionMode == TransitionMode.Off || videoTransitionsOff) && preloadedTarget != null) {
                 cancelPreloadOnly()
             }
-            return 200L
+            return if (settings.transitionMode == TransitionMode.Off && !isTransitionActive) MONITOR_IDLE_MS else 200L
         }
-        if (!activeDeck.isPlaying || activeDeck.playbackState != Player.STATE_READY) return 200L
+        // Every way out of these states raises a player event or a settings change, which wakes the loop.
+        if (!activeDeck.isPlaying || activeDeck.playbackState != Player.STATE_READY) return MONITOR_IDLE_MS
         if (activeDeck.repeatMode == Player.REPEAT_MODE_ONE) {
             if (preloadedTarget != null) cancelPreloadOnly()
-            return 200L
+            return MONITOR_IDLE_MS
         }
 
         val count = activeDeck.mediaItemCount
@@ -3531,6 +3595,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        EffectsAudioRenderer.steady = false
         videoStart.cancel()
         cancelRecovery()
         SleepTimerStore.set(SleepTimerState.Off)
@@ -3571,6 +3636,9 @@ class PlaybackService : MediaLibraryService() {
 
     companion object {
         private const val TAG = "PlaybackService"
+        // Safety nets: both loops are normally woken by an event.
+        private const val CHECKPOINT_IDLE_MS = 60_000L
+        private const val MONITOR_IDLE_MS = 5_000L
         /** Time for a speed change to be heard, and for the positions of a new player to settle. */
         private const val ALIGN_SETTLE_MS = 500L
         private const val QUICK_FADE_MS = 1000L

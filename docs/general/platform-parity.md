@@ -1,6 +1,6 @@
 # Paridad entre plataformas
 
-> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS, macOS (beta) | **Tipo:** Regla y registro | **Estado:** Panel lateral de Amigos · Vigente para 1.0.0 pre-release con perfiles de artista, eventos, fragmentos de perfil, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
+> **Categoría:** General · Reglas multiplataforma | **Plataformas:** Web/PWA, Windows, Android, iOS, macOS (beta) | **Tipo:** Regla y registro | **Estado:** Panel de Amigos sobre la página activa · Vigente para 1.0.0 pre-release con perfiles de artista, eventos, fragmentos de perfil, editor y caché de Amigos | **Código:** `tests/fixtures/*-contract.json`, `shared/utils/`
 
 Los [canales de actualización](../system/release-channels.md) comparten la selección de versiones. Windows, Android, iPhone y web/PWA en Windows o Linux muestran «1.0.0 pre-release» en el canal estable. Solo macOS usa el canal beta y una publicación separada. El instalador de Android exige además un código creciente. Windows admite un feed local explícito. La PWA sigue al servidor, también en Linux, y no consulta GitHub para instalar paquetes.
 
@@ -17,7 +17,11 @@ Las cuatro plataformas calculan los tonos de la imagen con `artist-theme-contrac
 
 ## Amigos
 
-`friendsPanel` define la apertura a la derecha con un máximo de 408 unidades, sin acceso directo a «Tu música». Compartir una playlist desde el perfil abre el mismo diálogo en las cuatro plataformas. El ancho se adapta al espacio seguro del dispositivo. En Windows se reserva espacio para la píldora y en móviles se aprovecha la pantalla estrecha. Los enlaces directos siguen abriendo el destino completo.
+Windows presenta el panel, la búsqueda, las relaciones y los perfiles con WinUI. Los efectos de fondo se dibujan con las animaciones de Windows y las imágenes utilizan los mismos fotogramas JPEG. Android hace lo mismo con Compose e iOS con SwiftUI. En iOS la sesión se ejecuta en JavaScriptCore y el banner generado usa Core Animation. Su versión nativa compila y pasa las pruebas en el simulador. Falta medirla y usarla en un iPhone. La explicación de la sesión privada menciona Discord solo en Windows y en la web ancha, no en los móviles. En los tres, los formularios, Conectar cerca y las playlists conservan una vista web temporal. La web mantiene el panel compartido. Esta diferencia de presentación conserva las reglas de sesión, audiencia y actividad. El almacenamiento protegido de Windows queda vinculado al usuario local del sistema y el de Android a una clave de Android Keystore y el de iOS a una clave del llavero. El botón Atrás de Android cierra primero el cuadro abierto, después el panel o la pantalla interior y, en la raíz, Amigos.
+
+`friendsPanel.contrast` fija la elección de texto blanco o negro en perfiles con banner. En el marco de escritorio, Clay conserva el color claro u oscuro del perfil y adapta los controles.
+
+`friendsPanel` define la apertura a la derecha con un máximo de 408 unidades, sin acceso directo a «Tu música». Compartir una playlist desde el perfil abre el mismo diálogo en las cuatro plataformas. `keepsPage` conserva la página de origen al desplegar y cerrar el panel, incluidos el perfil y el borrador de edición. `styles` conserva el estilo del dispositivo en las cuatro plataformas. En Glass, el desenfoque depende del soporte y la transparencia del sistema. En Clay se reserva espacio alrededor del panel cuando cabe. Minimal usa una superficie plana y un borde fino. `profilePalette` extiende los colores del perfil al panel, a la búsqueda y a Conectar cerca. El ancho se adapta al espacio seguro del dispositivo. En Windows se reserva espacio para la píldora flotante, salvo en Minimal, donde el reproductor tiene su propia fila, y en móviles se aprovecha la pantalla estrecha. Los enlaces directos siguen abriendo el destino completo.
 
 [Openfy Social](../system/social.md) aplica las mismas reglas de cuentas, privacidad, presencia, bloqueo, permisos de playlist, protección de biblioteca y conservación de archivos locales. `tests/fixtures/social-contract.json` comprueba las audiencias, las caducidades, la exclusión de pistas locales, las invitaciones y los destinos de enlaces. Se ejecuta con Vitest, `SocialTests.cs`, `SocialTest.kt` y `SocialTests.swift`. El cliente de las cuatro plataformas comparte `social/client/` y `social/shared/`. La cuenta es opcional y el servicio se resuelve automáticamente. `sharing` fija el origen oficial, la audiencia inicial, los límites de espera y el encuadre. `playlistCache` fija el orden de las referencias, los límites de memoria y la revalidación en primer plano. Una respuesta sin cambios solo reutiliza canciones después de verificar la audiencia. Los archivos importados se excluyen antes de elaborar la lista.
 
@@ -84,6 +88,7 @@ La auditoría del 2026-12-24 se hizo leyendo el código de las cuatro plataforma
 | Artistas y álbumes en «Más reproducidas» | Android e iOS los muestran además de las canciones. Web y Windows no |
 | Reordenar canciones de una playlist | Android solo ofrece «Mover arriba» y «Mover abajo». No permite arrastrarlas |
 | «Reintentar» en errores que no son de reproducción | iOS explica el motivo en una alerta del sistema, pero no repite la operación. Las demás sí. Ver [Alertas](alerts.md) |
+| Envío del historial al PC en segundo plano | Android lo agrupa cada 5 minutos mientras suena. iOS lo envía tras cada guardado. Ver [Sincronización local](../system/lan-sync.md#preferencias-y-telemetría) |
 | Idioma de algunos mensajes en Android | Los avisos de sincronización, actualizaciones y datos (`sync/`, `updates/`, `data/`) siguen solo en español |
 
 ### Estudio de Escenas en iOS y Android

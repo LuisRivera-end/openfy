@@ -1,6 +1,12 @@
 # Temas (Colorful Openfy)
 
-> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android | **Tipo:** Arquitectura y referencia | **Estado:** Vigente (0.9.0) | **Código:** `shared/themes/*.json`, `shared/palette/presets.json`, `shared/utils/palette.ts`, `shared/utils/theme-colors.ts`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
+> **Categoría:** General · Temas | **Plataformas:** Web/PWA, Windows, Android e iOS (Amigos) | **Tipo:** Arquitectura y referencia | **Estado:** Vigente · Estilos de Amigos en 1.0.0 pre-release | **Código:** `shared/themes/*.json`, `shared/palette/presets.json`, `shared/utils/palette.ts`, `shared/utils/theme-colors.ts`, `shared/types/theme.ts`, `scripts/generate-themes.mjs`
+
+## Amigos
+
+El panel y los formularios usan el estilo activo en Windows, web/PWA, Android e iOS. En un perfil, los colores vienen de su banner. Clásico usa el degradado del perfil. Glass incorpora cristal tintado con un fondo opaco de reserva cuando el sistema limita la transparencia. Clay usa contornos redondeados y relieve. Minimal usa un fondo liso, bordes finos y controles de radio reducido. Al salir se recuperan los colores del equipo. Ver [Amigos](../system/social.md).
+
+En Social, el fondo que se obtiene del banner determina si conviene texto negro o blanco. Se comparan ambos contrastes mediante luminancia relativa. La web y Windows conservan la base del perfil al calcular el relieve de Clay con `profileClayTint`. El mismo cálculo se ejecuta en la web y en la sesión Node local de Windows. La tinta principal y los iconos siguen el resultado. El texto secundario se ajusta hacia esa tinta y las superficies de los controles se ajustan solo si es necesario. El contrato `friendsPanel.contrast` exige 4,5:1 para texto y 3:1 para el contorno del buscador. En Android e iOS el perfil y el panel usan la misma elección de tinta con la interfaz compartida. El límite de luminancia de 0,08 descrito en la sección de discos y artistas se mantiene en esas páginas.
 
 ## Estilo y color (0.9.0, Colorful Lote 4)
 

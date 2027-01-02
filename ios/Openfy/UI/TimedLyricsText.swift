@@ -8,15 +8,13 @@ struct TimedLyricsText: View {
     let clock: LyricsClock
     let ink: Color
     let reduceMotion: Bool
-    #if os(macOS)
     @Environment(\.scenePhase) private var scenePhase
-    #endif
 
     private var timelinePaused: Bool {
         #if os(macOS)
         return !clock.playing || scenePhase != .active
         #else
-        return !clock.playing
+        return !clock.playing || scenePhase == .background
         #endif
     }
 

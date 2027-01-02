@@ -55,6 +55,14 @@ final class AudioEffects {
             })
     }
 
+    /// Library scans wait here while music plays, often for hours with the screen off. Wake seldom and let iOS group it.
+    func waitForIdle(lowPower: Bool = false) async throws {
+        while rendering || lowPower && ProcessInfo.processInfo.isLowPowerModeEnabled {
+            try await Task.sleep(for: .seconds(15), tolerance: .seconds(10))
+        }
+        try Task.checkCancellation()
+    }
+
     var rendering: Bool {
         decks.contains { deck in
             guard let timebase = deck.item?.timebase else { return false }

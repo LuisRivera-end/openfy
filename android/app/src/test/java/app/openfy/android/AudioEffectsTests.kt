@@ -169,6 +169,55 @@ class AudioEffectsTests {
         assertTrue(processor.isEnded)
     }
 
+    /** The direct copy used while every effect is off must be indistinguishable from the full chain, switches included. */
+    @Test fun directCopyMatchesTheFullChainAcrossLiveChanges() {
+        for (channels in 1..2) {
+            val rate = 44100
+            val format = androidx.media3.common.audio.AudioProcessor.AudioFormat(rate, channels, androidx.media3.common.C.ENCODING_PCM_16BIT)
+            val processor = EffectsAudioProcessor()
+            processor.configure(format)
+            processor.flush(androidx.media3.common.audio.AudioProcessor.StreamMetadata.DEFAULT)
+            val reference = EffectsEngine(rate, channels).also { it.setEqualizer(EqParams.OFF); it.setNormalizationDb(0.0) }
+            val eq = EqParams(true, -2.0, DoubleArray(10) { if (it % 2 == 0) 4.0 else -3.0 })
+            val random = java.util.Random(7)
+            val expected = ArrayList<Short>()
+            val received = ArrayList<Short>()
+            fun collect() { val o = processor.output; while (o.remaining() >= 2) received += o.short }
+            val resting = HashSet<Int>()
+            repeat(900) { step ->
+                when (step) {
+                    200 -> { processor.setEqualizer(eq); reference.setEqualizer(eq) }
+                    350 -> { processor.setEqualizer(EqParams.OFF); reference.setEqualizer(EqParams.OFF) }
+                    500 -> { processor.setTrackGainDb(5.0); reference.setNormalizationDb(5.0) }
+                    600 -> { processor.setTrackGainDb(0.0); reference.setNormalizationDb(0.0) }
+                    700 -> { processor.setForceLimiter(true); reference.setForceLimiter(true) }
+                    720 -> { processor.setForceLimiter(false); reference.setForceLimiter(false) }
+                }
+                if (reference.transparent) resting += step
+                // Shorter and longer than the delay line. The limiter takes about 2 s to release, so each state lasts longer.
+                val frames = 1 + random.nextInt(if (step % 3 == 0) 60 else 4000)
+                val shorts = ShortArray(frames * channels) { (random.nextInt(65536) - 32768).toShort() }
+                val input = ByteBuffer.allocateDirect(shorts.size * 2).order(ByteOrder.nativeOrder())
+                shorts.forEach { input.putShort(it) }
+                input.flip()
+                processor.queueInput(input)
+                assertEquals(0, input.remaining())
+                collect()
+                val out = DoubleArray(shorts.size)
+                val produced = reference.process(DoubleArray(shorts.size) { shorts[it] / 32768.0 }, frames, out)
+                for (i in 0 until produced * channels) expected += toPcm16(out[i])
+            }
+            processor.queueEndOfStream(); collect()
+            val tail = DoubleArray(reference.lookaheadFrames * channels)
+            val rest = reference.drain(tail)
+            for (i in 0 until rest * channels) expected += toPcm16(tail[i])
+            // The copy comes back after every effect is switched off again.
+            assertTrue("$resting", resting.containsAll(listOf(199, 499, 699, 899)))
+            assertTrue((210..349).none { it in resting } && (501..599).none { it in resting })
+            assertEquals(expected, received)
+        }
+    }
+
     @Test fun unsupportedEncodingIsInactiveNotAnError() {
         val processor = EffectsAudioProcessor()
         val out = processor.configure(androidx.media3.common.audio.AudioProcessor.AudioFormat(44100, 2, androidx.media3.common.C.ENCODING_PCM_24BIT))

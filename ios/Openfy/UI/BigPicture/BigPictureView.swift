@@ -347,7 +347,7 @@ struct BigPictureView: View {
                 let scenesAnimating = playingNow && ambientMotion && !reduceMotion && scenePhase == .active
                 let scenesReducedWords = reduceMotion || !ambientMotion || !interfaceAnimations
 
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !(isScenes && !usesStudio && playingNow && hasSynced))) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !(isScenes && !usesStudio && playingNow && hasSynced && scenePhase != .background))) { timeline in
                     let livePos = livePosition(at: timeline.date)
                     let currentSection = KineticLyrics.sceneAt(sections: cachedSections, position: livePos)
                     let scenesPalette = ScenesPaletteEngine.resolve(scene: currentSection.scene, cover: sampledCoverTint)

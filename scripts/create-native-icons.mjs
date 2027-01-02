@@ -76,10 +76,19 @@ const icons = {
   keyboard: 'keyboard',
   monitor: 'monitor',
   hardDrive: 'hard-drive',
+  lightbulb: 'lightbulb',
   mail: 'mail',
   smartphone: 'smartphone',
   sun: 'sun',
   moon: 'moon',
+  people: 'users-round',
+  radio: 'radio',
+  pencil: 'pencil',
+  share: 'share-2',
+  shieldCheck: 'shield-check',
+  cloud: 'cloud',
+  flag: 'flag',
+  signOut: 'log-out',
 }
 
 function path([type, a]) {

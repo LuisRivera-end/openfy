@@ -98,7 +98,7 @@ public sealed partial class MainWindow
     private Brush PlaybackBackground(GlassBrush glass)
     {
         if (!Ui.IsClay) return PlaybackGlassEnabled ? glass : playbackFallback;
-        bool tinted = SocialPageOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
+        bool tinted = FrameTinted;
         return ClayVisuals.MoldedFill(ClayVisuals.EffectivePalette(tinted).Raised, tinted);
     }
 
@@ -123,7 +123,7 @@ public sealed partial class MainWindow
         // when transparency is disabled (or on opaque clay themes), paint solid backgrounds so no unblurred image or acrylic peeks through.
         if (Ui.IsClay)
         {
-            bool tinted = SocialPageOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
+            bool tinted = FrameTinted;
             sidebarShell.Background = ClayVisuals.MoldedFill(ClayVisuals.ChromeFill(tinted), tinted);
             return;
         }
@@ -136,6 +136,8 @@ public sealed partial class MainWindow
     {
         playerPill.Background = PlaybackBackground(playerGlass);
         sidePanel.Background = SidePanelBackground();
+        if (Ui.IsGlass && friendsDrawer && socialLayer != null && socialBrowser == null)
+            socialLayer.Background = PlaybackGlassEnabled ? sidePanelGlass : drawerColors?.Panel ?? Ui.Brush(Ui.P.Surface);
         ApplySidebarBackground();
         if (topbarScrollBackdrop != null)
         {
@@ -150,8 +152,9 @@ public sealed partial class MainWindow
         ApplyTopBarStyle();
     }
 
-    /// <summary>Artist pages show their header art through the top bar, unless transparency is off (setting or system).</summary>
-    private bool TopBarGlass => (SocialPageOpen ? profileTint != null : ArtistSurfacePage) && PlaybackGlassEnabled;
+    private bool FrameTinted => SocialPageOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
+    private bool BannerTopBar => SocialPageOpen ? profileTint != null : ArtistSurfacePage;
+    private bool TopBarGlass => BannerTopBar && PlaybackGlassEnabled;
 
     private void UpdateFrameTint()
     {
@@ -163,9 +166,9 @@ public sealed partial class MainWindow
             var theme = artistTheme ?? PendingArtistTheme;
             tint = new(theme.Base, theme.Surface, ArtistSecondaryText, theme.Deep);
         }
-        bool tinted = SocialPageOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
-        ClayTint? clayTint = Ui.IsClay && tinted && !model.ContentLoading && model.PageLoadError.Length == 0
-            ? ClayTint.From(tint.Background)
+        bool tinted = FrameTinted;
+        ClayTint? clayTint = Ui.IsClay && tinted && (SocialPageOpen || !model.ContentLoading && model.PageLoadError.Length == 0)
+            ? SocialPageOpen && profilePalette != null ? ProfileClayTint(profilePalette) : ClayTint.From(tint.Background)
             : null;
         bool clayTintChanged = Ui.IsClay && ClayVisuals.SetActiveTint(clayTint);
         // Album and artist colours replace the theme atmosphere.
@@ -195,8 +198,8 @@ public sealed partial class MainWindow
             ? ArtistThemes.Color(clayPalette.Text)
             : Ui.Brush(tinted ? (Ui.IsMinimal ? MinimalVisuals.TintedText : ThemePalette.Classic.Text) : Ui.P.Text).Color;
 
-        if (profileLight)
-            white = text = ArtistThemes.Color("#14161a");
+        if (SocialPageOpen && profileTint != null)
+            white = text = profileLight ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White;
         var sideDark = tinted && ThemeStartup.Light ? Themes.Get(ThemeStartup.Theme, "dark") : null;
         var sidePalette = Ui.IsClay ? ClayVisuals.EffectivePalette(tinted) : sideDark ?? Ui.P;
         if (Ui.IsMinimal)
@@ -240,7 +243,7 @@ public sealed partial class MainWindow
         queueDragSurface.Color = ArtistThemes.Color(sidePalette.DragSurface);
         queueFocus.Color = ArtistThemes.Color(sidePalette.FocusSoft);
         }
-        if (profileTint != null)
+        if (profileTint != null && clayPalette == null)
         {
             panelMuted.Color = ArtistThemes.Color(profileTint.Muted);
             panelHairline.Color = playerHairline.Color = topbarControlBorder.Color =
@@ -252,7 +255,7 @@ public sealed partial class MainWindow
         var background = ArtistThemes.Color(tint.Background);
         var surface = ArtistThemes.Color(tint.Surface);
         var darkPlayerBase = sideDark != null ? ArtistThemes.Color(Ui.IsClay ? sideDark.PlayerGlass : ThemePalette.Classic.PlayerGlass) : NeutralPlayerGlass;
-        frameTintEnd = new(background, surface, ArtistThemes.Color(tint.Muted), ArtistThemes.Color(Ui.IsMinimal && tinted ? MinimalVisuals.TintedLine : tint.Edge),
+        frameTintEnd = new(background, surface, ArtistThemes.Color(clayPalette?.TextMuted ?? tint.Muted), ArtistThemes.Color(Ui.IsMinimal && tinted ? MinimalVisuals.TintedLine : tint.Edge),
             tinted ? surface : ArtistThemes.Color(Ui.IsClay ? Ui.P.Raised : ThemePalette.WithAlpha(Ui.P.Overlay, 0x0C)),
             tinted ? background : NeutralSidebarGlass,
             profileTint != null || Ui.IsMinimal ? surface : tinted ? ArtistThemes.Mix(darkPlayerBase, background, .70) : NeutralPlayerGlass,
@@ -375,7 +378,7 @@ public sealed partial class MainWindow
         topbarScrollGlass.TintColor = topbarScrollGlass.FallbackColor = baseColor;
         topbarScrollFill.Color = Color.FromArgb(0xFF, baseColor.R, baseColor.G, baseColor.B);
         topbarArtistPlayInk.Color = profileLight ? ArtistThemes.Color("#14161a") : deep;
-        if (Ui.IsClay && topbarScrollBackdrop != null && ArtistSurfacePage)
+        if (Ui.IsClay && topbarScrollBackdrop != null && BannerTopBar)
             topbarScrollBackdrop.Background = Ui.Brush(ClayVisuals.ActiveTint?.Slab ?? (theme ?? PendingArtistTheme).Base);
         StateBrushes.Refresh();
     }
@@ -472,7 +475,7 @@ public sealed partial class MainWindow
     // when the page changes, so their state overrides are registered once (StyleTopBar) and only recoloured here.
     private void ApplySearchBoxStyle(TextBox input)
     {
-        if (Ui.IsClay) { ClayVisuals.StyleInput(input, AlbumSurfacePage || ArtistSurfacePage); return; }
+        if (Ui.IsClay) { ClayVisuals.StyleInput(input, FrameTinted); return; }
         input.CornerRadius = new(Ui.IsMinimal ? MinimalVisuals.ControlRadius : Ui.IsClay ? 22 : 12);
         input.BorderThickness = new(1);
         bool glass = TopBarGlass;
@@ -509,7 +512,7 @@ public sealed partial class MainWindow
         }
         if (Ui.IsClay)
         {
-            ClayVisuals.StyleButton(button, AlbumSurfacePage || ArtistSurfacePage, selected: settingsSelected);
+            ClayVisuals.StyleButton(button, FrameTinted, selected: settingsSelected);
             if (button.Content is FrameworkElement content)
             {
                 Ui.Tint(content, button.Foreground);
@@ -518,7 +521,7 @@ public sealed partial class MainWindow
             }
             return;
         }
-        button.CornerRadius = new(button == topbarAvatar ? 18 : button == topbarBack ? 22 : Ui.IsClay ? 19 : 12);
+        button.CornerRadius = new(button == socialEntry ? 19 : button == topbarAvatar ? 18 : button == topbarBack ? 22 : Ui.IsClay ? 19 : 12);
         button.BorderThickness = new(1);
         bool glass = TopBarGlass;
         bool tinted = frameTintTarget?.Tinted == true;
@@ -538,7 +541,7 @@ public sealed partial class MainWindow
 
     private void ApplyTopBarStyle()
     {
-        bool tinted = SocialPageOpen ? profileTint != null : AlbumSurfacePage || ArtistSurfacePage;
+        bool tinted = FrameTinted;
         UpdateClayTopbarChrome(tinted);
         if (Ui.IsClay)
         {
@@ -549,29 +552,30 @@ public sealed partial class MainWindow
         if (search != null) ApplySearchBoxStyle(search);
         if (topbarImport != null) ApplyTopBarButtonStyle(topbarImport);
         if (topbarAvatar != null) ApplyTopBarButtonStyle(topbarAvatar);
+        if (socialEntry != null) ApplyTopBarButtonStyle(socialEntry);
         if (topbarBack != null) ApplyTopBarButtonStyle(topbarBack);
     }
 
     private void UpdateTopBar()
     {
         if (topbarBack == null) return;
-        topbarBack.Visibility = (SocialPageOpen ? profileTint != null : ArtistSurfacePage) ? Visibility.Visible : Visibility.Collapsed;
+        topbarBack.Visibility = BannerTopBar ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(topbarBack, SocialPageOpen ? I18n.T("common.back") : I18n.T("common.backTo", ("label", I18n.T("nav.search"))));
         LayoutTopBarShortcut();
         ApplyTopBarStyle();
     }
 
-    private void StyleTopBar(TextBox input, Button import, Button avatar, Button back)
+    private void StyleTopBar(TextBox input, Button import, Button avatar, Button back, Button friends)
     {
         topbarImport = import; topbarAvatar = avatar; topbarBack = back;
         if (!Ui.IsClay)
         {
             StateBrushes.Register(input, SearchBoxStateKeys);
-            foreach (var button in new[] { import, avatar, back }) StateBrushes.Register(button, TopBarButtonStateKeys);
+            foreach (var button in new[] { import, avatar, back, friends }) StateBrushes.Register(button, TopBarButtonStateKeys);
         }
         UpdateTopBarGlassColors();
         Appearance.SetStyle(input, () => ApplySearchBoxStyle(input), preserveTemplate: true);
-        foreach (var button in new[] { import, avatar, back })
+        foreach (var button in new[] { import, avatar, back, friends })
             Appearance.SetStyle(button, () => ApplyTopBarButtonStyle(button));
     }
 }

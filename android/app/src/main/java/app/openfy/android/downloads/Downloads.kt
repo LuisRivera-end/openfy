@@ -57,7 +57,9 @@ class Downloads(private val app: OpenfyApplication) {
                     override fun onDownloadChanged(manager: DownloadManager, download: Download, error: Exception?) {
                         if (error != null) DiagnosticsLog.warn(TAG, "Download changed with error id=${download.request.id} state=${download.state}", error)
                         app.scope.launch { update(download,error) }
+                        followProgress(manager)
                     }
+                    override fun onInitialized(manager: DownloadManager) = followProgress(manager)
                     override fun onDownloadRemoved(manager: DownloadManager, download: Download) {
                         DiagnosticsLog.info(TAG, "Download removed id=${download.request.id}")
                         app.scope.launch {
@@ -74,10 +76,27 @@ class Downloads(private val app: OpenfyApplication) {
 
     init {
         app.scope.launch {
+            // Creating the manager resumes the transfers left from the last run.
+            delay(1500)
+            withContext(Dispatchers.Main) { followProgress(manager) }
+        }
+    }
+    private var progressJob: Job?=null
+    /** State changes arrive through the listener; only the bytes of a running transfer have to be polled. Main thread. */
+    private fun followProgress(manager: DownloadManager) {
+        if(progressJob!=null || manager.currentDownloads.none { it.state!=Download.STATE_COMPLETED }) return
+        progressJob=app.scope.launch {
             while(isActive) {
+                val current=withContext(Dispatchers.Main) {
+                    manager.currentDownloads.filter { it.state!=Download.STATE_COMPLETED }
+                }
+                for(download in current) update(download,null)
+                // Checked on the thread that runs the listener, so a transfer starting now is never missed.
+                val moving=withContext(Dispatchers.Main) {
+                    manager.currentDownloads.any { it.state in MOVING }.also { if(!it) progressJob=null }
+                }
+                if(!moving) return@launch
                 delay(1500)
-                val current=withContext(Dispatchers.Main) { manager.currentDownloads }
-                for(download in current) if(download.state!=Download.STATE_COMPLETED) update(download,null)
             }
         }
     }
@@ -267,6 +286,7 @@ class Downloads(private val app: OpenfyApplication) {
     }
     companion object {
         private const val TAG = "OpenfyDownloads"
+        private val MOVING = setOf(Download.STATE_DOWNLOADING,Download.STATE_RESTARTING,Download.STATE_REMOVING)
     }
 }
 

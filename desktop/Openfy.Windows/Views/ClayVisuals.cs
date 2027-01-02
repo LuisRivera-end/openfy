@@ -74,7 +74,8 @@ internal static class ClayVisuals
     private static ThemePalette BuildTintedPalette(ClayTint tint)
     {
         var d = DarkPalette;
-        string focus = MixHex(tint.Text, "#FFFFFF", .25);
+        bool light = tint.Text == "#000000";
+        string focus = light ? tint.Text : MixHex(tint.Text, "#FFFFFF", .25);
         return new(
             Bg: tint.Slab,
             Surface: tint.Surface,
@@ -82,7 +83,7 @@ internal static class ClayVisuals
             Raised: tint.Raised,
             RaisedAlt: MixHex(tint.Surface, tint.Raised, .60),
             Text: tint.Text,
-            TextStrong: MixHex(tint.Text, "#FFFFFF", .60),
+            TextStrong: light ? tint.Text : MixHex(tint.Text, "#FFFFFF", .60),
             TextMuted: tint.TextMuted,
             TextSubtle: tint.TextMuted,
             Accent: tint.Accent,
@@ -90,7 +91,7 @@ internal static class ClayVisuals
             AccentPressed: MixHex(tint.Accent, tint.Slab, .16),
             OnAccent: tint.OnAccent,
             Focus: focus,
-            Line: "#FFFFFF26",
+            Line: light ? "#00000026" : "#FFFFFF26",
             Overlay: tint.Text,
             Scrim: "#000000",
             Glass: d.Glass,
@@ -120,7 +121,7 @@ internal static class ClayVisuals
             AvatarInk: tint.Text,
             OnText: tint.OnAccent,
             GlassBorder: ThemePalette.WithAlpha(tint.Text, 0x73),
-            Danger: "#FF8A9A");
+            Danger: light ? "#9C1D29" : "#FF8A9A");
     }
 
     private static ClayTokens BuildTintedTokens(ClayTint tint) => new(
@@ -131,7 +132,7 @@ internal static class ClayVisuals
         tint.DropAmbient,
         tint.Highlight,
         tint.Shade,
-        "#0000008C",
+        tint.Text == "#000000" ? "#00000031" : "#0000008C",
         new(tint.Accent, "#FFFFFF40", ThemePalette.WithAlpha(tint.Accent, 0x40)))
     {
         Raised = tint.Raised

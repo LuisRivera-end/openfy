@@ -905,6 +905,7 @@ public sealed partial class MainWindow
     });
     private void UpdateSearchSurface()
     {
+        if (SocialPageOpen) { pageScroll.Visibility = searchSurface.Visibility = Visibility.Collapsed; return; }
         bool visible = model.Page == "search"; searchSurface.Visibility = visible ? Visibility.Visible : Visibility.Collapsed; pageScroll.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
         if (!visible) return;
         if (renderedSearchRevision != model.SearchRevision) {

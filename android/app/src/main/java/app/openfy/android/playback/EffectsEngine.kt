@@ -4,6 +4,8 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /** Equalizer settings as the DSP consumes them: immutable, so one volatile reference swap is an atomic snapshot. */
 class EqParams(val active: Boolean, val preampDb: Double, val gainsDb: DoubleArray) {
@@ -294,6 +296,7 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
      * the number of frames produced: fewer than [frames] while the delay line primes.
      */
     fun process(input: DoubleArray, frames: Int, output: DoubleArray): Int {
+        if (rawDelayed) restoreDelay()
         var produced = 0
         val ch = channels
         for (f in 0 until frames) {
@@ -470,6 +473,53 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
 
     private val scratch = DoubleArray(channels)
 
+    // While nothing alters the audio the delay line holds the original 16-bit frames, so a buffer is only copied.
+    private val rawDelay = ByteBuffer.allocate(lookahead * channels * 2).order(ByteOrder.nativeOrder())
+    private var rawDelayed = false
+
+    /** True when the chain is an exact copy: every effect off, every ramp finished and the limiter fully released. */
+    val transparent: Boolean
+        get() = delayFilled == lookahead && !eqRunning && eqMix.settled && eqMix.target == 0.0 && preamp.settled &&
+            norm.settled && norm.target == 1.0 && !forceLimiter && mixState == MixState.IDLE && !bassActive &&
+            limiterEnvelope == 1.0 && heldNonUnity == 0
+
+    /**
+     * Same result as [process] while [transparent], on native-order 16-bit frames and without converting them. Consumes
+     * all of [input] and writes as many bytes to [output].
+     */
+    fun copy16(input: ByteBuffer, output: ByteBuffer) {
+        if (!rawDelayed) {
+            for (f in 0 until lookahead) for (c in 0 until channels) {
+                val value = delay[((delayHead + f) % lookahead) * channels + c]
+                rawDelay.putShort((f * channels + c) * 2, toPcm16(value))
+            }
+            rawDelayed = true
+        }
+        val line = rawDelay.array()
+        val bytes = input.remaining()
+        val frames = bytes / (channels * 2)
+        if (bytes >= line.size) {
+            output.put(line)
+            val end = input.limit()
+            input.limit(end - line.size)
+            output.put(input)
+            input.limit(end)
+            input.get(line)
+        } else {
+            output.put(line, 0, bytes)
+            System.arraycopy(line, bytes, line, 0, line.size - bytes)
+            input.get(line, line.size - bytes, bytes)
+        }
+        frameIndex += frames
+        framesSinceReset += frames
+    }
+
+    private fun restoreDelay() {
+        for (i in delay.indices) delay[i] = rawDelay.getShort(i * 2) / 32768.0
+        delayHead = 0
+        rawDelayed = false
+    }
+
     /**
      * Releases the frames still inside the delay line (end of stream). [output] must hold [lookahead] frames; silence is
      * fed through the limiter so the tail gets the gain it would have had.
@@ -503,3 +553,5 @@ class EffectsEngine(val sampleRate: Int, val channels: Int) {
         return if (heldNonUnity == 0) 1.0 else heldSum / window
     }
 }
+
+internal fun toPcm16(value: Double): Short = Math.round(value * 32768.0).coerceIn(-32768L, 32767L).toShort()

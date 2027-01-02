@@ -19,7 +19,7 @@ struct OpenfyApp: App {
     var body: some Scene {
         WindowGroup {
             ThemeHostView(themeStore: services.themeStore) {
-                RootView(makeDetail: services.makeDetail, libraryWarning: services.libraryWarning)
+                RootView(makeDetail: services.makeDetail, libraryWarning: services.libraryWarning, social: services.social)
                     .environmentObject(services.playback)
                     .environmentObject(services.mixSettings)
                     .environmentObject(services.search)

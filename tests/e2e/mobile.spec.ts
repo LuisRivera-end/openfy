@@ -211,7 +211,7 @@ test.describe('phone shell', () => {
       'Reproducción y apariencia',
       'Ecualizador',
       'Transiciones y mezclas',
-      'Sincronización con Android',
+      'Sincronización local',
       'Aplicación para Windows',
       'Diagnóstico y prueba en iPhone',
       'Reportar un error',

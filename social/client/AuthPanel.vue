@@ -84,7 +84,7 @@ onBeforeUnmount(() => { identity = undefined; password.value = '' })
     </div>
     <template v-else-if="s.config">
       <p v-if="s.config.local" class="of-note">Entorno local de pruebas. Usa datos ficticios.</p>
-      <button v-if="s.config.google && !profile && action === 'login'" class="of-outline of-wide" :disabled="s.busy" @click="google">Continuar con Google</button>
+      <button v-if="s.config.google && !profile && action === 'login'" class="of-outline of-google" :disabled="s.busy" @click="google">Continuar con Google</button>
       <button v-if="googlePending" class="of-link" @click="cancelGoogle">Cancelar acceso con Google</button>
       <form class="of-stack" @submit.prevent="submit">
         <template v-if="!profile">

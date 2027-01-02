@@ -102,6 +102,19 @@ Las capturas del simulador de iOS 26 ya están verificadas por el job **«Captur
 4. Volver a canción y verificar la posición proporcional, la cola y una sola entrada de escucha. Repetir con una descarga de la canción original y con AutoMix activado. Verificar que los ajustes de mezcla se conservan.
 5. Abrir un vídeo desde Buscar y desde el artista, pasar al siguiente y después iniciar una cola de canciones. Comprobar el consentimiento con datos móviles y el retorno a la canción tras perder la conexión.
 
+## 11. Amigos nativo y consumo
+
+El 1 de enero de 2027, las 544 pruebas pasaron en el simulador con la [ejecución 53253178941](https://github.com/LuisRivera-end/openfy/actions/runs/53253178941) de GitHub Actions, sin la suite de capturas. Los pasos siguientes están pendientes en un iPhone. Usa cuentas de prueba.
+
+- Actualiza desde una versión con sesión iniciada en Amigos. La cuenta debe seguir abierta sin volver a iniciar sesión.
+- Repite la actualización con el modo avión. La migración debe terminar y el contenido debe volver al recuperar la red.
+- Abre la lista, la búsqueda, un perfil propio y otro ajeno en los cuatro temas, en claro y oscuro. Revisa la barra de estado sobre un perfil claro.
+- Abre Buscar personas sobre un perfil desplazado. Al cerrar el panel, el perfil debe conservar su posición.
+- Recorre el panel con VoiceOver y con el tamaño de texto más grande. El gesto de escape debe volver atrás.
+- Comprueba la canción de perfil, el fragmento del editor, la cámara para códigos QR, Bluetooth entre dos iPhone y la exportación de la biblioteca, también al cancelar la hoja del sistema.
+- Bloquea el teléfono con música durante 30 minutos. Compara CPU, despertares y memoria con la versión anterior en Instruments, con y sin una cuenta de Amigos.
+- Inicia la música desde CarPlay sin abrir la app en el teléfono. La actividad debe publicarse según la privacidad elegida.
+
 ## Resultado y evidencia
 
 | Comprobación | Resultado / fecha / observación |

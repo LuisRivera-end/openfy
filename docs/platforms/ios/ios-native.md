@@ -1,6 +1,6 @@
 # Openfy en iOS nativo
 
-> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Panel lateral de Amigos · Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, fragmentos de perfil y playlists por versión | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
+> **Categoría:** Plataforma · iOS | **Plataformas:** iOS | **Tipo:** Arquitectura y guía | **Estado:** Amigos nativo implementado (pruebas correctas en simulador, pendiente de medir en un iPhone) · Vigente para 1.0.0 pre-release (servidor de eventos activo en el piloto) con Escenas, fragmentos de perfil y playlists por versión | **Código:** `ios/`, `scripts/build-ios-provider.mjs`, `ios/scripts/source-entry.mjs`, `site/scripts/build-altstore-source.mjs`, `.github/workflows/ios.yml`
 
 El flujo pasa `OPENFY_VERSION`, `OPENFY_STAGE` y `OPENFY_CHANNEL` desde `package.json` al simulador y al IPA. Comprueba `OpenfyStage` y `OpenfyChannel` en Info.plist. El buscador filtra por canal y mantiene cachés separadas. Consulta los [canales de actualización](../../system/release-channels.md).
 
@@ -12,13 +12,47 @@ El reproductor incluye [vídeos musicales](#vídeos-musicales) desde la canción
 
 ## Amigos
 
-`RootView` presenta Amigos en el borde derecho sobre la pestaña actual. El mensaje `drawer` limita el ancho a 408 puntos o al espacio disponible. El perfil usa toda la vista y un diálogo para compartir playlists. El panel aplica la paleta del perfil a la vista de WKWebView y a sus márgenes mediante `profileTheme`. Al cerrarlo se limpia el color. El selector compartido consulta el catálogo y permite elegir el inicio de un fragmento. Al pulsar reproducir, un AVPlayer independiente salta al segundo elegido y limita la escucha a 30 s con `forwardPlaybackEndTime`. Aprovecha la descarga disponible y conserva la cola. Al mover el bloque se pausa AVPlayer, se invalidan las búsquedas de posición anteriores y al soltar se ajusta el final antes de reanudar. El contador usa el tiempo de AVPlayer. Al cerrar el panel se detiene el fragmento.
+[Openfy Social](../../system/social.md) no mantiene ningún navegador abierto. La sesión, la lista, la búsqueda, las relaciones, los perfiles y el resumen de Inicio son nativos. Solo los formularios (acceso, edición, privacidad, cuenta, biblioteca privada, Conectar cerca, playlists y moderación) abren un `WKWebView` local, que se destruye al salir.
 
-El reproductor comunica la posición y los saltos manuales por el puente de WKWebView. La suspensión de iOS puede interrumpir una conexión incluso con audio en segundo plano. Al volver se comprueban las versiones y la audiencia. Consulta [Eventos y presencia](../../system/social.md#eventos-y-presencia).
+| Pieza | Función |
+|---|---|
+| `Social/SocialSession.swift` | Dueño único de la sesión. Lo crea `AppServices`, así que vive aunque no haya ventana, por ejemplo al empezar desde CarPlay. |
+| `Social/SocialRuntime.swift` | Ejecuta `social/ios/session.ts` en JavaScriptCore, en su propio hilo. Aporta criptografía, temporizadores, peticiones y el canal de eventos. |
+| `Social/FriendsStore.swift` | Registros protegidos en `Application Support/friends`. |
+| `Social/SocialPanel.swift`, `FriendsPeople.swift`, `FriendProfile.swift`, `FriendsUI.swift` | Vistas de SwiftUI. |
+| `Social/FriendsPage.swift` | Página temporal de un formulario. |
+| `Social/ProfileClip.swift` | Fragmento de la canción de perfil. |
 
-[Openfy Social](../../system/social.md) utiliza una vista local `WKWebView` con su propio puente de mensajes y una sesión ligada al reproductor. Admite enlaces de perfil y playlist, lectura de invitaciones QR y encuentros BLE en primer plano. Al abandonar Conectar cerca se detienen el anuncio y la exploración. El catálogo compartido excluye archivos importados.
+**Motor.** `social/ios/session.ts` reutiliza la sesión compartida `social/windows/session.ts` y las funciones del host de `social/android/platform.js`. JavaScript nunca espera dentro del motor. Cada mensaje, respuesta o temporizador despierta el hilo para un turno corto y no hay sondeo HTTP. Solo se admite HTTPS y WSS (HTTP a `127.0.0.1` en compilaciones de depuración), sin redirecciones, cookies ni caché y con un máximo de 16 MiB por respuesta. Los mensajes, las direcciones y los registros nunca se escriben en el diagnóstico.
 
-Antes de XcodeGen hay que ejecutar también `node scripts/build-social.mjs ios/build/social`. El flujo de iOS ya genera los recursos. La distribución puede fijar el origen HTTPS con `OPENFY_SOCIAL_ORIGIN`. En una instalación nueva sin ese ajuste se usa el oficial. El editor táctil y los enlaces se sirven desde el paquete local. Al reanudar la vista se comprueba el acceso antes de reutilizar los metadatos por versión. `SocialTests` abre el paquete en el simulador, comprueba el contrato y captura el acceso y el perfil con el servidor aislado del workflow. `OPENFY_SOCIAL_LOOPBACK` se reserva para esas pruebas. Validar Bluetooth y cámara en iPhones físicos.
+**Registros protegidos.** Cada registro usa AES-GCM ligado a su nombre, un archivo con el SHA-256 de ese nombre y escritura atómica. La clave está en el llavero, solo en este dispositivo. Se conservan como máximo 70 imágenes. La carpeta queda fuera de las copias de seguridad. Si el llavero no tiene la clave, los registros anteriores no se pueden abrir y hay que iniciar sesión otra vez.
+
+**Migración.** Las versiones anteriores guardaban la sesión en IndexedDB, dentro del panel web. La primera vez que se abre la app con una cuenta, una página temporal lee esos registros con la misma clave del llavero y los pasa al almacén nativo. Los originales se borran después de guardar todos. Si algo falla o tarda más de 30 segundos, se conservan y Amigos ofrece **Reintentar**.
+
+**Pantalla.** El panel lateral mide hasta 408 puntos. El perfil o el formulario que hay debajo sigue montado con su desplazamiento y su borrador. Los perfiles aplican su paleta y el panel lateral la hereda. Los cuatro temas usan la forma y el relieve de la app. El banner generado se anima con Core Animation. El banner subido conserva los fotogramas comprimidos y decodifica uno cada vez. Ambos se pausan fuera de la vista, en segundo plano y con Reducir movimiento hasta que la persona pulse reproducir. Los textos de Amigos están en español en todas las plataformas.
+
+La leyenda de la sesión privada no menciona Discord en los móviles: «Tu actividad está oculta en todos los equipos. El historial personal sigue activo.» El aviso de un cambio pendiente de conexión no cambia.
+
+**Canción de perfil.** Un AVPlayer independiente empieza en el segundo elegido y se detiene a los 30 s con `forwardPlaybackEndTime`. Aprovecha la descarga disponible y conserva la cola. Mientras se mueve el bloque, el fragmento espera. El contador usa el reloj de AVPlayer.
+
+**Segundo plano.** iOS puede suspender la conexión. Al volver se comprueban las versiones y la audiencia antes de mostrar contenido compartido. Al salir de Conectar cerca se detienen el anuncio y la exploración de Bluetooth. Consulta [Eventos y presencia](../../system/social.md#eventos-y-presencia).
+
+Antes de XcodeGen hay que ejecutar `node scripts/build-social.mjs ios/build/social`, que genera la página de formularios y `session.js`. `OPENFY_SOCIAL_ORIGIN` fija el origen HTTPS. Sin ese ajuste se usa el oficial. `FriendsTests` comprueba el modelo, el almacén, el motor, la migración y, con `OPENFY_SOCIAL_LOOPBACK`, el recorrido completo contra el servidor aislado del workflow. `SocialTests` comprueba el contrato compartido.
+
+## Consumo en segundo plano
+
+Estos cambios no alteran lo que se ve ni lo que se oye. Falta medirlos en un iPhone.
+
+| Cambio | Trabajo que evita |
+|---|---|
+| `AudioEffectsTap` deja pasar el búfer cuando el ecualizador, la normalización y el limitador están en reposo | Diez filtros, el FIR y el limitador por cada muestra. Las transiciones mantienen el tap en todas las canciones |
+| El medidor de nivel se detiene si nadie ha leído los valores pendientes | Calcular la energía de cada muestra |
+| Los análisis de volumen y de Mixup esperan con pausas de 15 s y tolerancia de 10 s | Despertar cada segundo (volumen) o cada 5 s (Mixup) mientras suena música |
+| Mientras suena la misma cola solo se guarda la posición | Codificar la cola completa cada 10 s |
+| Letras, escena del cruce y Big Picture se pausan en segundo plano | Actualizaciones de `TimelineView` y tareas de la letra sin pantalla |
+| Amigos sin navegador permanente | Los procesos de WebKit de una página siempre abierta |
+
+El observador de posición de 0,5 s continúa en segundo plano porque alimenta la telemetría de escucha, el aviso de fin de canción y las transiciones. Cambiar su cadencia afecta a la regla compartida de escucha y requiere una decisión para todas las plataformas.
 
 ## Arquitectura
 

@@ -4,21 +4,21 @@ import { SocialError, accountScope, type Login } from '../client/transport'
 import { type Host } from '../client/host'
 import { emptyCatalog, catalog } from '../shared/catalog'
 import { randomId } from '../shared/vault'
-import { readSecure, erase, purge } from '../client/storage'
+import { readSecure, erase, purge, useInstallationKey } from '../client/storage'
 import { connectRecords } from './form-records'
 import Forms from './Forms.vue'
 import { shortcutCommand, shortcutKey, shortcutMouseKey } from '../../shared/utils/shortcuts'
 
 type Packet = Record<string, any>
-type Bridge = { postMessage(data: string): void }
-type Embedder = { chrome?: { webview?: Bridge & { addEventListener(name: 'message', listener: (e: MessageEvent) => void): void } },
-  webkit?: { messageHandlers?: { social?: Bridge } }, openfyReceiveSocial?: (m: Packet) => void }
-const embedder = window as unknown as Embedder
-const webview = embedder.chrome?.webview, webkit = embedder.webkit?.messageHandlers?.social
-// Android hands over a private message port once its local page has loaded.
-const platform = webview ? 'Windows' : webkit ? 'Mac' : 'Android'
-const desktop = platform !== 'Android'
-let bridge: Bridge | undefined = webview ?? webkit
+type Bridge = { postMessage(data: string): void, addEventListener(name: 'message', listener: (e: MessageEvent) => void): void }
+const shell = window as unknown as { chrome?: { webview?: Bridge }, webkit?: { messageHandlers?: { social?: Pick<Bridge, 'postMessage'> } },
+  openfyReceiveSocial?: (m: Packet) => void }
+const webview = shell.chrome?.webview
+const apple = shell.webkit?.messageHandlers?.social
+// Android hands over a private message port once its local page has loaded. The Mac and the iPhone share their bridge.
+const platform = webview ? 'Windows' : apple ? import.meta.env.VITE_OPENFY_SOCIAL_MAC ? 'Mac' : 'iPhone' : 'Android'
+const desktop = platform === 'Windows' || platform === 'Mac'
+let bridge: Pick<Bridge, 'postMessage'> | undefined = webview ?? apple
 let visit = 0, target = ''
 const page = shallowRef<Packet>()
 const profileStyle = shallowRef<Record<string, string>>()
@@ -66,6 +66,8 @@ function request(action: string, fields: object = {}) {
 }
 const call = (method: string, ...args: unknown[]) => request('call', { method, args })
 connectRecords(call)
+// The former iPhone page encrypted its records with a key from the Keychain. Only the migration asks for it.
+if (platform === 'iPhone') useInstallationKey(async () => String(await request('installationKey')))
 let clock: { token: string, cue: number, progress?: (elapsed: number) => void } | undefined
 const host: Host = {
   platform, async export() { return catalog(await request('catalog')) },
@@ -87,7 +89,7 @@ const host: Host = {
   external(url) { send('external', { url }) },
   near(token) { send('near', { token }) },
   close() { send('close') }, status() {},
-  ...(platform === 'Android' && { scan() { send('scan') } }),
+  ...(!desktop && { scan() { send('scan') } }),
 }
 // Never start a second session. The local facade supplies Vue state and forwards operations to its owner.
 const client = new SocialController(host)
@@ -155,7 +157,7 @@ function receive(m: Packet) {
         page.value = undefined
         visit = m.visit
         target = m.target
-        document.documentElement.classList.toggle('of-clear', platform === 'Android' && target === 'share')
+        document.documentElement.classList.toggle('of-clear', !desktop && target === 'share')
         send('formReady')
       }
       break
@@ -186,8 +188,8 @@ createApp({ setup: () => () => page.value ? h(Forms, { client, windows: desktop,
 if (webview) {
   webview.addEventListener('message', e => receive(e.data))
   send('ready')
-} else if (webkit) {
-  embedder.openfyReceiveSocial = receive
+} else if (apple) {
+  shell.openfyReceiveSocial = receive
   send('ready')
 } else window.addEventListener('message', e => {
   if (bridge || e.data !== 'openfy-social' || e.ports.length !== 1) return

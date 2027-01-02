@@ -78,7 +78,16 @@ targets:
           - Recognize/Microphone.swift
           - Recognize/RecognitionClient.swift
           - Recognize/RecognitionModel.swift
+          - Social/FriendProfile.swift
+          - Social/FriendsModel.swift
+          - Social/FriendsPage.swift
+          - Social/FriendsPeople.swift
+          - Social/FriendsStore.swift
+          - Social/FriendsUI.swift
+          - Social/ProfileClip.swift
           - Social/SocialPanel.swift
+          - Social/SocialRuntime.swift
+          - Social/SocialSession.swift
           - UI/AccessSeriesView.swift
           - UI/AirPlayButton.swift
           - UI/BigPicture/BigPictureView.swift

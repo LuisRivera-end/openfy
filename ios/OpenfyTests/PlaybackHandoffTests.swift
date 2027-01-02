@@ -44,6 +44,28 @@ final class PlaybackHandoffTests: XCTestCase {
                                   store: store, mixSettings: MixSettings(defaults: defaults), musicVideo: video)
     }
 
+    func testStoredPositionAdvancesWithoutRewritingTheQueue() async throws {
+        let name = "openfy.session.tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = PlaybackSessionStore(defaults: defaults)
+        let song = Track(videoId: "cat11111111", title: "Fixture", artists: [], album: nil, artwork: nil, duration: 200)
+        store.save(PlaybackSession(queue: [song, song], index: 0, position: 1, queueEntryKeys: ["a", "b"], origin: nil))
+        _ = await store.restore()
+        let record = defaults.data(forKey: store.key)
+        store.save(PlaybackSession(queue: [song, song], index: 0, position: 42, queueEntryKeys: ["a", "b"], origin: nil))
+        let moved = await PlaybackSessionStore(defaults: defaults).restore()
+        XCTAssertEqual(moved?.position, 42)
+        XCTAssertEqual(defaults.data(forKey: store.key), record)
+        store.save(PlaybackSession(queue: [song, song], index: 1, position: 3, queueEntryKeys: ["a", "b"], origin: nil))
+        let next = await PlaybackSessionStore(defaults: defaults).restore()
+        XCTAssertEqual(next?.index, 1)
+        XCTAssertEqual(next?.position, 3)
+        store.save(nil)
+        let empty = await PlaybackSessionStore(defaults: defaults).restore()
+        XCTAssertNil(empty)
+    }
+
     func testSnapshotKeepsEntryKeysAndNeverExportsPaths() throws {
         let player = try controller()
         defer { player.close() }

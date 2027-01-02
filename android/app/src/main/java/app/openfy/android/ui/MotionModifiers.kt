@@ -5,6 +5,7 @@ import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -290,7 +291,7 @@ internal class ChoreographerFrameTicker(
     private fun scheduleNextFrame() {
         if (!frameScheduled && shouldRun()) {
             frameScheduled = true
-            Choreographer.getInstance().postFrameCallbackDelayed(this, FRAME_DELAY_MS)
+            Choreographer.getInstance().postFrameCallbackDelayed(this, MotionFrames.waitMs())
         }
     }
 
@@ -319,6 +320,10 @@ internal class ChoreographerFrameTicker(
             lastNanos = 0L
             return
         }
+        if (!MotionFrames.due(frameTimeNanos)) {
+            scheduleNextFrame()
+            return
+        }
         if (lastNanos != 0L) {
             val dt = ((frameTimeNanos - lastNanos) / 1_000_000_000f).coerceAtMost(0.06f)
             onFrame(dt)
@@ -326,10 +331,44 @@ internal class ChoreographerFrameTicker(
         lastNanos = frameTimeNanos
         scheduleNextFrame()
     }
+}
+
+/**
+ * One ~30 FPS cadence for every continuous animation. Each used to keep its own, so two of them landed on different
+ * vsyncs and the whole window was drawn almost 60 times per second. Main thread only.
+ */
+internal class MotionCadence {
+    private var last = 0L
+
+    /** True for every caller in the frames that move: the first one claims the frame and the rest join it. */
+    fun due(frameTimeNanos: Long): Boolean {
+        val elapsed = frameTimeNanos - last
+        if (elapsed == 0L) return true
+        if (elapsed in 1 until INTERVAL_NS) return false
+        last = frameTimeNanos
+        return true
+    }
+
+    /** Sleep until shortly before the next frame that moves, instead of waking on every vsync of a 90/120 Hz panel. */
+    fun waitMs(nowNanos: Long): Long = ((last + WAIT_NS - nowNanos) / 1_000_000L).coerceIn(0L, WAIT_NS / 1_000_000L)
 
     private companion object {
-        // >15ms spacing keeps Espresso's main-looper lookahead idle while rendering smooth ~30fps motion.
-        const val FRAME_DELAY_MS = 28L
+        // Slightly under two 60 Hz frames, so vsync jitter never skips one.
+        const val INTERVAL_NS = 32_000_000L
+        // >15ms spacing keeps Espresso's main-looper lookahead idle.
+        const val WAIT_NS = 26_000_000L
+    }
+}
+
+internal object MotionFrames {
+    private val cadence = MotionCadence()
+    fun due(frameTimeNanos: Long) = cadence.due(frameTimeNanos)
+    fun waitMs() = cadence.waitMs(System.nanoTime())
+
+    /** Suspends until the next shared frame and runs [onFrame] inside it. */
+    suspend fun await(onFrame: (frameTimeNanos: Long) -> Unit) {
+        delay(waitMs())
+        while (!withFrameNanos { time -> due(time).also { if (it) onFrame(time) } }) { /* not this vsync */ }
     }
 }
 
