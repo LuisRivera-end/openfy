@@ -73,6 +73,14 @@ class SocialDeviceTest {
         File(File(context.filesDir, "qa").apply { mkdirs() }, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** Dialogs have their own window, so this one captures the whole screen. */
+    private fun screen(name: String) {
+        Thread.sleep(400)
+        compose.mainClock.advanceTimeByFrame()
+        val image = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        File(File(context.filesDir, "qa").apply { mkdirs() }, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test fun protectedStore() {
         val folder = File(context.noBackupFilesDir, "friends-store-test").apply { deleteRecursively() }
         try {
@@ -84,7 +92,7 @@ class SocialDeviceTest {
         } finally { folder.deleteRecursively() }
     }
 
-    @Test fun nativePanelAndAccount() = with(SceneStudioProbe(compose)) {
+    @Test fun nativePanelAndAccount() {
         val port = InstrumentationRegistry.getArguments().getString("socialPort")?.toIntOrNull()
         // Without the local service nothing may leave the device.
         val origin = "http://127.0.0.1:" + (port ?: 9)
@@ -93,7 +101,6 @@ class SocialDeviceTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         fun session() = compose.runOnUiThread { SocialState(vm, scope, origin, "friends-test") }
         var session by mutableStateOf(session())
-        fun waitForm(expression: String) = waitFor(expression) { compose.runOnUiThread { browsers() } == 1 && script("!!($expression)") == "true" }
         try {
             compose.runOnUiThread { session.open() }
             compose.setContent {
@@ -108,28 +115,23 @@ class SocialDeviceTest {
             snapshot("friends-welcome")
             if (port != null) {
                 tap("Iniciar sesión")
-                waitForm("document.querySelector('.of-social') && document.body.innerText.includes('Entorno local de pruebas')")
-                script("""
-                    window.fill = (selector, value) => {
-                        const field = document.querySelector(selector);
-                        field.value = value;
-                        field.dispatchEvent(new Event('input', {bubbles:true}));
-                    };
-                    window.button = label => [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent.trim()) === label);
-                """.trimIndent())
-                assertEquals("\"https://social.openfy.invalid\"", script("location.origin"))
-                script("button('Crear cuenta de Openfy').click()")
-                waitForm("document.querySelector('.of-login input[autocomplete=username]')")
-                assertEquals("true", script("document.documentElement.scrollWidth <= window.innerWidth + 1"))
+                waitFor("native access") { has(hasText("Entorno local de pruebas. Usa datos ficticios.")) }
+                tap("Crear cuenta de Openfy")
+                waitFor("register") { has(hasTestTag("form-handle")) }
                 snapshot("friends-register")
-                script("""
-                    const user = 'android_' + Math.random().toString(36).slice(2, 10);
-                    fill('input[type=email]', user + '@example.test');
-                    fill('input[type=password]', 'Solo-para-pruebas');
-                    fill('input[autocomplete=username]', user);
-                    document.querySelector('.of-login input[type=checkbox]').click();
-                    button('Crear perfil').click();
-                """.trimIndent())
+                val user = "android_" + System.nanoTime().toString(36).takeLast(8)
+                // Typing is covered by the forms themselves. Here each answer waits for the session.
+                fun fill(key: String, value: JsonElement) {
+                    compose.runOnUiThread { session.input("auth", key, value, 1) }
+                    if (key != "password") waitFor(key) { session.forms["auth"]?.nodes?.any { it.key == key && it.value == value } == true }
+                }
+                fill("email", JsonPrimitive("moderador@example.test"))
+                fill("password", JsonPrimitive("Solo-para-pruebas"))
+                fill("handle", JsonPrimitive(user))
+                fill("name", JsonPrimitive("Aurora Ríos"))
+                fill("terms", JsonPrimitive(true))
+                assertEquals("The access form must not open a browser", 0, compose.runOnUiThread { browsers() })
+                tap("Crear perfil")
                 waitFor("own profile") { has(hasTestTag("friend-profile")) && has(button("Editar perfil")) }
                 waitFor("closed form") { compose.runOnUiThread { browsers() } == 0 }
                 for (style in OpenfyThemeStyle.entries) for (dark in listOf(true, false)) {
@@ -142,13 +144,48 @@ class SocialDeviceTest {
                 waitFor("profile link") { has(hasText("openfy-profile:v1:", substring = true)) }
                 tap("Cerrar")
                 tap("Editar perfil")
-                waitForm("document.querySelector('button[aria-label=\"Cambiar banner\"]')")
+                fun sheet() = session.forms["edit"]?.sheet?.key
+                waitFor("native editor") { has(hasTestTag("form-bio")) }
                 snapshot("friends-editor")
                 // The system gesture first closes the dialog, then leaves the editor.
-                script("document.querySelector('button[aria-label=\"Cambiar banner\"]').click()")
-                waitForm("document.querySelector('dialog[open]')")
-                compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-                waitForm("!document.querySelector('dialog[open]')")
+                tap("Cambiar banner")
+                waitFor("banner menu") { sheet() == "menu" && has(hasTestTag("form-sheet-menu")) }
+                screen("friends-menu")
+                tap("Cerrar")
+                waitFor("closed menu") { sheet() == null && !has(hasTestTag("form-sheet-menu")) }
+                tap("Elegir canción")
+                waitFor("songs") { has(hasTestTag("form-sheet-songs")) }
+                screen("friends-songs")
+                tap("Cerrar")
+                waitFor("closed songs") { sheet() == null }
+                // The local service does not review what this address uploads.
+                for (banner in listOf(true, false)) {
+                    tap(if (banner) "Cambiar banner" else "Cambiar foto de perfil")
+                    waitFor("menu") { sheet() == "menu" }
+                    compose.runOnUiThread { session.input("edit", "@dismiss") }
+                    waitFor("closed menu") { sheet() == null }
+                    val file = File(context.cacheDir, "friends-pick.png")
+                    Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888).also { image ->
+                        android.graphics.Canvas(image).drawPaint(android.graphics.Paint().apply {
+                            shader = android.graphics.LinearGradient(0f, 0f, 900f, 600f, 0xffe06c3c.toInt(), 0xff3050c8.toInt(), android.graphics.Shader.TileMode.CLAMP)
+                        })
+                        file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    }
+                    compose.runOnUiThread { session.pick("edit", android.net.Uri.fromFile(file), banner) }
+                    waitFor("crop") { sheet() == "crop" && has(hasTestTag("form-crop-area")) }
+                    compose.onNodeWithTag("form-crop-area").performTouchInput { swipe(center, center + androidx.compose.ui.geometry.Offset(0f, 60f)) }
+                    screen(if (banner) "friends-crop-banner" else "friends-crop-photo")
+                    compose.onNodeWithTag("form-crop-save").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+                    waitFor("upload") { sheet() == null }
+                    file.delete()
+                    assertEquals("", session.view?.error)
+                }
+                snapshot("friends-editor-media")
+                assertEquals("The editor must not open a browser", 0, compose.runOnUiThread { browsers() })
+                tap("Cambiar banner")
+                waitFor("menu before the gesture") { sheet() == "menu" }
+                compose.runOnUiThread { session.back() }
+                waitFor("dialog closed by the gesture") { sheet() == null && session.view?.route == "edit" }
                 compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
                 waitFor("profile without browser") { has(button("Editar perfil")) && compose.runOnUiThread { browsers() } == 0 }
 

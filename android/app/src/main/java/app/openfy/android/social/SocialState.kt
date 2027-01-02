@@ -26,6 +26,7 @@ internal interface FriendsScreen {
     fun near(token: String)
     fun external(url: String)
     fun scan()
+    fun pick(banner: Boolean)
 }
 
 /**
@@ -64,6 +65,11 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
     val faces = mutableStateMapOf<String, ImageBitmap>()
     var banner by mutableStateOf<Pair<String, FriendsImage>?>(null); private set
     var palette by mutableStateOf<Pair<String, Map<String, String>>?>(null); private set
+    val forms = mutableStateMapOf<String, FriendsFormView>()
+    /** Banners that an open form shows, by owner and version. */
+    val formBanners = mutableStateMapOf<String, FriendsImage>()
+    /** File that the open form is cropping. */
+    var picked by mutableStateOf<FriendsMedia?>(null); private set
     private var foreground = false
     private var reduced = false
 
@@ -113,6 +119,9 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
     private fun clearView() {
         stopClip()
         view = null
+        forms.clear()
+        formBanners.clear()
+        releasePicked()
         faces.clear()
         wanted.clear()
         banner = null
@@ -147,6 +156,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
         engine = next
         next.send(buildJsonObject {
             put("action", "init"); put("process", SocialWire.process); put("foreground", foreground); put("reduced", reduced)
+            putJsonArray("forms") { NATIVE_FORMS.forEach { add(it) } }
             if (origin != null) put("origin", origin)
         })
         scope.launch { delay(12_000); if (engine === next && !ready) fail() }
@@ -203,6 +213,36 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
         if (data != null) put("data", data)
     }
 
+    fun input(route: String, key: String, value: JsonElement = JsonNull, seq: Int? = null) = post("input") {
+        put("target", route); put("key", key); put("data", value); put("visit", visit)
+        if (seq != null) put("seq", seq)
+    }
+
+    /** Opens what the system picker returned and lets the form continue. */
+    fun pick(route: String, uri: android.net.Uri, banner: Boolean) {
+        val at = visit
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { FriendsMedia.open(context, uri, banner) } }
+            val media = result.getOrNull()
+            if (at != visit || route !in forms) { media?.close(); return@launch }
+            releasePicked()
+            picked = media
+            input(route, "@picked", buildJsonObject {
+                if (media != null) put("animated", media.animated) else put("error", mediaError(result.exceptionOrNull()))
+            })
+        }
+    }
+    fun savePicked(route: String, crop: FriendsCrop) {
+        val media = picked ?: return
+        input(route, "@encoding")
+        scope.launch {
+            val result = withContext(Dispatchers.Default) { runCatching { media.encode(crop) { foreground } } }
+            input(route, "@encoded", result.getOrNull() ?: buildJsonObject { put("error", mediaError(result.exceptionOrNull())) })
+        }
+    }
+    fun releasePicked() { picked?.close(); picked = null }
+    private fun mediaError(error: Throwable?) = (error as? FriendsMediaException)?.code ?: "open"
+
     fun signOut() = post("signout") { put("owner", view?.me?.id ?: view?.owner) }
     fun playback(fields: JsonObjectBuilder.() -> Unit) = post("playback", fields)
     fun libraryChanged(edited: String? = null) = post("changed") { if (edited != null) put("edited", edited) }
@@ -210,7 +250,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
     /** Returns false when Friends should close instead. */
     fun back() {
         val now = view
-        val page = now?.takeIf { it.form }?.let { form -> pages.lastOrNull { it.route == form.route && it.ready } }
+        val page = now?.takeIf { it.form && !it.native }?.let { form -> pages.lastOrNull { it.route == form.route && it.ready } }
         when {
             page != null -> page.send("back")
             now == null || now.base.isEmpty() && now.route == "friends" -> close()
@@ -254,6 +294,10 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
                 val next = friendsJson.decodeFromJsonElement<FriendsView>(message)
                 main.post { if (from === engine && showing && next.visit == visit) show(next) }
             }
+            "form" -> {
+                val next = friendsJson.decodeFromJsonElement<FriendsFormView>(message)
+                main.post { if (from === engine && showing && next.visit == visit) forms[next.route] = next }
+            }
             "media" -> {
                 if (message.str("kind") == "avatar") {
                     val face = friendsImage(message)?.parts?.first() ?: return
@@ -262,6 +306,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
                 } else {
                     val image = friendsImage(message) ?: return
                     main.post {
+                        if (from === engine && current(message) && forms.isNotEmpty()) formBanners[message.str("owner") + "/" + message.str("id")] = image
                         val profile = view?.profile
                         if (from === engine && current(message) && profile?.id == message.str("owner") && profile.banner == message.str("id"))
                             banner = profile.id + "/" + profile.banner to image
@@ -292,6 +337,8 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
         if (profile?.id != singing) stopClip()
         if (profile?.id != view?.profile?.id) clipFailed = false
         view = next
+        forms.keys.filter { !next.nativeForm(it) }.forEach { forms.remove(it) }
+        if (forms.isEmpty() && !next.native && !next.nativeBase) { formBanners.clear(); releasePicked() }
         // A withdrawn person or picture must not stay in memory waiting to be drawn again.
         val visible = buildSet {
             next.me?.let { add(it.id + "/" + it.avatar) }
@@ -333,6 +380,11 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
                     }
                 }
             }
+            "pick" -> if (current(message)) screen?.pick(message.str("kind") == "banner")
+            "scrubPreview" -> if (foreground) clip.scrub(message.str("token"), message["start"]?.jsonPrimitive?.intOrNull)
+            "stopPreview" -> clip.stop(message.str("token"))
+            "searchSongs", "preview" -> engine?.let { answer(it, action, message) }
+            "external" -> if (current(message)) message.str("url").takeIf(SocialWire::oauth)?.let { screen?.external(it) }
             "play" -> if (current(message)) scope.launch { runCatching { play(message) } }
             "catalog", "save" -> scope.launch {
                 val from = engine ?: return@launch
@@ -344,6 +396,27 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
                     if (result.isFailure) put("error", LIBRARY_ERROR)
                 })
             }
+        }
+    }
+
+    /** Songs and fragments for the forms that the app draws. */
+    private fun answer(from: SocialRuntime, action: String, message: JsonObject) {
+        val id = message.str("id")
+        fun reply(data: JsonElement? = null, error: String? = null) = from.send(buildJsonObject {
+            put("action", "reply"); put("id", id)
+            if (data != null) put("data", data)
+            if (error != null) put("error", error)
+        })
+        scope.launch {
+            try {
+                if (action == "searchSongs") { reply(searchSongs(message)); return@launch }
+                require(foreground && showing)
+                val token = message.str("token")
+                singing = null
+                clip.play(token, message.str("videoId"), message.getValue("start").jsonPrimitive.int, { cue, elapsed ->
+                    post("previewProgress") { put("id", id); put("token", token); put("start", cue); put("elapsed", elapsed) }
+                }) { failed -> reply(error = if (failed) "No se pudo escuchar el fragmento." else null) }
+            } catch (error: CancellationException) { throw error } catch (_: Exception) { reply(error = "No se pudo completar la operación.") }
         }
     }
 
@@ -433,5 +506,9 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
         }
     }
 
-    private companion object { const val LIBRARY_ERROR = "No se pudo leer o guardar la biblioteca en este teléfono." }
+    private companion object {
+        /** Forms that Compose draws. The rest still open a temporary page. */
+        val NATIVE_FORMS = listOf("auth", "edit")
+        const val LIBRARY_ERROR = "No se pudo leer o guardar la biblioteca en este teléfono."
+    }
 }
