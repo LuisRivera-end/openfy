@@ -174,7 +174,7 @@ private struct SocialWelcome: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 14) {
-                SocialRecords().frame(height: 130).accessibilityHidden(true)
+                SocialRecords().frame(height: 148).accessibilityHidden(true)
                 Text("La música\nde tu gente").appFont(.social(31, .bold)).foregroundStyle(.white)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Encuentra a tus amigos, escucha sus recomendaciones y comparte tus playlists a tu manera.")
@@ -232,8 +232,8 @@ private struct SocialRecords: View {
                 context.fill(circle(radius * 0.28), with: .color(Color(openfyHex: label)))
                 context.fill(circle(4), with: .color(Color(openfyHex: "#092C2A")))
             }
-            record(CGPoint(x: 70, y: 56), 70, disc: "#104440", label: "#79F9D1")
-            record(CGPoint(x: 158, y: 76), 54, disc: "#E28C67", label: "#662D37")
+            record(CGPoint(x: 70, y: 72), 70, disc: "#104440", label: "#79F9D1")
+            record(CGPoint(x: 158, y: 92), 54, disc: "#E28C67", label: "#662D37")
         }
     }
 }

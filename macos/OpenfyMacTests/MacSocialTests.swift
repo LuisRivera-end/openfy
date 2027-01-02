@@ -179,6 +179,11 @@ final class MacSocialTests: XCTestCase {
     }
 
     @MainActor func testAccountProfileAndForms() async throws {
+        // XCTest blames the last error thrown anywhere in the process, so the real one is reported here.
+        do { try await walkAmigos() } catch { XCTFail(String(describing: error)) }
+    }
+
+    @MainActor private func walkAmigos() async throws {
         let mac = MacServices(services: .shared)
         let social = mac.social
         defer {
@@ -191,6 +196,7 @@ final class MacSocialTests: XCTestCase {
         }.scopedWindowPhase()), size: size)
         defer { MacTestHost.close(window) }
         let rehearsal = SocialRehearsal(model: social)
+        defer { print("AMIGOS \(social.view?.route ?? "-") ventana visible: \(window.occlusionState.contains(.visible))") }
         mac.navigation.select(.library)
         social.open()
         try await rehearsal.route("friends")
@@ -204,8 +210,16 @@ final class MacSocialTests: XCTestCase {
         XCTAssertTrue(social.signed)
         XCTAssertTrue(social.showsPage)
         try await capture(window, "2-perfil")
-        try await rehearsal.addBanner()
-        XCTAssertEqual(social.banner?.frames.count, 2)
+        do { try await rehearsal.addBanner() } catch {
+            try await capture(window, "fallo-banner")
+            throw error
+        }
+        // With reduced motion the animation only arrives when it is asked for.
+        if let banner = social.banner, banner.still {
+            XCTAssertEqual(banner.frames.count, 1)
+            social.requestPicture("banner", owner: banner.owner, id: banner.id, moving: true)
+        }
+        try await rehearsal.wait("No llegó la animación") { social.banner?.moves == true }
         try await capture(window, "3-banner")
 
         // The panel keeps the profile behind it and a click outside gives it back.

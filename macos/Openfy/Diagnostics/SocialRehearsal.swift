@@ -17,7 +17,7 @@ struct SocialRehearsal {
         let limit = Date().addingTimeInterval(seconds)
         while !condition() {
             guard Date() < limit else {
-                throw Failure(description: "\(what): \(model.phase), \(model.view?.route ?? "sin vista"), \(model.view?.error ?? "")")
+                throw Failure(description: "\(what): \(model.phase), \(model.view?.route ?? "sin vista"), primer plano \(model.foreground), banner \(model.view?.profile?.banner ?? "-")/\(model.banner?.id ?? "-"), \(model.view?.error ?? "")")
             }
             try await Task.sleep(for: .milliseconds(60))
         }
@@ -38,7 +38,7 @@ struct SocialRehearsal {
             if let form, form.loaded, let web = form.web,
                (try? await web.evaluateJavaScript(Self.helpers + "!!(" + expression + ")")) as? Bool == true { return }
             guard Date() < limit else {
-                let text = try? await (model.panelForm ?? model.pageForm)?.web?.evaluateJavaScript("document.body.innerText.slice(0, 400)")
+                let text = try? await (model.panelForm ?? model.pageForm)?.web?.evaluateJavaScript("document.visibilityState + ' · ' + document.body.innerText.slice(0, 900)")
                 throw Failure(description: "La página no cumplió \(expression): \(model.view?.route ?? "sin vista"), \(text ?? "")")
             }
             try await Task.sleep(for: .milliseconds(80))

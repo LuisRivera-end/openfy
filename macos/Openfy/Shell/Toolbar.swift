@@ -253,6 +253,8 @@ private struct ToolbarSearchField: View {
 
             TextField("", text: $search.query, prompt: prompt)
             .textFieldStyle(.plain)
+            // AppKit draws the prompt for its own appearance, and a tinted page can be the opposite of the theme.
+            .environment(\.colorScheme, colors.isDark ? .dark : .light)
             .autocorrectionDisabled(true)
             .appFont(Theme.Typography(size: isNarrow ? 12 : 12.5, relativeTo: .body))
             .foregroundStyle(colors.text)
