@@ -209,6 +209,88 @@ class SocialDeviceTest {
                 compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
                 waitFor("profile after privacy") { session.view?.route == "mine" && has(button("Editar perfil")) }
 
+                fun node(route: String, key: String) = session.forms[route]?.let { form -> (form.nodes + form.sheet?.nodes.orEmpty()).firstOrNull { node ->
+                    node.key == key || node.items.any { it.key == key } } }
+                fun send(route: String, key: String, value: JsonElement = JsonNull) = compose.runOnUiThread { session.input(route, key, value) }
+                fun leave() {
+                    compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                    waitFor("profile after the form") { session.view?.route == "mine" && has(button("Editar perfil")) }
+                }
+                for ((route, ready) in listOf("account" to "signout", "backup" to "submit", "moderation" to "")) {
+                    compose.runOnUiThread { session.command(route) }
+                    waitFor("native $route") { session.view?.route == route && session.forms[route]?.busy == false && (ready.isEmpty() || has(hasTestTag("form-$ready"))) }
+                    snapshot("friends-$route")
+                    if (route == "account") {
+                        send(route, "signout")
+                        waitFor("leave") { has(hasTestTag("form-sheet-leave")) }
+                        screen("friends-leave")
+                        tap("Cerrar")
+                        waitFor("stay") { session.forms[route]?.sheet == null && !has(hasTestTag("form-sheet-leave")) }
+                    }
+                    if (route == "backup") {
+                        send(route, "protect")
+                        waitFor("recovery code") { node(route, "generated")?.text.orEmpty().length > 60 }
+                        snapshot("friends-backup-code")
+                        send(route, "cancel")
+                        waitFor("automatic") { node(route, "generated") == null }
+                    }
+                    leave()
+                }
+
+                // Three catalogue songs in the isolated library of the debug build.
+                val repository = vm.app.repository
+                val list = kotlinx.coroutines.runBlocking {
+                    repository.createPlaylist("Ruta de la costa").also { row ->
+                        repeat(3) {
+                            val song = Json.encodeToString(app.openfy.android.provider.YouTubeSongRef("qaSong0000$it", "Marea ${it + 1}", listOf("Aurora Ríos"), "Costa", duration = 180.0 + it))
+                            repository.addToPlaylist(row, app.openfy.android.data.Song("youtube:qaSong0000$it", "Marea ${it + 1}", metadata = song))
+                        }
+                    }
+                }
+                try {
+                    compose.runOnUiThread { session.libraryChanged(); session.command("share") }
+                    val local = { session.forms["share"]?.nodes?.firstOrNull { it.key.startsWith("local.") && it.label == "Ruta de la costa" } }
+                    waitFor("share over the profile") { has(hasTestTag("friends-share")) }
+                    try { waitFor("local") { local() != null } } catch (e: AssertionError) { snapshot("friends-share-fail"); fail(session.view?.error + session.forms["share"]?.nodes?.map { it.key + "=" + it.label + it.text }) }
+                    snapshot("friends-share")
+                    send("share", local()!!.key)
+                    waitFor("permissions") { node("share", "audience") != null }
+                    send("share", "audience", JsonPrimitive("friends"))
+                    waitFor("valid permissions") { node("share", "submit")?.disabled == false }
+                    snapshot("friends-share-permissions")
+                    send("share", "submit")
+                    waitFor("published") { node("share", "copyLink") != null && node("share", "track.2") != null }
+                    send("share", "copyLink")
+                    waitFor("copied link") { node("share", "copyLink")?.items?.any { it.label == "Copiado" } == true }
+                    snapshot("friends-share-published")
+                    repeat(2) { step ->
+                        compose.runOnUiThread { session.back() }
+                        waitFor("back $step") { if (step == 0) node("share", "tab") != null else session.view?.route == "mine" }
+                    }
+                    waitFor("list in the profile") { session.view?.profile?.lists?.size == 1 }
+                    compose.runOnUiThread { session.command("playlist", session.view!!.profile!!.lists!!.first().id) }
+                    waitFor("native playlist") { has(hasTestTag("form-filter")) && node("playlist", "track.2") != null }
+                    snapshot("friends-playlist")
+                    send("playlist", "withdraw")
+                    waitFor("withdraw confirmation") { has(hasTestTag("form-sheet-confirm")) }
+                    send("playlist", "confirmRun")
+                    waitFor("withdrawn") { session.view?.route == "mine" && session.view?.profile?.lists.isNullOrEmpty() }
+                } finally { kotlinx.coroutines.runBlocking { repository.deletePlaylist(list) } }
+
+                compose.runOnUiThread { session.command("near") }
+                waitFor("native near") { has(hasTestTag("form-invite")) }
+                send("near", "invite")
+                waitFor("invitation") { (node("near", "qr")?.bits?.length ?: 0) > 400 && has(hasTestTag("form-qr")) }
+                snapshot("friends-near")
+                val invitation = node("near", "code")!!.text
+                compose.runOnUiThread { session.found("scan", invitation) }
+                waitFor("own invitation") { node("near", "keep") != null }
+                send("near", "revoke")
+                waitFor("cancelled invitation") { node("near", "qr") == null }
+                assertEquals("No form may open a browser", 0, compose.runOnUiThread { browsers() })
+                compose.runOnUiThread { session.command("mine") }
+                waitFor("profile after near") { session.view?.route == "mine" && has(button("Editar perfil")) }
+
                 tap("Buscar personas")
                 waitFor("search over the profile") { has(hasTestTag("friends-drawer")) && has(hasTestTag("friends-query")) }
                 compose.onNodeWithTag("friends-query").performTextInput("nadie_con_este_nombre")

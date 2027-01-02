@@ -261,7 +261,16 @@ public sealed partial class MainWindow
             detail.TextTrimming = TextTrimming.CharacterEllipsis;
             if (Colors != null && sheetBody == null) { title.Foreground = Colors.Text; detail.Foreground = Colors.Muted; }
             var words = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { title, detail } };
-            var art = new Grid { Width = 44, Height = 44, CornerRadius = new(Ui.IsMinimal ? 2 : 8), Background = Ui.Brush(Ui.P.Raised) };
+            var art = new Grid { Width = 44, Height = 44, CornerRadius = new(Ui.IsMinimal ? 2 : 8),
+                Background = Colors != null && sheetBody == null ? Colors.Lift : Ui.Brush(Ui.P.Raised) };
+            Action<string, string>? showFace = null;
+            if (node.Face is { } who)
+            {
+                var (face, show) = CreateFace(who, 44);
+                art.CornerRadius = new(22);
+                art.Children.Add(face);
+                showFace = show;
+            }
             var lead = new FontIcon { FontSize = 18, Foreground = title.Foreground };
             var end = new FontIcon { FontSize = 14, Foreground = detail.Foreground };
             var line = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new() { Width = GridLength.Auto }, new() { Width = new(1, GridUnitType.Star) }, new() { Width = GridLength.Auto } },
@@ -277,8 +286,13 @@ public sealed partial class MainWindow
             button.Padding = new(8, 6, 8, 6);
             button.MinHeight = 48;
             button.Resources["ButtonBackgroundDisabled"] = button.Background;
+            var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            var view = new Grid { ColumnDefinitions = { new() { Width = new(1, GridUnitType.Star) }, new() { Width = GridLength.Auto } }, Children = { button, tools } };
+            Grid.SetColumn(tools, 1);
+            var paint = ActionButtons(tools, item => window.FriendIcon(item.Label, FormGlyph(item.Icon) ?? "", "form." + item.Key, () => window.FormInput(Route, item.Key)),
+                (action, item) => { ((FontIcon)action.Content).Glyph = FormGlyph(item.Icon) ?? ""; AutomationProperties.SetName(action, item.Label); ToolTipService.SetToolTip(action, item.Label); });
             string[]? shown = null;
-            return new(node.Kind, button, n =>
+            return new(node.Kind, view, n =>
             {
                 title.Text = n.Label ?? "";
                 detail.Text = n.Detail ?? "";
@@ -289,22 +303,140 @@ public sealed partial class MainWindow
                 button.IsHitTestVisible = button.IsTabStop = !n.Fixed;
                 lead.Glyph = FormGlyph(n.Icon) ?? "";
                 end.Glyph = n.End == "next" ? "\uE76C" : FormGlyph(n.End) ?? "";
+                paint(n.Actions ?? []);
+                if (n.Face is { } person) { showFace?.Invoke(person.Name, person.Avatar ?? ""); return; }
                 var urls = n.Art ?? [];
                 if (shown != null && shown.SequenceEqual(urls)) return;
                 shown = urls;
-                art.Children.Clear();
-                art.Children.Add(lead);
-                int attempt = 0;
-                void Next()
+                ShowArt(art, lead, urls, 44, () => shown == urls);
+            });
+        }
+
+        private static void ShowArt(Grid art, FontIcon lead, string[] urls, double size, Func<bool> current)
+        {
+            art.Children.Clear();
+            art.Children.Add(lead);
+            int attempt = 0;
+            void Next()
+            {
+                if (!current() || attempt >= urls.Length || !Uri.TryCreate(urls[attempt++], UriKind.Absolute, out var uri) || uri.Scheme != "https") return;
+                var bitmap = new BitmapImage { DecodePixelWidth = (int)(size * 2), UriSource = uri };
+                var image = Ui.Image(size);
+                bitmap.ImageFailed += (_, _) => { art.Children.Remove(image); Next(); };
+                image.Source = bitmap;
+                art.Children.Add(image);
+            }
+            Next();
+        }
+
+        private (Grid View, Action<string, string> Show) CreateFace(FormFace face, double size)
+        {
+            var initial = Ui.Text("", size * .4, true);
+            initial.Foreground = Ui.Brush("#FFFFFF");
+            initial.HorizontalAlignment = HorizontalAlignment.Center;
+            initial.VerticalAlignment = VerticalAlignment.Center;
+            var photo = new Image { Stretch = Stretch.UniformToFill };
+            string? shown = null;
+            var view = new Grid { Width = size, Height = size, CornerRadius = new(size / 2), Children = { initial, photo },
+                Background = Ui.Gradient(Palette.NormalizeSeed(face.Color) ?? "#29976E", "#11171F") };
+            return (view, (name, avatar) =>
+            {
+                initial.Text = System.Globalization.StringInfo.GetNextTextElement(name).ToUpperInvariant();
+                if (shown == avatar) return;
+                shown = avatar;
+                photo.Source = null;
+                if (avatar.Length > 0) window.WantFormMedia(photo, "avatar", face.Owner, avatar);
+            });
+        }
+
+        /// <summary>Buttons stay in place while their state changes, so the keyboard keeps its position.</summary>
+        private static Action<FormAction[]> ActionButtons(Panel panel, Func<FormAction, Button> create, Action<Button, FormAction> update)
+        {
+            FormAction[] shown = [];
+            return items =>
+            {
+                if (!shown.Select(x => (x.Key, x.Tone)).SequenceEqual(items.Select(x => (x.Key, x.Tone))))
                 {
-                    if (shown != urls || attempt >= urls.Length || !Uri.TryCreate(urls[attempt++], UriKind.Absolute, out var uri) || uri.Scheme != "https") return;
-                    var bitmap = new BitmapImage { DecodePixelWidth = 96, UriSource = uri };
-                    var image = Ui.Image(44);
-                    bitmap.ImageFailed += (_, _) => { art.Children.Remove(image); Next(); };
-                    image.Source = bitmap;
-                    art.Children.Add(image);
+                    panel.Children.Clear();
+                    foreach (var item in items) panel.Children.Add(create(item));
+                    shown = [];
                 }
-                Next();
+                for (int i = 0; i < items.Length; i++)
+                {
+                    if (i < shown.Length && shown[i] == items[i]) continue;
+                    var button = (Button)panel.Children[i];
+                    button.IsEnabled = !items[i].Disabled;
+                    update(button, items[i]);
+                }
+                shown = items;
+            };
+        }
+
+        private Part CreateActions(FormNode node)
+        {
+            var panel = new CollectionWrapPanel(8, 8);
+            var paint = ActionButtons(panel, item =>
+            {
+                var button = window.FriendButton("", "form." + item.Key, () => window.FormInput(Route, item.Key), item.Tone == "primary");
+                if (item.Tone == "danger") button.Foreground = Colors?.Danger ?? Ui.Brush(Ui.P.Danger);
+                return button;
+            }, (button, item) => SetLabel(button, item.Label, FormGlyph(item.Icon)));
+            return new(node.Kind, panel, n => paint(n.Items ?? []));
+        }
+
+        private Part CreateCode(FormNode node)
+        {
+            var text = new TextBlock { FontFamily = new("Consolas"), FontSize = 14, LineHeight = 21, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
+                Foreground = Colors?.Text ?? Ui.Brush(Ui.P.Text) };
+            var view = new Border { Child = text, Padding = new(14), CornerRadius = new(Ui.IsMinimal ? 4 : 12), Background = Colors?.Lift ?? Ui.Brush(Ui.P.Raised) };
+            return new(node.Kind, view, n => { text.Text = n.Text ?? ""; AutomationProperties.SetName(text, n.Label + ": " + n.Text); });
+        }
+
+        /// <summary>Always dark on white with its quiet zone, so any camera reads it in any theme.</summary>
+        private static Part CreateQr(FormNode node)
+        {
+            var image = new Image { Width = 232, Height = 232, Stretch = Stretch.Uniform };
+            var view = new Border { Child = image, Background = Ui.Brush("#FFFFFF"), CornerRadius = new(Ui.IsMinimal ? 4 : 14), HorizontalAlignment = HorizontalAlignment.Center };
+            string shown = "";
+            return new(node.Kind, view, n =>
+            {
+                AutomationProperties.SetName(image, n.Label ?? "");
+                if (shown == n.Bits || n.Size is < 21 or > 177 || n.Bits?.Length != n.Size * n.Size) return;
+                shown = n.Bits;
+                const int cell = 8;
+                int side = (n.Size + 8) * cell;
+                var pixels = new byte[side * side * 4];
+                Array.Fill(pixels, (byte)255);
+                for (int y = 0; y < n.Size * cell; y++)
+                    for (int x = 0; x < n.Size * cell; x++)
+                        if (shown[y / cell * n.Size + x / cell] == '1')
+                            pixels.AsSpan(((y + 4 * cell) * side + x + 4 * cell) * 4, 3).Clear();
+                var bitmap = new WriteableBitmap(side, side);
+                using (var output = bitmap.PixelBuffer.AsStream()) output.Write(pixels);
+                image.Source = bitmap;
+            });
+        }
+
+        private Part CreateCover(FormNode node)
+        {
+            var kicker = Ui.Text("", 13, true);
+            kicker.Foreground = Colors?.Accent ?? Ui.Brush(Ui.P.Accent);
+            var detail = window.FriendsHint("", 14);
+            kicker.TextWrapping = detail.TextWrapping = TextWrapping.Wrap;
+            var art = new Grid { Width = 104, Height = 104, CornerRadius = new(Ui.IsMinimal ? 4 : 14), Background = Colors?.Lift ?? Ui.Brush(Ui.P.Raised) };
+            var lead = new FontIcon { Glyph = FormGlyph("music"), FontSize = 32, Foreground = detail.Foreground };
+            var words = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { kicker, detail } };
+            var view = new Grid { ColumnSpacing = 16, ColumnDefinitions = { new() { Width = GridLength.Auto }, new() { Width = new(1, GridUnitType.Star) } }, Children = { art, words } };
+            Grid.SetColumn(words, 1);
+            string[]? shown = null;
+            return new(node.Kind, view, n =>
+            {
+                kicker.Text = n.Text ?? "";
+                detail.Text = n.Detail ?? "";
+                var urls = n.Art ?? [];
+                if (shown != null && shown.SequenceEqual(urls)) return;
+                shown = urls;
+                ShowArt(art, lead, urls, 104, () => shown == urls);
             });
         }
 

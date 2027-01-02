@@ -11,16 +11,17 @@ namespace Openfy.Windows.Views;
 /// <summary>Forms of Friends. The shared session describes them in social/native/forms and WinUI draws each node.</summary>
 public sealed partial class MainWindow
 {
-    /// <summary>The rest still open a temporary page.</summary>
-    private static readonly string[] NativeForms = ["auth", "edit", "privacy"];
+    private static readonly string[] NativeForms = ["auth", "edit", "privacy", "account", "backup", "moderation", "near", "playlist", "collection", "share"];
     private sealed record FormView(string Route, int Visit, string Title, string Back, bool Busy, FormNode[] Nodes, FormSheet? Sheet);
     private sealed record FormSheet(string Key, string Title, bool Locked, FormNode[] Nodes);
     private sealed record FormOption(string Value, string Label, string? Icon);
+    private sealed record FormFace(string Owner, string Name, string? Avatar, string? Color);
+    private sealed record FormAction(string Key, string Label, string? Icon, string? Tone, bool Disabled);
     private sealed record FormNode(string Kind, string Key, string? Label, string? Text, string? Style, string? Tone, string? Icon,
         bool Disabled, bool Live, bool Submit, JsonElement Value, int Seq, string? Input, string? Placeholder, double? Max,
         string? Complete, FormOption[]? Options, bool Segmented, string? Owner, string? Name, string? Avatar, string? Banner, string? Color,
         string? Only, string? Media, string? Detail, string[]? Art, string? End, bool Fixed, double Min, double Step, double Length,
-        double Duration, double? Elapsed, string? Shown)
+        double Duration, double? Elapsed, string? Shown, FormFace? Face, FormAction[]? Actions, FormAction[]? Items, int Size, string? Bits)
     {
         internal double Number => Value.ValueKind == JsonValueKind.Number ? Value.GetDouble() : 0;
         internal string Written => Value.ValueKind == JsonValueKind.String ? Value.GetString()! : "";
@@ -43,7 +44,8 @@ public sealed partial class MainWindow
         "back" => "\uE72B", "next" => "\uE72A", "retry" => "\uE72C", "lock" => "\uE72E", "globe" => "\uE774", "mail" => "\uE715",
         "check" => "\uE73E", "close" => "\uE711", "search" => "\uE721", "share" => "\uE72D", "copy" => "\uE8C8", "play" => "\uE768",
         "trash" => "\uE74D", "stop" => "\uE71A", "camera" => "\uE722", "image" => "\uE91B", "eye" => "\uE7B3", "heart" => "\uEB52",
-        "music" => "\uE8D6", "plus" => "\uE710", "reset" => "\uE7A7", _ => null
+        "music" => "\uE8D6", "plus" => "\uE710", "reset" => "\uE7A7", "up" => "\uE70E", "down" => "\uE70D",
+        "qr" => "\uED14", "flag" => "\uE7C1", "bookmark" => "\uE8A4", "shuffle" => "\uE8B1", "edit" => "\uE70F", "download" => "\uE896", "logout" => "\uF3B1", _ => null
     };
 
     private sealed partial class NativeForm
@@ -59,7 +61,7 @@ public sealed partial class MainWindow
         private readonly Dictionary<string, Part> parts = [];
         private (bool, bool, string, string) noticed;
         private FormNode[] nodes = [];
-        private ProfileBrushes? Colors => window.drawerColors;
+        private ProfileBrushes? Colors => window.FormColors;
 
         internal NativeForm(MainWindow window, string route, StackPanel content)
         {
@@ -97,9 +99,10 @@ public sealed partial class MainWindow
 
         private void Arrange(StackPanel body, Dictionary<string, Part> parts, FormNode[] nodes)
         {
+            var kinds = nodes.ToDictionary(n => n.Key, n => n.Kind);
             foreach (var (key, part) in parts.ToArray())
             {
-                if (nodes.Any(n => n.Key == key && n.Kind == part.Kind)) continue;
+                if (kinds.GetValueOrDefault(key) == part.Kind) continue;
                 body.Children.Remove(part.View);
                 Ui.ReleaseTree(part.View, permanent: true);
                 parts.Remove(key);
@@ -151,6 +154,10 @@ public sealed partial class MainWindow
             "slider" => CreateSlider(node),
             "color" => CreateColor(node),
             "clip" => CreateClip(node),
+            "actions" => CreateActions(node),
+            "code" => CreateCode(node),
+            "qr" => CreateQr(node),
+            "cover" => CreateCover(node),
             _ => CreateText(node)
         };
 

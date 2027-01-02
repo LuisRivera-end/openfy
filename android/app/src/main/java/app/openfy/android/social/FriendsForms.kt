@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -111,6 +112,10 @@ internal fun FormControl(social: SocialState, route: String, node: FormNode, for
         "slider" -> FormSlider(social, route, node, colors, tag)
         "color" -> FormColor(social, route, node, colors, tag)
         "clip" -> FormClip(social, route, node, colors, tag)
+        "actions" -> FormActions(social, route, node, colors, tag)
+        "code" -> FormCode(node, colors, tag)
+        "qr" -> FormQr(node, tag)
+        "cover" -> FormCover(node, colors, tag)
         "progress" -> LinearProgressIndicator(tag.fillMaxWidth().semantics { contentDescription = node.label }, colors.accent, colors.lift)
     }
 }
@@ -205,5 +210,14 @@ internal fun formIcon(name: String?): ImageVector? = when (name) {
     "music" -> Icons.Default.MusicNote
     "plus" -> Icons.Default.Add
     "reset" -> Icons.Default.RestartAlt
+    "up" -> Icons.Default.KeyboardArrowUp
+    "down" -> Icons.Default.KeyboardArrowDown
+    "qr" -> Icons.Default.QrCode
+    "flag" -> Icons.Default.Flag
+    "bookmark" -> Icons.Default.Bookmark
+    "shuffle" -> Icons.Default.Shuffle
+    "edit" -> Icons.Default.Edit
+    "download" -> Icons.Default.Download
+    "logout" -> Icons.AutoMirrored.Filled.Logout
     else -> null
 }

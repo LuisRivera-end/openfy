@@ -310,12 +310,14 @@ public sealed partial class MainWindow
             _ = PrepareSocialAsync();
             return;
         }
+        if (share) { ShowShareSheet(state); return; }
         if (drawerColors == null) socialLayer.Background = friendsDrawer && PlaybackGlassEnabled ? sidePanelGlass : Ui.Brush(Ui.P.Surface);
         var scroll = friendsScroll = new ScrollViewer { HorizontalScrollMode = ScrollMode.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var content = new StackPanel { Spacing = 14, Padding = new(18, 18, 18, 30) };
         if (state.Native) { content.MaxWidth = 680; content.HorizontalAlignment = HorizontalAlignment.Stretch; }
-        scroll.Content = content;
+        // A scroll viewer misplaces a stretched child that has a maximum width. The grid centers it.
+        scroll.Content = state.Native ? new Grid { Children = { content } } : content;
         if (!friendsDrawer && !state.Native && state.Profile is { } profile) {
             socialLayer.Children.Add(scroll);
             BuildNativeProfile(state, profile, content, scroll);
@@ -357,25 +359,25 @@ public sealed partial class MainWindow
     private TextBlock FriendsHeading(string title, double size)
     {
         var text = Ui.Heading(title, size);
-        if (drawerColors != null) text.Foreground = drawerColors.Text;
+        if (FormColors != null) text.Foreground = FormColors.Text;
         return text;
     }
 
     private TextBlock FriendsHint(string title, double size = 13)
     {
         var text = Ui.Muted(title, size);
-        if (drawerColors != null) text.Foreground = drawerColors.Muted;
+        if (FormColors != null) text.Foreground = FormColors.Muted;
         return text;
     }
 
     private Button FriendButton(string title, string id, Action action, bool primary = false)
     {
         // Profile controls own their hover resources, including the banner's white icons.
-        var b = Ui.IsClay && (!friendsDrawer || drawerColors != null)
+        var b = Ui.IsClay && (!friendsDrawer || FormColors != null)
             ? Ui.Button(title, action, palette: Ui.P)
             : primary ? Ui.PrimaryButton(title, action) : Ui.Button(title, action);
         AutomationProperties.SetAutomationId(b, "friends." + id);
-        drawerColors?.Style(b, primary);
+        FormColors?.Style(b, primary);
         b.MinHeight = 36;
         b.Padding = new(12, 6, 12, 6);
         return b;

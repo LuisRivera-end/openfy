@@ -352,7 +352,7 @@ public sealed partial class MainWindow
     private void UpdateSocialVisibility()
     {
         if (!model.MainWindowVisible) EndProfileAudio();
-        if (!socialOpen || !model.MainWindowVisible) StopSocialRadio();
+        if (!socialOpen || !model.MainWindowVisible) { StopSocialRadio(); closeScanner?.Invoke(); }
         SetBannerActivity();
         if (socialReady) PostSocial(new { action = "visibility", visible = socialOpen, visit = socialVisit,
             target = profileShortcut, value = socialSource, foreground = model.MainWindowVisible });
@@ -418,7 +418,9 @@ public sealed partial class MainWindow
         if (released || !socialReady || !socialOpen || !model.MainWindowVisible || !SocialContract.Id(token)) return;
         var radio = new SocialBluetooth(DispatcherQueue, value =>
         {
-            if (socialOpen && model.MainWindowVisible) PostForm(new { v = 1, action = "near", value });
+            if (!socialOpen || !model.MainWindowVisible) return;
+            PostForm(new { v = 1, action = "near", value });
+            PostSocial(new { action = "near", value, visit = socialVisit });
         });
         socialRadio = radio;
         _ = radio.StartAsync(token!);
@@ -522,7 +524,7 @@ public sealed partial class MainWindow
         try
         {
             var action = m.GetProperty("action").GetString();
-            if (action is "record" or "catalog" or "save" or "export" or "preview" or "searchSongs")
+            if (action is "record" or "catalog" or "save" or "export" or "copy" or "preview" or "searchSongs")
             {
                 id = m.GetProperty("id").GetString();
                 if (!SocialContract.Id(id)) return;
@@ -560,7 +562,21 @@ public sealed partial class MainWindow
                     DismissFriendsPanel();
                     break;
                 case "near":
-                    SetSocialRadio(m.GetProperty("token").GetString());
+                    // A form that closes stops the radio after its visit has ended.
+                    SetSocialRadio(CurrentVisit(m) ? m.GetProperty("token").GetString() : null);
+                    break;
+                case "scan":
+                    if (socialOpen && CurrentVisit(m) && model.MainWindowVisible) await ScanInvitationAsync();
+                    break;
+                case "decoded":
+                    if (m.GetProperty("id").GetString() == decodeId) decoding?.TrySetResult(m.GetProperty("text").GetString() ?? "");
+                    break;
+                case "copy":
+                    if (!socialOpen || !CurrentVisit(m)) throw new InvalidOperationException();
+                    var copied = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+                    copied.SetText(m.GetProperty("text").GetString() ?? "");
+                    global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(copied);
+                    Reply();
                     break;
                 case "identity":
                     SetProfileIdentity(m.Deserialize<SidebarIdentity>(Contracts.Json));
@@ -651,6 +667,8 @@ public sealed partial class MainWindow
     private void ReleaseSocialBrowser()
     {
         StopSocialRadio();
+        closeScanner?.Invoke();
+        if (shareLayer != null && nativeForm?.Route == "share") { nativeForm.Close(); nativeForm = null; }
         if (socialCore != null) socialCore.PermissionRequested -= SocialPermission;
         formLoaded?.TrySetResult();
         formLoaded = null;
@@ -665,6 +683,7 @@ public sealed partial class MainWindow
             root.Children.Remove(shareLayer);
             shareLayer = null;
             shareSheet = null;
+            shareColors = null;
             if (!released) ApplyWindowCaption();
         }
         if (view != null) {

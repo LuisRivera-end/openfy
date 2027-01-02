@@ -49,7 +49,7 @@ if (windows || android || ios) {
   const { copyFile } = await import('node:fs/promises')
   if (windows) await copyFile(path.join(root, 'social/windows/pipe.mjs'), path.join(outDir, 'pipe.mjs'))
   await bundle({
-    ...(windows ? { entryPoints: [path.join(root, 'social/windows/session.ts')], outfile: path.join(outDir, 'session.mjs'),
+    ...(windows ? { entryPoints: [path.join(root, 'social/windows/node.ts')], outfile: path.join(outDir, 'session.mjs'),
       platform: 'node', target: 'node22', format: 'esm' } :
     { entryPoints: [path.join(root, ios ? 'social/ios/session.ts' : 'social/android/session.ts')], outfile: path.join(outDir, 'session.js'),
       platform: 'browser', target: ios ? 'safari17' : 'es2020', format: 'iife' }),

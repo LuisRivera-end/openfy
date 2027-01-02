@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -25,6 +26,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -114,7 +116,9 @@ internal fun FormRow(social: SocialState, route: String, node: FormNode, colors:
     val base = modifier.fillMaxWidth().heightIn(min = 52.dp).clip(friendsShape(12.dp))
     Row(if (node.fixed) base else base.clickable(!node.disabled, role = Role.Button) { social.input(route, node.key) }.graphicsLayer { alpha = if (node.disabled) .45f else 1f },
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Box(Modifier.size(44.dp).clip(friendsShape(8.dp)).background(colors.lift), Alignment.Center) {
+        val face = node.face
+        if (face != null) FriendFace(social, face.owner, face.name, face.avatar, face.color, 44.dp)
+        else Box(Modifier.size(44.dp).clip(friendsShape(8.dp)).background(colors.lift), Alignment.Center) {
             formIcon(node.icon)?.let { Icon(it, null, Modifier.size(20.dp), tint = colors.muted) }
             var attempt by remember(node.art) { mutableIntStateOf(0) }
             node.art.getOrNull(attempt)?.takeIf { it.startsWith("https://") }?.let {
@@ -126,6 +130,61 @@ internal fun FormRow(social: SocialState, route: String, node: FormNode, colors:
             node.detail?.takeIf { it.isNotEmpty() }?.let { FriendsText(it, colors.muted, 13, lines = 1) }
         }
         (if (node.end == "next") Icons.AutoMirrored.Filled.KeyboardArrowRight else formIcon(node.end))?.let { Icon(it, null, Modifier.size(20.dp), tint = colors.muted) }
+        node.actions.forEach { item ->
+            IconButton({ social.input(route, item.key) }, Modifier.testTag("form-" + item.key), !item.disabled,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = colors.text, disabledContentColor = colors.muted.copy(alpha = .4f))) {
+                formIcon(item.icon)?.let { Icon(it, item.label, Modifier.size(20.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FormActions(social: SocialState, route: String, node: FormNode, colors: FriendsColors, modifier: Modifier) {
+    FlowRow(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+        node.items.forEach { item ->
+            val primary = item.tone == "primary"
+            FriendsButton(item.label, colors, Modifier.testTag("form-" + item.key), formIcon(item.icon), primary, !item.disabled,
+                ink = if (item.tone == "danger") colors.danger else if (primary) colors.onAccent else colors.text) { social.input(route, item.key) }
+        }
+    }
+}
+
+/** A code to keep or copy by hand. */
+@Composable
+internal fun FormCode(node: FormNode, colors: FriendsColors, modifier: Modifier) {
+    SelectionContainer(modifier.fillMaxWidth().clip(friendsShape(12.dp)).background(colors.lift).padding(14.dp).semantics { contentDescription = node.label + ": " + node.text }) {
+        Text(node.text, color = colors.text, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 21.sp)
+    }
+}
+
+/** Always dark on white, with its quiet zone, so any camera reads it in any theme. */
+@Composable
+internal fun FormQr(node: FormNode, modifier: Modifier) {
+    if (node.size !in 21..177 || node.bits.length != node.size * node.size) return
+    Box(modifier.fillMaxWidth(), Alignment.Center) {
+        Canvas(Modifier.size(232.dp).clip(friendsShape(14.dp)).background(Color.White).semantics { contentDescription = node.label; role = Role.Image }) {
+            val cell = size.width / (node.size + 8)
+            for (y in 0 until node.size) for (x in 0 until node.size) if (node.bits[y * node.size + x] == '1')
+                drawRect(Color.Black, Offset((x + 4) * cell, (y + 4) * cell), Size(cell + .6f, cell + .6f))
+        }
+    }
+}
+
+@Composable
+internal fun FormCover(node: FormNode, colors: FriendsColors, modifier: Modifier) {
+    Row(modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        Box(Modifier.size(104.dp).clip(friendsShape(14.dp)).background(colors.lift), Alignment.Center) {
+            Icon(Icons.Default.MusicNote, null, Modifier.size(34.dp), tint = colors.muted)
+            var attempt by remember(node.art) { mutableIntStateOf(0) }
+            node.art.getOrNull(attempt)?.takeIf { it.startsWith("https://") }?.let {
+                AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { attempt++ })
+            }
+        }
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            FriendsText(node.text, colors.accent, 13, bold = true)
+            FriendsText(node.detail.orEmpty(), colors.muted, 14)
+        }
     }
 }
 

@@ -80,7 +80,7 @@ public sealed partial class MainWindow
         (savedPage?.Layer ?? socialLayer).Background = pageBrushes.Wash;
         SetProfileTint(new(theme["--of-top"], theme["--of-lift"], theme["--of-muted"], theme["--of-bg"]), light);
         ApplyDrawerPalette();
-        if (shareLayer != null) SendFormAppearance();
+        if (shareLayer != null) { PaintShareSheet(); SendFormAppearance(); }
     }
     private async Task NativeMediaAsync(JsonElement m)
     {

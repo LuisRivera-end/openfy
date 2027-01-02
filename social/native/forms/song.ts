@@ -8,7 +8,7 @@ import { button, field, row, text, type Node, type Sheet } from './model'
 
 const page = 40
 const time = (seconds: number) => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
-const art = (song?: YouTubeSong) => !song ? [] : [...new Set([catalogArt(song.artwork),
+export const art = (song?: Pick<YouTubeSong, 'videoId'> & { artwork?: string | null }) => !song ? [] : [...new Set([catalogArt(song.artwork),
   'https://i.ytimg.com/vi/' + song.videoId + '/hqdefault.jpg'])].filter((url): url is string => !!url)
 
 /** Twin of ProfileSong.vue, which remains the picker of the web app. */
