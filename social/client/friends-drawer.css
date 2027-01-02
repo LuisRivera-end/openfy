@@ -3,6 +3,7 @@
   position:fixed; inset:0 0 0 auto; z-index:44; margin:0; max-width:408px; width:100%;
   overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; isolation:isolate;
   padding:0 18px max(24px,env(safe-area-inset-bottom)); background:var(--of-surface);
+  background-image:linear-gradient(165deg,var(--of-top,var(--of-surface)),var(--of-drawer-end,var(--of-surface)) 76%);
   border-left:1px solid var(--of-hair); box-shadow:-10px 0 35px #0002;
   animation:of-enter-side .18s ease-out
 }
@@ -60,4 +61,56 @@
   .of-social.of-drawer .of-tabs button {font-size:12px}
 }
 @keyframes of-enter-side {from {transform:translateX(32px);opacity:0} to {transform:translateX(0);opacity:1}}
+/* The active profile supplies the colours. The app style owns the material and silhouette. */
+:root[data-theme="glass"] .of-social.of-drawer {
+  border-color:var(--of-hair);
+  box-shadow:inset 0 1px #ffffff26,inset 1px 0 #ffffff14,-8px 10px 32px #0002;
+}
+@supports (background:color-mix(in srgb,black 50%,transparent)) {
+  :root[data-theme="glass"] .of-social.of-drawer {
+    background:linear-gradient(165deg,color-mix(in srgb,var(--of-top,var(--of-surface)) 76%,transparent),
+      color-mix(in srgb,var(--of-drawer-end,var(--of-surface)) 90%,transparent) 80%);
+    -webkit-backdrop-filter:blur(32px) saturate(145%);
+    backdrop-filter:blur(32px) saturate(145%);
+  }
+  :root[data-theme="glass"] .of-social.of-drawer .of-head {
+    background:color-mix(in srgb,var(--of-surface) 68%,transparent);
+    -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)
+  }
+}
+:root[data-theme="glass"] .of-social :is(.of-chip,.of-icon,.of-search,.of-sheet,.of-outline) {
+  box-shadow:inset 0 1px #ffffff28,inset 0 0 0 1px var(--of-hair),0 3px 9px #0001
+}
+:root[data-theme="clay"] .of-social.of-drawer,
+:root[data-theme="clay"] .of-social .of-sheet {
+  box-shadow:inset 1px 2px 2px #ffffff28,inset -1px -2px 3px #0002,0 12px 30px #0003;
+}
+@media(min-width:761px) {
+  :root[data-theme="clay"] .of-social.of-drawer:not(.of-native) {
+    right:12px;top:92px;border:1px solid var(--of-hair);border-radius:28px
+  }
+}
+:root[data-theme="clay"] .of-social :is(.of-chip,.of-primary,.of-icon,.of-outline) {
+  border-radius:999px;
+  box-shadow:inset 0 2px 2px #ffffff36,inset 0 -3px 4px #0002,0 4px 8px #0002
+}
+:root[data-theme="clay"] .of-social :is(.of-chip,.of-primary,.of-icon,.of-outline):active,
+:root[data-theme="clay"] .of-social :is(.of-search,textarea,select,input[type=text],input[type=email],input[type=password]) {
+  box-shadow:inset 1px 3px 5px #0003,0 1px #ffffff24
+}
+:root[data-theme="minimal"] .of-social.of-drawer {
+  border:0;border-left:1px solid var(--of-hair);background:var(--of-drawer-end,var(--of-surface));
+  border-radius:0;box-shadow:none
+}
+:root[data-theme="minimal"] .of-social.of-drawer .of-head {background:var(--of-drawer-end,var(--of-surface))}
+:root[data-theme="minimal"] .of-social :is(.of-chip,.of-primary,.of-icon,.of-outline,.of-sheet,.of-search,.of-row,textarea,select,input:not([type=range])) {
+  border-radius:4px;box-shadow:none
+}
+:root[data-theme="minimal"] .of-social :is(.of-chip,.of-icon,.of-outline):not(.of-signout) {
+  background:transparent;box-shadow:inset 0 0 0 1px var(--of-hair)
+}
+:root[data-theme="minimal"] .of-social :is(.of-chip,.of-icon,.of-outline):not(.of-signout):is(:hover,:active,[aria-pressed=true]) {background:var(--of-lift)}
+@media(prefers-reduced-transparency:reduce) {
+  :root[data-theme="glass"] .of-social.of-drawer.of-native {background:var(--of-drawer-end,var(--of-surface));-webkit-backdrop-filter:none;backdrop-filter:none}
+}
 @media(prefers-reduced-motion:reduce){.of-social.of-drawer {animation:none}}

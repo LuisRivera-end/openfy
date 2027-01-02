@@ -147,7 +147,7 @@ final class SocialSession: NSObject, ObservableObject, WKNavigationDelegate {
             return String(format: "#%02x%02x%02x", Int(255 * r), Int(255 * g), Int(255 * b))
         }
         send("visibility", ["visible": presented, "foreground": foreground && !scanning,
-                            "light": !colors.isDark, "palette": palette, "source": source, "process": Self.process])
+                            "light": !colors.isDark, "theme": colors.style.rawValue, "palette": palette, "source": source, "process": Self.process])
     }
 
     private func sendPlayback() {
