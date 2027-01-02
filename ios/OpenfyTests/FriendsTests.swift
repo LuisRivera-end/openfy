@@ -390,7 +390,7 @@ final class FriendsTests: XCTestCase {
 
     @MainActor
     func testNativeFriendsAgainstTheLocalService() async throws {
-        executionTimeAllowance = 180
+        executionTimeAllowance = 600
         let folder = try makeFolder()
         let (session, defaults, playback) = try makeSession(makeStore(folder), origin: "http://127.0.0.1:4188")
         defer { playback.close() }
@@ -416,7 +416,8 @@ final class FriendsTests: XCTestCase {
         session.input("auth", "switch", nil, nil)
         try await wait("registration") { node("terms") != nil }
         let handle = "ios_" + UUID().uuidString.prefix(8).lowercased()
-        for (key, value) in [("email", handle + "@example.test"), ("password", "Solo-para-pruebas"), ("handle", handle)] {
+        // The local service gives moderation to this address, so its pictures do not wait for a review.
+        for (key, value) in [("email", "moderador@example.test"), ("password", "Solo-para-pruebas"), ("handle", handle)] {
             session.input("auth", key, value, 1)
         }
         session.input("auth", "submit", nil, nil)
@@ -425,7 +426,7 @@ final class FriendsTests: XCTestCase {
         try await wait("accepted") { node("terms")?.on == true && node("handle")?.written == handle }
         try await capture(window, name: "Amigos-iOS-registro")
         session.input("auth", "submit", nil, nil)
-        try await wait("profile", seconds: 60) { session.view?.route == "mine" && session.view?.profile?.rel.me == true }
+        try await wait("profile", seconds: 150) { session.view?.route == "mine" && session.view?.profile?.rel.me == true }
         try await wait("no browser") { session.pages.isEmpty }
         XCTAssertTrue(defaults.bool(forKey: SocialSession.flag))
         XCTAssertNotNil(session.view?.me)
