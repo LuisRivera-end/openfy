@@ -74,8 +74,6 @@ final class ShortcutRouter {
         let role = Self.focusedRole(in: window) ?? ""
         let editing = responder is NSTextView || responder is NSTextField
             || ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role)
-            // The forms of Amigos answer their own keys and send back the shortcuts they do not use.
-            || SocialWebView.owns(responder) && (!event.modifierFlags.contains(.command) || key.hasPrefix("Arrow"))
         let focused = responder is NSControl || ["AXButton", "AXCheckBox", "AXRadioButton", "AXSlider",
             "AXPopUpButton", "AXLink", "AXMenuButton", "AXTabGroup", "AXSwitch", "AXDisclosureTriangle"].contains(role)
         guard let action = Self.command(key, flags: event.modifierFlags, editable: editing, control: focused) else { return false }

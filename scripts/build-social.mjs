@@ -1,6 +1,6 @@
 import { build, normalizePath } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
@@ -17,13 +17,15 @@ const ios = outDir === path.resolve(root, 'ios/build/social')
 const windows = outDir.startsWith(path.resolve(root, 'desktop') + path.sep)
 const origin = process.env.OPENFY_SOCIAL_ORIGIN || ''
 if (origin && (new URL(origin).origin !== origin || !origin.startsWith('https://'))) throw Error('Expected HTTPS social origin')
-await build({
+// The Mac never had a page: everything is native and there is no older session to move.
+if (mac) { await rm(outDir, { recursive: true, force: true }); await mkdir(outDir, { recursive: true }) }
+else await build({
   root: path.resolve(root, 'social/native'),
   base: './', configFile: false, publicDir: false, envDir: false,
   // The packaged player is a single classic script. Lazy decoder imports resolve in this document.
-  define: { 'import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN': JSON.stringify(origin), 'import.meta.env.VITE_OPENFY_SOCIAL_MAC': JSON.stringify(mac ? '1' : ''), 'import.meta.url': 'document.baseURI',
+  define: { 'import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN': JSON.stringify(origin), 'import.meta.url': 'document.baseURI',
     'import.meta.resolve': 'undefined' },
-  plugins: [vue(), ...(windows || android || ios || mac ? [{
+  plugins: [vue(), ...(windows || android || ios ? [{
     name: 'openfy-native-forms',
     enforce: 'pre',
     resolveId(id, importer) {
@@ -51,7 +53,7 @@ if (windows || android || ios || mac) {
   const { copyFile } = await import('node:fs/promises')
   if (windows) await copyFile(path.join(root, 'social/windows/pipe.mjs'), path.join(outDir, 'pipe.mjs'))
   await bundle({
-    ...(windows ? { entryPoints: [path.join(root, 'social/windows/session.ts')], outfile: path.join(outDir, 'session.mjs'),
+    ...(windows ? { entryPoints: [path.join(root, 'social/windows/node.ts')], outfile: path.join(outDir, 'session.mjs'),
       platform: 'node', target: 'node22', format: 'esm' } :
     { entryPoints: [path.join(root, `social/${ios ? 'ios' : mac ? 'mac' : 'android'}/session.ts`)], outfile: path.join(outDir, 'session.js'),
       platform: 'browser', target: ios || mac ? 'safari17' : 'es2020', format: 'iife' }),

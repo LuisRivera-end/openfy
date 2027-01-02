@@ -7,13 +7,8 @@ struct SocialPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let form = model.panelForm, form.target != "share" {
-                // The form brings its own header, the same one in every client.
-                SocialFormView(form: form)
-            } else {
-                SocialPanelHeader(model: model)
-                content
-            }
+            SocialPanelHeader(model: model)
+            content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(SocialPanelSurface(palette: palette))
@@ -22,6 +17,7 @@ struct SocialPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Amigos"))
         .accessibilityIdentifier("social.panel")
+        .sheet(isPresented: Binding(get: { model.scanning }, set: { model.scanning = $0 })) { SocialScanner(model: model) }
     }
 
     private var palette: SocialPalette? {
@@ -34,6 +30,9 @@ struct SocialPanel: View {
         } else if let view = model.view {
             ScrollView(.vertical) {
                 LazyVStack(alignment: .leading, spacing: 14) {
+                    if view.drawsForm(view.route) {
+                        SocialNativeForm(model: model, view: view, route: view.route)
+                    } else {
                     SocialNotices(model: model, view: view)
                     if !view.signed, view.returning, view.route != "search" {
                         SocialReturning(model: model, view: view)
@@ -42,6 +41,7 @@ struct SocialPanel: View {
                     } else {
                         if view.route == "search" { SocialSearch(model: model, view: view) } else { SocialFeedHeader(model: model, view: view) }
                         SocialPeople(model: model, view: view)
+                    }
                     }
                 }
                 .padding(.horizontal, 16)

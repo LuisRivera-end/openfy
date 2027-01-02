@@ -35,7 +35,7 @@ En Windows, la [barra lateral](../platforms/windows/windows-native.md) ofrece un
 
 El resumen opcional de Inicio abre Amigos en los cuatro clientes. Muestra hasta cuatro amistades con actividad autorizada. Se retira la marca de presencia cuando vence y se deja de mostrar la última canción al cumplir 24 horas. La ausencia de conexión impide publicar un cambio de privacidad o cancelar una invitación a distancia hasta que el servidor confirme la operación.
 
-La beta separada de macOS incluye Amigos con vistas nativas y la misma sesión compartida que Windows. Cubre el panel, los perfiles, la tarjeta de la barra lateral, el resumen de Inicio, los enlaces, Conectar cerca y la sesión privada en Discord. Los formularios se muestran en una vista web local temporal, como en Windows y Android. Ver [Amigos en la app de Mac](../system/social.md#amigos-en-la-app-de-mac). La cámara, Bluetooth y el acceso real con Google no se han comprobado en un Mac físico.
+La beta separada de macOS incluye Amigos con vistas nativas y la misma sesión compartida que Windows. Cubre el panel, los perfiles, la tarjeta de la barra lateral, el resumen de Inicio, los enlaces, Conectar cerca y la sesión privada en Discord. Los diez formularios son nativos, como en Windows, Android e iPhone. Ver [Amigos en la app de Mac](../system/social.md#amigos-en-la-app-de-mac). La cámara, Bluetooth y el acceso real con Google no se han comprobado en un Mac físico.
 
 ## macOS
 

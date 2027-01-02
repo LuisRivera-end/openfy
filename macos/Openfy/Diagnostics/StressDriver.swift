@@ -308,14 +308,14 @@ final class StressDriver {
             social.command("mine")
             try await rehearsal.wait("Falta el banner") { social.view?.route == "mine" && social.banner != nil }
             try await pause(700)
-            for (target, text) in [("edit", "Guardar perfil"), ("privacy", "Guardar privacidad")] {
+            for target in ["edit", "privacy"] {
                 social.command(target)
-                try await rehearsal.page("button('\(text)')")
+                try await rehearsal.node(target, "submit")
                 social.command("back")
                 try await rehearsal.route("mine")
             }
             social.command("share")
-            try await rehearsal.wait("No se abrió la hoja") { social.panelForm?.height != nil }
+            try await rehearsal.wait("No se abrió la hoja") { social.showsSheet && social.forms["share"]?.nodes.isEmpty == false }
             try await pause(300)
             social.command("back")
             try await rehearsal.route("mine")

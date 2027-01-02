@@ -15,9 +15,8 @@ const shell = window as unknown as { chrome?: { webview?: Bridge }, webkit?: { m
   openfyReceiveSocial?: (m: Packet) => void }
 const webview = shell.chrome?.webview
 const apple = shell.webkit?.messageHandlers?.social
-// Android hands over a private message port once its local page has loaded. The Mac and the iPhone share their bridge.
-const platform = webview ? 'Windows' : apple ? import.meta.env.VITE_OPENFY_SOCIAL_MAC ? 'Mac' : 'iPhone' : 'Android'
-const desktop = platform === 'Windows' || platform === 'Mac'
+// Android hands over a private message port once its local page has loaded.
+const platform = webview ? 'Windows' : apple ? 'iPhone' : 'Android'
 let bridge: Pick<Bridge, 'postMessage'> | undefined = webview ?? apple
 let visit = 0, target = ''
 const page = shallowRef<Packet>()
@@ -25,9 +24,9 @@ const profileStyle = shallowRef<Record<string, string>>()
 function send(action: string, fields: object = {}) {
   bridge?.postMessage(JSON.stringify({ v: 1, visit, target, action, ...fields }))
 }
-// The web view receives these events instead of the native window. Only relay recognized bindings, never typed text.
+// WebView2 receives these events instead of WinUI. Only relay recognized bindings, never typed text.
 function shortcut(e: KeyboardEvent | MouseEvent, key: string | null) {
-  if (!key || !page.value || target === 'share' || e.defaultPrevented || e.metaKey || platform === 'Mac' && (e.ctrlKey || e.altKey) || document.querySelector('dialog[open],.of-shade')) return
+  if (!key || !page.value || target === 'share' || e.defaultPrevented || e.metaKey || document.querySelector('dialog[open],.of-shade')) return
   const element = e.target instanceof HTMLElement ? e.target : null
   const editable = !!element?.closest('textarea,select,input:not([type=button],[type=range],[type=checkbox],[type=radio]),[contenteditable=true]')
   if (e instanceof KeyboardEvent && (e.isComposing || e.repeat && !key.startsWith('Arrow'))) return
@@ -38,9 +37,8 @@ function shortcut(e: KeyboardEvent | MouseEvent, key: string | null) {
   e.preventDefault()
   if (e.type !== 'mousedown') send('shortcut', input)
 }
-if (desktop) window.addEventListener('keydown', e => shortcut(e, shortcutKey(e)))
-// The Mac window sees the side buttons before the page does.
 if (platform === 'Windows') {
+  window.addEventListener('keydown', e => shortcut(e, shortcutKey(e)))
   window.addEventListener('mousedown', e => shortcut(e, shortcutMouseKey(e.button)))
   window.addEventListener('mouseup', e => shortcut(e, shortcutMouseKey(e.button)))
 }
@@ -67,7 +65,7 @@ function request(action: string, fields: object = {}) {
 const call = (method: string, ...args: unknown[]) => request('call', { method, args })
 connectRecords(call)
 // The former iPhone page encrypted its records with a key from the Keychain. Only the migration asks for it.
-if (platform === 'iPhone') useInstallationKey(async () => String(await request('installationKey')))
+if (apple) useInstallationKey(async () => String(await request('installationKey')))
 let clock: { token: string, cue: number, progress?: (elapsed: number) => void } | undefined
 const host: Host = {
   platform, async export() { return catalog(await request('catalog')) },
@@ -89,7 +87,7 @@ const host: Host = {
   external(url) { send('external', { url }) },
   near(token) { send('near', { token }) },
   close() { send('close') }, status() {},
-  ...(!desktop && { scan() { send('scan') } }),
+  ...(platform !== 'Windows' && { scan() { send('scan') } }),
 }
 // Never start a second session. The local facade supplies Vue state and forwards operations to its owner.
 const client = new SocialController(host)
@@ -157,7 +155,7 @@ function receive(m: Packet) {
         page.value = undefined
         visit = m.visit
         target = m.target
-        document.documentElement.classList.toggle('of-clear', !desktop && target === 'share')
+        document.documentElement.classList.toggle('of-clear', platform !== 'Windows' && target === 'share')
         send('formReady')
       }
       break
@@ -172,7 +170,7 @@ function receive(m: Packet) {
       Object.defineProperty(client, 'currentCatalogSong', { configurable: true, value: m.current })
       if (!page.value && m.state.origin) {
         page.value = m
-        if (target === 'share' && desktop) void nextTick(() => {
+        if (target === 'share' && platform === 'Windows') void nextTick(() => {
           const sheet = document.querySelector('.of-sheet-collection')
           if (!sheet) return
           const resize = new ResizeObserver(() => send('sheetHeight', { height: Math.ceil(sheet.getBoundingClientRect().height) }))
@@ -183,7 +181,7 @@ function receive(m: Packet) {
     }
   }
 }
-createApp({ setup: () => () => page.value ? h(Forms, { client, windows: desktop, style: profileStyle.value, route: target, list: page.value.list, key: visit + target,
+createApp({ setup: () => () => page.value ? h(Forms, { client, windows: platform === 'Windows', style: profileStyle.value, route: target, list: page.value.list, key: visit + target,
   onGo: (command: string, value = '') => send('navigate', { command, value }) }) : null }).mount('#social')
 if (webview) {
   webview.addEventListener('message', e => receive(e.data))

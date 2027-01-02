@@ -1,4 +1,5 @@
 #if os(iOS)
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
@@ -38,7 +39,8 @@ struct SocialPanel: View {
                         if view.profilePage { FriendProfile(social: session, view: view, colors: lower) }
                         else {
                             app.bg.ignoresSafeArea()
-                            FriendsForm(session, route: view.page, view: view, colors: app)
+                            if view.nativeForm(view.page) { FriendsNativeForm(session: session, view: view, route: view.page, colors: app) }
+                            else { FriendsForm(session, route: view.page, view: view, colors: app) }
                         }
                     }
                     .id(view.page + "/" + session.under)
@@ -76,7 +78,10 @@ private struct FriendsDrawer: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if view.form {
+            if view.native {
+                FriendsHeader(social: session, view: view, colors: colors)
+                FriendsNativeForm(session: session, view: view, route: view.route, colors: colors).id(view.route)
+            } else if view.form {
                 FriendsForm(session, route: view.route, view: view, colors: app, profile: theme.map { FriendsColors.css($0, drawer: true) })
                     .id(view.route)
             } else {
@@ -99,6 +104,88 @@ private struct FriendsDrawer: View {
         else {
             LinearGradient(stops: [.init(color: colors.top, location: 0), .init(color: colors.bg, location: 0.76)], startPoint: .top, endPoint: .bottom)
         }
+    }
+}
+
+/// One form that the shared session describes.
+private struct FriendsNativeForm: View {
+    let session: SocialSession, view: FriendsView, route: String, colors: FriendsColors
+    @Environment(\.openfyColors) private var app
+    @State private var picking = false
+    @State private var busy = false
+    @State private var chosen: PhotosPickerItem?
+
+    /// The picker waits for the dialog that asked for it to close.
+    private func choose() {
+        guard session.pick != nil, !picking, session.forms[route]?.sheet == nil else { return }
+        busy = true
+        picking = true
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let form = session.forms[route] {
+                    FriendsButton(label: form.back, colors: colors, icon: "chevron.left") { session.back() }
+                    FriendsText(form.title, colors.text, 24, bold: true).accessibilityAddTraits(.isHeader)
+                    FriendsNotices(social: session, view: view, colors: colors)
+                    FriendsFormNodes(form: form, ink: ink, host: session, waiting: busy, input: { key, value, seq in session.input(route, key, value, seq) },
+                                     closed: { choose() })
+                } else { ProgressView().tint(colors.accent).frame(maxWidth: .infinity).padding(.top, 60) }
+            }
+            .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 28)
+            .frame(maxWidth: 640).frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .overlay(alignment: .top) {
+            if session.forms[route]?.busy == true {
+                ProgressView().progressViewStyle(.linear).tint(colors.accent).accessibilityLabel(Text(verbatim: "Actualizando"))
+            }
+        }
+        .accessibilityIdentifier("friends.form.native")
+        .photosPicker(isPresented: $picking, selection: $chosen, matching: session.pick == "banner" ? .any(of: [.images, .videos]) : .images)
+        .onChange(of: session.pick) { _, next in
+            guard next != nil else { return }
+            Task {
+                // Long enough for a dialog that is closing, which calls `choose` by itself when it ends.
+                try? await Task.sleep(for: .milliseconds(700))
+                choose()
+            }
+        }
+        .onChange(of: picking) { _, open in
+            guard !open else { return }
+            let banner = session.pick == "banner"
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                let item = chosen
+                chosen = nil
+                session.pick = nil
+                busy = false
+                guard let item else { return }
+                let file = try? await item.loadTransferable(type: PickedFile.self)
+                await session.openPicked(route, file?.url, banner: banner)
+            }
+        }
+    }
+
+    private var ink: FormInk {
+        FormInk(text: colors.text, muted: colors.muted, lift: colors.lift, hair: colors.hair, accent: colors.accent,
+                onAccent: colors.onAccent, danger: colors.danger, surface: colors.surface, minimal: app.style == .minimal)
+    }
+}
+
+/// The system deletes its copy when the transfer ends, so the form keeps its own until it has been encoded.
+private struct PickedFile: Transferable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { try copy($0) }
+        FileRepresentation(importedContentType: .image) { try copy($0) }
+    }
+    private static func copy(_ file: ReceivedTransferredFile) throws -> PickedFile {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("friends-" + UUID().uuidString)
+            .appendingPathExtension(file.file.pathExtension)
+        try FileManager.default.copyItem(at: file.file, to: url)
+        return PickedFile(url: url)
     }
 }
 

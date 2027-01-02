@@ -1270,9 +1270,6 @@ private struct ShellInputMonitor: NSViewRepresentable {
         private func handleKeyDown(_ event: NSEvent) -> NSEvent? {
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
-            // A form of Amigos closes its own dialogs first and says so itself.
-            if SocialWebView.owns(event.window?.firstResponder) { return event }
-
             // Escape with no modifiers closes dropdown -> side panel -> expanded player.
             if event.keyCode == 53, modifiers.isEmpty {
                 return onEscape() ? nil : event
