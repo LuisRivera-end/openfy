@@ -240,6 +240,7 @@ jobs:
       - name: Pruebas
         timeout-minutes: 30
         run: |
+          node scripts/social-local.mjs --test --memory > social.log 2>&1 &
           xcodebuild test-without-building -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS,arch=x86_64 \
             -derivedDataPath build/dd -resultBundlePath build/pruebas.xcresult \
             -skip-testing:OpenfyMacTests/MixGridTests -skip-testing:OpenfyMacTests/MixScanTests \
@@ -295,6 +296,7 @@ jobs:
         # Without its own test here: two decks meet within milliseconds, and under a sanitizer the audio output of the
         # runner often gives up ("did not see 20 I/O cycles"). The normal job runs it.
         run: |
+          node scripts/social-local.mjs --test --memory > social.log 2>&1 &
           xcodebuild test-without-building -project macos/Openfy.xcodeproj -scheme Openfy -destination platform=macOS \
             -derivedDataPath build/dd -resultBundlePath build/pruebas.xcresult ${{ matrix.flags }} \
             -skip-testing:OpenfyMacTests/TempoHandoffTests/testAutomixReturnsToNormalSpeedOnAnotherDeck \
