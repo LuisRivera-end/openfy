@@ -464,7 +464,7 @@ jobs:
           for file in index.html NOTICE.txt scenes/aurora.webp scenes/3d-spiral-galaxy.webp; do
             [ -s "$app/scenes-player/$file" ] || { echo "Falta scenes-player/$file" >&2; exit 1; }
           done
-          for file in index.html style.css social.js session.js NOTICE.txt; do
+          for file in index.html social.js session.js NOTICE.txt; do
             [ -s "$app/social/$file" ] || { echo "Falta social/$file" >&2; exit 1; }
           done
           plutil -convert json -o Info.json "$plist"

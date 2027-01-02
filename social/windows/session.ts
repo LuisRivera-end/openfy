@@ -1,10 +1,9 @@
 import { watch, shallowReactive } from 'vue'
 import { SocialController, officialOrigin } from '../client/controller'
 import { errorMessage, parseInvite, type Host, type Playback } from '../client/host'
-import { SocialError } from '../client/transport'
 import { patchPresence } from '../client/live'
 import { liveProfile, type VisibleProfile } from '../shared/policy'
-import { catalog, type Catalog } from '../shared/catalog'
+import { catalog } from '../shared/catalog'
 import { parseReference, shareText } from '../shared/links'
 import { randomId } from '../shared/vault'
 import { startOf } from '../shared/anthem'
@@ -21,7 +20,7 @@ import { backupForm } from '../native/forms/backup'
 import { collectionForm } from '../native/forms/collection'
 import { moderationForm } from '../native/forms/moderation'
 import { nearForm } from '../native/forms/near'
-import { attachStore, readSecure, writeSecure, erase } from './records'
+import { attachStore } from './records'
 
 // Send the exact same material colours as the web shell, including light profiles.
 function frameTheme(theme?: ProfilePalette) {
@@ -31,7 +30,7 @@ function frameTheme(theme?: ProfilePalette) {
 }
 
 type Group = 'friends'|'incoming'|'followers'|'following'
-type Message = { action: string, id: string, method: string, args: unknown[], data: unknown, error?: string,
+type Message = { action: string, id: string, data: unknown, error?: string,
   visit: number, foreground: boolean, process: string, reduced: boolean, origin?: string, owner: string,
   target: string, value: string, visible: boolean, expanded: boolean, edited?: string, kind: 'avatar'|'banner', pixels: number[],
   forms?: string[], key: string, seq?: number, token: string, start: number, elapsed: number }
@@ -87,7 +86,7 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone' = 'Wind
     profile: undefined as VisibleProfile | undefined, list: '', previous: 'friends', profileId: '', base: '', baseList: '', searchFrom: 'friends' })
   const drawer = ['friends','followers','following','incoming','search']
   const forms = ['auth','near','edit','privacy','account','backup','moderation','collection','playlist','share']
-  // Each app names the forms it already draws itself. The others still use the temporary page.
+  // Each app names the forms it draws.
   let native: string[] = []
   const open = new Map<string, { list: string, visit: number, form: OpenForm }>()
   const nativeForm = (name: string) => native.includes(name) && name in creators
@@ -136,7 +135,6 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone' = 'Wind
     if (page.base !== 'profile' && route !== 'profile' && route !== 'share' && route !== 'playlist') { page.profile = undefined; page.profileId = '' }
     if (route !== 'search') { page.people = []; page.searched = false }
     if (route === 'friends' && !page.base) { page.query = ''; page.previous = 'friends' }
-    if (!forms.includes(route)) lastForm.clear()
     page.route = route
     page.list = id
     s.error = s.notice = ''
@@ -239,70 +237,6 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone' = 'Wind
         rows: visible && drawer.includes(route) ? rows().map(p => person(p)) : [],
         profile: current && person(current, true) })
     }, value => { if (value) post(JSON.parse(value)) })
-    watch(() => [s.me, s.foreground, s.lost, s.resumed, s.frame, s.online, s.config, s.cloud, s.local, s.inviteRevision], () => syncForm(false))
-  }
-  let lastForm = new Map<string, unknown>()
-  function syncForm(full: boolean) {
-    if (!forms.includes(page.route) || nativeForm(page.route)) { lastForm.clear(); return }
-    const s = c.state
-    const state = { me: s.me, config: s.config, foreground: s.foreground, online: s.online, lost: s.lost,
-      frame: s.frame, resumed: s.resumed, returning: s.returning, generation: s.generation, origin: s.origin,
-      locked: s.locked, sync: s.sync, conflicts: s.conflicts, offlineDiscovery: s.offlineDiscovery,
-      inviteRevision: s.inviteRevision, otherLibrary: s.otherLibrary, cloud: s.cloud, local: s.local }
-    const changed: Record<string, unknown> = {}
-    for (const [key, value] of Object.entries(state)) {
-      if (full || value !== lastForm.get(key)) changed[key] = value ?? null
-      lastForm.set(key, value)
-    }
-    const login = c.transport.auth
-    post({ action: 'formState', visit: page.visit, route: page.route, list: page.list, state: changed,
-      current: c.currentCatalogSong, owner: login?.owner, device: login?.device, rev: c.backup.rev,
-      code: page.route === 'backup' ? c.backup.code : undefined })
-  }
-  async function formCall(m: Message) {
-    const a = m.args as Parameters<SocialController['request']>
-    const [first, second] = a
-    switch (m.method) {
-      case 'connect': return c.connect()
-      case 'signIn': return c.signIn(m.args[0] as object)
-      case 'logout': return c.logout()
-      case 'forget': return c.forget()
-      case 'refresh': return c.refresh(m.args[0] as Parameters<typeof c.refresh>[0])
-      case 'pulse': return c.pulse(true)
-      case 'group': return c.group(first as Group)
-      case 'readPlaylist': return c.readPlaylist(first, (m.args[1] ?? undefined) as number | undefined)
-      case 'readSubscriptions': return c.readSubscriptions(first || undefined)
-      case 'libraryChanged': return c.libraryChanged(first)
-      case 'mutate':
-        if (!['playlist/publish','playlist/withdraw','playlist/subscribe','device/revoke','device/activity','relationship'].includes(first))
-          throw Error('Operación no válida.')
-        return c.mutate(...a)
-      case 'request':
-        if (!['identity/cleanup','google/start','google/poll','people','moderation','moderation/evidence','moderation/resolve',
-          'near/start','near/stop','near/resolve','devices','profile/update','media/remove','media/upload','media','delete',
-          'link','reauth','invite/register','invite/create','invite/mutual','invite/cancel','invite/redeem','report'].includes(first))
-          throw Error('Solicitud no válida.')
-        return c.request(...a)
-      case 'synchronize': {
-        const opts = (m.args[0] ?? {}) as NonNullable<Parameters<typeof c.synchronize>[0]>
-        const delta = m.args[1] as Catalog | undefined
-        if (delta) {
-          const source = opts.source
-          const updated = source && delta.playlists.find(p => p.id === source.id)
-          opts.edit = current => source ? { ...current, playlists: current.playlists.flatMap(p =>
-            p.id !== source.id ? [p] : updated ? [updated] : []) } : catalog({ ...current,
-            songs: [...current.songs, ...delta.songs], playlists: [...current.playlists, ...delta.playlists] })
-        }
-        return c.synchronize(opts)
-      }
-      case 'read': case 'write': case 'erase': {
-        const scope = c.transport.origin + '/' + (c.transport.auth?.owner ?? 'guest')
-        if (first !== 'pending:' + scope && !first.startsWith('media:' + scope + '/')) throw Error('Registro no válido.')
-        if (m.method === 'read') return readSecure(first)
-        return m.method === 'write' ? writeSecure(first, second) : erase(first)
-      }
-      default: throw Error('Operación de Amigos no válida.')
-    }
   }
   async function command(m: Message) {
     const s = c.state
@@ -459,20 +393,6 @@ export function start(post: Send, platform: 'Windows'|'Android'|'iPhone' = 'Wind
       else if (m.action === 'near' && page.route === 'near') s.near = m.value
       else if (m.action === 'scan' && page.route === 'near') s.scan = m.value
       else if (m.action === 'input') open.get(m.target)?.form.receive({ key: m.key, seq: m.seq, value: m.data })
-      else if (forms.includes(page.route) && m.target === page.route) {
-        if (m.action === 'formReady') syncForm(true)
-        if (m.action === 'watch') s.watchedLists = m.data as typeof s.watchedLists
-        if (m.action === 'call') {
-          try {
-            const data = await formCall(m)
-            syncForm(false)
-            post({ action: 'answer', visit: m.visit, id: m.id, data })
-          } catch (e) {
-            post({ action: 'answer', visit: m.visit, id: m.id, error: errorMessage(e),
-              ...(e instanceof SocialError && { code: e.code, status: e.status }) })
-          }
-        }
-      }
     }
   }
 }

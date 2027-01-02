@@ -50,13 +50,8 @@ private fun checkSession(args: Array<String>) {
     fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull
     fun command(target: String, value: String = "") = send("command") { put("target", target); put("value", value); put("visit", 1) }
     fun view(route: String, test: (JsonObject) -> Boolean = { true }) = await(route, "view") { it.text("route") == route && test(it) }
-    fun rpc(route: String, method: String, vararg list: JsonElement): JsonObject {
-        val id = UUID.randomUUID().toString()
-        send("call") { put("method", method); put("args", JsonArray(list.toList())); put("target", route); put("id", id); put("visit", 1) }
-        return await(method, "answer") { it.text("id") == id }.also { check(it["error"] == null) { "$method: ${it.text("error")}" } }
-    }
     val started = System.nanoTime()
-    send("init") { put("origin", origin); put("process", UUID.randomUUID().toString().replace("-", "")); put("foreground", true); put("reduced", false); putJsonArray("forms") { add("auth") } }
+    send("init") { put("origin", origin); put("process", UUID.randomUUID().toString().replace("-", "")); put("foreground", true); put("reduced", false); putJsonArray("forms") { add("auth"); add("account") } }
     await("inicio", "ready") { true }
     val readyMs = (System.nanoTime() - started) / 1_000_000
     send("visibility") { put("visible", true); put("visit", 1); put("foreground", true) }
@@ -87,8 +82,7 @@ private fun checkSession(args: Array<String>) {
     val login = stored.getValue("active-session").jsonObject.getValue("login").jsonObject
     command("account")
     view("account")
-    val devices = rpc("account", "request", JsonPrimitive("devices"))
-    check(devices.getValue("data").toString().contains("Android")) { "El dispositivo no se identifica como Android" }
+    await("dispositivo Android", "form") { it.text("route") == "account" && it.getValue("nodes").toString().contains("Android") }
     command("mine")
     val mine = view("mine") { it["profile"] is JsonObject }
     check(mine.getValue("profile").jsonObject.text("handle") == handle)

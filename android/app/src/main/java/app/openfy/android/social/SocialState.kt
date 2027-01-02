@@ -48,7 +48,6 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
     private var engine: SocialRuntime? = null
     private var migration: FriendsPage? = null
     private var deadline: Job? = null
-    private val pages = mutableListOf<FriendsPage>()
     private val wanted = mutableSetOf<String>()
     var screen: FriendsScreen? = null
 
@@ -167,7 +166,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
 
     /** Runs once. The former panel kept its records in the browser with a key that only the browser can use. */
     private fun migrate() {
-        val page = FriendsPage(context, "", "", 0, receive = { message ->
+        val page = FriendsPage(context, receive = { message ->
             val page = this
             when (message.str("action")) {
                 "ready" -> send("migrate")
@@ -256,9 +255,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
     /** Returns false when Friends should close instead. */
     fun back() {
         val now = view
-        val page = now?.takeIf { it.form && !it.native }?.let { form -> pages.lastOrNull { it.route == form.route && it.ready } }
         when {
-            page != null -> page.send("back")
             now == null || now.base.isEmpty() && now.route == "friends" -> close()
             else -> command("back")
         }
@@ -373,9 +370,6 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
                 summary = if (signed) message["summary"]?.jsonArray.orEmpty().take(4).map { it.jsonPrimitive.content.take(520) } else emptyList()
                 if (!signed) screen?.near("")
             }
-            "answer", "formState" -> if (current(message)) pages.forEach { page ->
-                if (page.visit == visit && (action == "answer" || page.route == message.str("route") && page.list == message.str("list"))) page.send(message)
-            }
             "palette" -> if (current(message)) message["theme"]?.jsonObject?.let { theme ->
                 val profile = view?.profile
                 if (profile?.id == message.str("owner") && profile.banner == message.str("id"))
@@ -477,56 +471,6 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
         vm.play(songs[index], songs)
     }
 
-    /** Opens the browser of one form. The caller must [closePage] it. */
-    fun openPage(context: Context, view: FriendsView, route: String): FriendsPage =
-        FriendsPage(context, route, if (view.route == route) view.list else "", visit, receive = ::receiveForm, fail = ::fail).also { pages += it }
-    fun closePage(page: FriendsPage) {
-        pages -= page
-        if (pages.isEmpty()) { stopClip(); screen?.near("") }
-        page.close()
-    }
-    /** Brings a form that waited under the side panel up to date. */
-    fun refreshPage(page: FriendsPage) = post("formReady") { put("target", page.route); put("visit", visit) }
-
-    private fun receiveForm(page: FriendsPage, message: JsonObject) {
-        val action = message.str("action")
-        if (action == "ready" || !current(message) || message.str("target") != view?.route || page.route != view?.route) return
-        val id = message.str("id")
-        when (action) {
-            "call", "formReady", "watch" -> engine?.send(message)
-            "navigate" -> command(message.str("command"), message.str("value"))
-            "close" -> dismiss()
-            "near" -> screen?.near(message.str("token"))
-            "scan" -> screen?.scan()
-            "external" -> message.str("url").takeIf(SocialWire::oauth)?.let { screen?.external(it) }
-            "scrubPreview" -> if (foreground) clip.scrub(message.str("token"), message["start"]?.jsonPrimitive?.intOrNull)
-            "stopPreview" -> clip.stop(message.str("token"))
-            "catalog", "save", "export", "searchSongs", "preview", "play" -> {
-                if (action != "play" && SocialWire.bytes(id) == null) return
-                scope.launch {
-                    try {
-                        when (action) {
-                            "catalog", "save" -> page.reply(id, library(action, message).getOrThrow())
-                            "export" -> checkNotNull(screen).export(withContext(Dispatchers.Default) { backup(message) }) { page.reply(id, error = it) }
-                            "play" -> play(message)
-                            "searchSongs" -> page.reply(id, searchSongs(message))
-                            "preview" -> {
-                                require(foreground)
-                                val token = message.str("token")
-                                singing = null
-                                clip.play(token, message.str("videoId"), message.getValue("start").jsonPrimitive.int, { cue, elapsed ->
-                                    page.send("previewProgress") { put("id", id); put("token", token); put("start", cue); put("elapsed", elapsed) }
-                                }) { page.reply(id, error = if (it) "No se pudo escuchar el fragmento." else null) }
-                            }
-                        }
-                    } catch (error: CancellationException) { throw error } catch (_: Exception) {
-                        if (id.isNotEmpty()) page.reply(id, error = LIBRARY_ERROR)
-                    }
-                }
-            }
-        }
-    }
-
     private suspend fun searchSongs(message: JsonObject): JsonObject {
         val query = message.str("query")
         val cursor = message.str("cursor")
@@ -542,7 +486,7 @@ internal class SocialState(private val vm: OpenfyViewModel, private val scope: C
     }
 
     private companion object {
-        /** Forms that Compose draws. The rest still open a temporary page. */
+        /** Forms that Compose draws. */
         val NATIVE_FORMS = listOf("auth", "edit", "privacy", "account", "backup", "moderation", "near", "playlist", "collection", "share")
         const val LIBRARY_ERROR = "No se pudo leer o guardar la biblioteca en este teléfono."
     }

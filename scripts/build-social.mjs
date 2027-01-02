@@ -1,12 +1,11 @@
-import { build, normalizePath } from 'vite'
-import vue from '@vitejs/plugin-vue'
+import { build } from 'vite'
 import { readFile, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const outDir = path.resolve(root, process.argv[2] || 'output/social/client')
-const allowed = ['desktop/Openfy.Windows/Assets/Social', 'ios/build/social', 'android/app/build/generated/social-assets/social', 'output/social/client',
+const outDir = path.resolve(root, process.argv[2] || '')
+const allowed = ['desktop/Openfy.Windows/Assets/Social', 'ios/build/social', 'android/app/build/generated/social-assets/social',
   'desktop/Openfy.Windows/bin/Release/net10.0-windows10.0.26100.0/win-x64/Assets/Social']
 if (!allowed.some(dir => path.resolve(root, dir) === outDir) && !outDir.endsWith(path.join(path.sep, 'app', 'generated', 'social-assets', 'social'))) {
   throw Error('Unknown social output location')
@@ -16,30 +15,21 @@ const ios = outDir === path.resolve(root, 'ios/build/social')
 const windows = outDir.startsWith(path.resolve(root, 'desktop') + path.sep)
 const origin = process.env.OPENFY_SOCIAL_ORIGIN || ''
 if (origin && (new URL(origin).origin !== origin || !origin.startsWith('https://'))) throw Error('Expected HTTPS social origin')
+// The page that held Friends before it was native. Each app opens it once to move its records.
 await build({
   root: path.resolve(root, 'social/native'),
   base: './', configFile: false, publicDir: false, envDir: false,
-  // The packaged player is a single classic script. Lazy decoder imports resolve in this document.
-  define: { 'import.meta.env.VITE_OPENFY_SOCIAL_ORIGIN': JSON.stringify(origin), 'import.meta.url': 'document.baseURI',
-    'import.meta.resolve': 'undefined' },
-  plugins: [vue(), ...(windows || android || ios ? [{
-    name: 'openfy-native-forms',
-    enforce: 'pre',
-    resolveId(id, importer) {
-      if (id === './main.ts' && importer?.endsWith('/index.html')) return normalizePath(path.join(root, 'social/windows/forms.ts'))
-      if (id === './storage' && /\/(near|media)\.ts$/.test(importer || '')) return normalizePath(path.join(root, 'social/windows/form-records.ts'))
-    },
-  }] : []), {
+  plugins: [{
     name: 'openfy-local-social',
     transformIndexHtml: {
       order: 'post',
       handler(html) { return html.replace('type="module"', 'defer').replaceAll(' crossorigin', '') },
     },
   }],
-  build: { outDir, emptyOutDir: true, target: ['safari17','chrome74'], modulePreload: false, cssCodeSplit: false,
-    rolldownOptions: { output: { codeSplitting: false, format: 'iife', entryFileNames: 'social.js', assetFileNames: '[name][extname]' } } },
+  build: { outDir, emptyOutDir: true, target: ['safari17','chrome74'], modulePreload: false,
+    rolldownOptions: { output: { codeSplitting: false, format: 'iife', entryFileNames: 'social.js' } } },
 })
-const licenses = await Promise.all(['vue/LICENSE','@lucide/vue/LICENSE','qrcode/license','jsqr/LICENSE'].map(async name =>
+const licenses = await Promise.all(['vue/LICENSE','qrcode/license','jsqr/LICENSE'].map(async name =>
   readFile(path.join(root, 'node_modules', name), 'utf8')))
 await writeFile(path.join(outDir, 'NOTICE.txt'), licenses.join('\n\n'))
 
