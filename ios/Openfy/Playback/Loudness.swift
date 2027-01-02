@@ -48,10 +48,7 @@ extension Loudness {
         let path: String
 
         private func waitForIdle() async throws {
-            while await AudioEffects.shared.rendering {
-                try await Task.sleep(nanoseconds: 1_000_000_000)
-            }
-            try Task.checkCancellation()
+            try await AudioEffects.shared.waitForIdle()
         }
 
         func scan(database: LibraryDatabase) async {

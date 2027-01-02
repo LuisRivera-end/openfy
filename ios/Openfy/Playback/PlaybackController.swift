@@ -136,6 +136,8 @@ struct PlaybackSessionStore {
             get { lock.withLock { value } }
             set { lock.withLock { value = newValue } }
         }
+        /// Last complete record on disk, with position zero. Confined to `writer`.
+        var written: PlaybackSession?
     }
     private let seed = Seed()
     var initial: PlaybackSession? { seed.session }
@@ -155,9 +157,10 @@ struct PlaybackSessionStore {
 
     private func readSession() -> PlaybackSession? {
         guard let data = defaults.data(forKey: key),
-              let session = try? JSONDecoder().decode(PlaybackSession.self, from: data),
+              var session = try? JSONDecoder().decode(PlaybackSession.self, from: data),
               session.queue.indices.contains(session.index)
         else { return nil }
+        if let position = defaults.object(forKey: positionKey) as? Double, position.isFinite { session.position = position }
         return session
     }
 
@@ -172,12 +175,26 @@ struct PlaybackSessionStore {
         Self.writer.async { write(session) }
     }
 
+    private var positionKey: String { key + ".position" }
+
     private func write(_ session: PlaybackSession?) {
         guard let session, !session.queue.isEmpty else {
+            seed.written = nil
+            defaults.removeObject(forKey: positionKey)
             defaults.removeObject(forKey: key)
             return
         }
-        if let data = try? JSONEncoder().encode(session) { defaults.set(data, forKey: key) }
+        var record = session
+        record.position = 0
+        // While a song plays only its position changes. Do not encode a long queue again every ten seconds.
+        if seed.written == record {
+            defaults.set(session.position, forKey: positionKey)
+            return
+        }
+        guard let data = try? JSONEncoder().encode(session) else { return }
+        defaults.removeObject(forKey: positionKey)
+        defaults.set(data, forKey: key)
+        seed.written = record
     }
 }
 

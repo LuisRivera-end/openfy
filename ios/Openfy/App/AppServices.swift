@@ -32,6 +32,10 @@ final class AppServices {
     let sync: SyncCoordinator
     let spotifyImporter: SpotifyImporter
     let libraryWarning: String?
+    #if os(iOS)
+    /// One session and one channel for the whole app, also while only CarPlay is connected.
+    let social: SocialSession
+    #endif
 
     init() {
         runtime = ProviderRuntime()
@@ -112,6 +116,9 @@ final class AppServices {
         lanDiscovery = LanDiscovery()
         sync = SyncCoordinator(store: syncStore, client: syncClient, discovery: lanDiscovery, library: library)
         spotifyImporter = SpotifyImporter(catalog: catalog, library: library)
+        #if os(iOS)
+        social = SocialSession(library: library, playback: playback, defaults: fixtures?.defaults ?? .standard)
+        #endif
     }
 
     private static var deviceName: String {

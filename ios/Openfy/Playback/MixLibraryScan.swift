@@ -71,9 +71,7 @@ final class MixLibraryScan {
     private var next: Pending? { pending.first { !attempted.contains($0.id) } }
 
     private static func waitForIdle() async -> Bool {
-        while AudioEffects.shared.rendering || ProcessInfo.processInfo.isLowPowerModeEnabled {
-            do { try await Task.sleep(for: .seconds(5)) } catch { return false }
-        }
-        return !Task.isCancelled
+        do { try await AudioEffects.shared.waitForIdle(lowPower: true) } catch { return false }
+        return true
     }
 }
