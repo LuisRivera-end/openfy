@@ -102,7 +102,14 @@ export class Transport {
     for (let i = 0; Date.now() < end && !cancelled(); i++) {
       await returning(GOOGLE_CHECKS[Math.min(i, GOOGLE_CHECKS.length - 1)]!, cancelled)
       if (cancelled()) break
-      const response = await this.send<{ idToken?: string, failure?: string }>('google/poll', proof)
+      let response: { idToken?: string, failure?: string }
+      try { response = await this.send('google/poll', proof) }
+      catch (e) {
+        // Phones suspend the app behind the consent page, which cuts the check in flight. The result waits in the service.
+        if (!(e instanceof SocialError) || e.code !== 'offline') throw e
+        i = -1
+        continue
+      }
       if (cancelled()) return cancel()
       if (response.failure === 'cancelled') throw new Error('Se canceló el acceso con Google.')
       if (response.failure === 'link') throw new Error('Entra con tu correo y vincula Google desde Cuenta.')

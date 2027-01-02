@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { serveSocial } from '../../social/service/api'
 import { openLocal } from '../../social/service/local'
 import { digest, token, type Settings } from '../../social/service/model'
+import { Transport } from '../../social/client/transport'
 
 const origin = 'https://openfy-social.example.test'
 const callback = origin + '/v1/google/return'
@@ -109,4 +110,48 @@ test('a provider mismatch after consent never signs the caller in', async () => 
   expect(JSON.stringify(pending())).not.toContain('unusable')
   expect(await post('google/poll', { state: attempt.state, secret })).toEqual({ failure: 'provider' })
   expect(pending()).toHaveLength(0)
+})
+
+test('a check cut off while the app is suspended never discards the consent', async () => {
+  vi.useFakeTimers()
+  try {
+    const replies: (object | 'cut')[] = [{ state: 'handle', url: 'https://accounts.google.com/o/oauth2/v2/auth?state=x' },
+      'cut', 'cut', { waiting: true }, { idToken: 'result' }]
+    outbound.mockImplementation(async () => {
+      const reply = replies.shift()!
+      if (reply === 'cut') throw new TypeError('The network connection was lost.')
+      return Response.json(reply)
+    })
+    const open = vi.fn()
+    const access = new Transport(origin).google(open, () => false)
+    const result = expect(access).resolves.toEqual({ idToken: 'result' })
+    await vi.waitFor(() => expect(open).toHaveBeenCalled())
+    await vi.advanceTimersByTimeAsync(30_000)
+    await result
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(replies).toHaveLength(0)
+  } finally { vi.useRealTimers() }
+})
+
+test('an answer that rejects the handoff still ends the wait, and so does cancelling without a connection', async () => {
+  vi.useFakeTimers()
+  try {
+    const start = { state: 'handle', url: 'https://accounts.google.com/o/oauth2/v2/auth?state=x' }
+    outbound.mockResolvedValueOnce(Response.json(start))
+      .mockResolvedValueOnce(Response.json({ error: 'signin', message: 'La ventana de acceso caducó.' }, { status: 401 }))
+    const open = vi.fn()
+    const rejected = expect(new Transport(origin).google(open, () => false)).rejects.toThrow('La ventana de acceso caducó.')
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+    await vi.advanceTimersByTimeAsync(5_000)
+    await rejected
+    expect(outbound).toHaveBeenCalledTimes(2)
+    let cancelled = false
+    outbound.mockReset().mockResolvedValueOnce(Response.json(start)).mockRejectedValue(new TypeError('offline'))
+    const stopped = expect(new Transport(origin).google(open, () => cancelled)).rejects.toThrow('Se canceló el acceso con Google.')
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2))
+    await vi.advanceTimersByTimeAsync(5_000)
+    cancelled = true
+    await vi.advanceTimersByTimeAsync(5_000)
+    await stopped
+  } finally { vi.useRealTimers() }
 })
