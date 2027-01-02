@@ -1280,7 +1280,7 @@
 "¿Ves el mismo número en tu Mac?" = "Do you see the same number on your Mac?";
 "Abre las opciones para vincular tu Mac con un toque o por código QR, red local o dirección IP." = "Opens options to pair your Mac with one tap, or by QR code, local network, or IP address.";
 "Abre Openfy en tu Mac en la misma red local para vincular con un toque." = "Open Openfy on your Mac on the same local network to pair with one tap.";
-"Abre Openfy en tu Mac o en Windows, entra en Ajustes → Tus equipos y escanea el código QR." = "Open Openfy on your Mac or Windows PC, go to Settings → Your Devices, and scan the QR code.";
+"En tu Mac abre Ajustes → Tus equipos. En Windows abre Ajustes → Sincronización local. Después escanea el código QR." = "On your Mac, open Settings → Your Devices. On Windows, open Settings → Local sync. Then scan the QR code.";
 "Activa el acceso a la red local para descubrir equipos automáticamente." = "Allow Local Network access to discover devices automatically.";
 "Ahora no" = "Not now";
 "Al día" = "Up to date";

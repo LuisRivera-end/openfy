@@ -1280,7 +1280,7 @@
 "¿Ves el mismo número en tu Mac?" = "¿Ves el mismo número en tu Mac?";
 "Abre las opciones para vincular tu Mac con un toque o por código QR, red local o dirección IP." = "Abre las opciones para vincular tu Mac con un toque o por código QR, red local o dirección IP.";
 "Abre Openfy en tu Mac en la misma red local para vincular con un toque." = "Abre Openfy en tu Mac en la misma red local para vincular con un toque.";
-"Abre Openfy en tu Mac o en Windows, entra en Ajustes → Tus equipos y escanea el código QR." = "Abre Openfy en tu Mac o en Windows, entra en Ajustes → Tus equipos y escanea el código QR.";
+"En tu Mac abre Ajustes → Tus equipos. En Windows abre Ajustes → Sincronización local. Después escanea el código QR." = "En tu Mac abre Ajustes → Tus equipos. En Windows abre Ajustes → Sincronización local. Después escanea el código QR.";
 "Activa el acceso a la red local para descubrir equipos automáticamente." = "Activa el acceso a la red local para descubrir equipos automáticamente.";
 "Ahora no" = "Ahora no";
 "Al día" = "Al día";
